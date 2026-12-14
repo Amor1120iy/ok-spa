@@ -38,11 +38,19 @@ jobs:
         run: |
           $appVersion = $env:RELEASE_TAG -replace '^v', ''
           "APP_VERSION=$appVersion" >> $env:GITHUB_ENV
+          # Package the tagged checkout with release defaults, leaving source development unchanged.
+          $path = 'src/config.py'
+          $source = Get-Content $path -Raw -Encoding utf8
+          if (!$source.Contains('version = "dev"')) { throw 'Missing development version marker' }
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$') { throw 'Invalid version' }
+          $source.Replace('version = "dev"', ('version = "' + $appVersion + '"')) | Set-Content $path -Encoding utf8NoBOM -NoNewline
+          python -B -c "from src.config import config; assert not config['mcp']['enabled']"
 
       - name: Build with PyAppify Action
         id: build-app
-        uses: ok-oldking/pyappify-action@master
+        uses: ok-oldking/pyappify-action@4e13bc711c069890e776a507e4c6a52cbb36820f
         with:
+          use_git_url: false
           add_version_name: true
           package_update: true
 
@@ -51,13 +59,18 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           body: |
             ok-spa ${{ github.ref_name }}
 
+            **交流 QQ 群：517389818**
+
+            支持画面文字扫描、自动化解与自动闪避。打开「任务 → 触发任务 → 辅助战斗」分别启用或关闭两个战斗任务。
+            游戏窗口需为 16:10，至少 1280×800；操作时请保持游戏在前台。
+
             Windows 独立包（Global profile，内嵌 Python 3.12 与依赖）：
-            - `*-setup-*.exe`：安装包
-            - `*-full-*.zip`：便携包 / 自动更新用全量包
-            - `*-update.json` 等：pyappify 自动更新索引与增量包
+            - `*-full-*.zip`：首次使用推荐下载此全量包，完整解压后启动。
+            - `*-update.json`：自动更新索引，由更新程序读取。
 
             解压便携包后运行目录内的启动脚本；应用会按 `pyappify.yml` 的 GitHub Releases 源检查更新。
           files: pyappify_dist/*

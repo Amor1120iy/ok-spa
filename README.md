@@ -6,6 +6,11 @@
 
 面向《白银之城》桌面的非官方自动化助手（开发中）。
 
+**[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
+
+首次使用请下载发布页的 `Global` 全量 ZIP，完整解压后运行启动脚本。游戏窗口请设为 16:10，至少 1280×800。进入「任务 → 触发任务 → 辅助战斗」可分别开关自动化解和自动闪避。
+发布包默认关闭 MCP，源码开发时默认开启。
+
 本仓库由官方 [ok-script-app](https://github.com/ok-oldking/ok-script-app) 模板初始化而来，使用 [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` 与 Qt 桌面界面运行。当前包含基础框架（分辨率约束、开发期 MCP、pyappify 打包与 GitHub Releases 自动更新）和三个业务任务，还不是可用的完整日常助手。
 
 ## 当前能做什么
@@ -18,7 +23,7 @@
 - 区域参数 `Left` / `Top` / `Right` / `Bottom` 为 0–1 相对比例，带范围与 `Left < Right`、`Top < Bottom` 校验。
 - **自动化解（AutoResolveTask，触发任务）**：常驻轮询画面，OCR 识别到敌人攻击的「化解」提示时，在游戏处于前台且满足冷却条件的情况下自动右键（使用 `Pynput` 前台真实输入）。提示词（默认 `化解` / `Resolve`）、识别区域、OCR 阈值与点击冷却均可在任务配置中调整。
 - **自动闪避（AutoDodgeTask，触发任务）**：常驻轮询画面，OCR 识别到「闪避」提示（上方为 Shift 键图标）时，在游戏处于前台且满足冷却条件的情况下自动按下 Shift 键。提示词（默认 `闪避` / `Dodge`）、按键、按键时长、识别区域、OCR 阈值与冷却均可配置。
-- 自动化解与自动闪避统一归入任务页的「辅助战斗 / Combat Assist」分组标签，分组内各自一行、各自带独立开关，可分别开启或关闭。
+- 自动化解与自动闪避只列在「任务 → 触发任务 → 辅助战斗」的可折叠分支里，各有独立开关。
 - Qt 界面、Debug 日志、中英文 i18n、单元测试（含 `tests/images/main.png` 的真实 OCR 测试）已可运行。
 
 ## 基础能力与限制
@@ -50,7 +55,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- 游戏会自动按进程名定位；在界面里运行任务「画面文字扫描 / Screen Text Scan」。打开任务页的「辅助战斗 / Combat Assist」分组标签，可以分别开关「自动化解 / Auto Resolve」与「自动闪避 / Auto Dodge」（两者默认启用，游戏在前台时自动生效）。需要点击/按键的任务会使用 `Pynput`/`PyDirect` 前台真实输入，操作期间游戏会位于前台。
+- 游戏会自动按进程名定位；在界面里运行任务「画面文字扫描 / Screen Text Scan」。在任务页选择「触发任务」，展开「辅助战斗」，即可分别开关「自动化解」和「自动闪避」（两者默认启用，游戏在前台时自动生效）。需要点击/按键的任务会使用 `Pynput`/`PyDirect` 前台真实输入，操作期间游戏会位于前台。
 - 截图输出目录：`screenshots/`（每次启动会清理）；日志：`logs/ok-script.log`。
 - 普通模式入口：`.\.venv\Scripts\python.exe main.py`；`web_main*.py` 仅为 ok-script 3 桌面兼容别名。
 - 开发期 MCP：GUI 启动后默认监听 `127.0.0.1:8765`（端口与 token 在 `logs/mcp/connections/`）。示例：`.\.venv\Scripts\python.exe tools\mcp_call.py tasks`、`… call screenshot`、`'{"source": "(self.width, self.height)"}' | … call run_code -`、`… wait <run_id>`。使用约定与安全事项见 [`AGENTS.md`](AGENTS.md) 和 [`docs/development.md`](docs/development.md)。

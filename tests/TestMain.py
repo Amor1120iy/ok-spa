@@ -196,9 +196,55 @@ class TestOkSpaTasks(TaskTestCase):
 
     # ---- AutoDodgeTask (trigger task, grouped under Combat Assist) ----
 
-    def test_combat_tasks_share_group(self):
-        self.assertEqual(self.auto_task.group_name, "Combat Assist")
-        self.assertEqual(self.dodge_task.group_name, "Combat Assist")
+    def test_combat_tasks_use_trigger_branch_instead_of_top_level_tab(self):
+        for task in (self.auto_task, self.dodge_task):
+            self.assertEqual(task.trigger_branch, "Combat Assist")
+            self.assertIsNone(task.group_name)
+
+    def test_combat_branch_reuses_rows_and_preserves_independent_switches(self):
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from ok.ui.qt.tasks.tasks_page import KIND_TRIGGER, TasksPage, communicate
+        from src.globals import Globals
+        from types import SimpleNamespace
+
+        with patch.object(TasksPage, 'collect_tasks', return_value=(
+            [self.task], [self.auto_task, self.dodge_task]
+        )):
+            page = TasksPage()
+            self.addCleanup(page.deleteLater)
+            self.addCleanup(page.dispose)
+            window = SimpleNamespace(tasks_page=page)
+            Globals(None).on_show_main_window(window)
+            branches = window.trigger_branches
+            page.set_filter(KIND_TRIGGER)
+            self.assertNotIn('group:Combat Assist', page.filter_tabs.keys())
+            branch = branches.branches['Combat Assist']
+            self.assertEqual(branch.rows.count(), 2)
+            for task in (self.auto_task, self.dodge_task):
+                self.assertIs(page.rows[task].parentWidget(), branch.body)
+                self.assertEqual(page.trigger_section.rows_layout.indexOf(page.rows[task]), -1)
+            with patch('ok.ui.qt.tasks.tasks_page.set_trigger_enabled') as toggle:
+                dodge_switch = page.rows[self.dodge_task].switch
+                dodge_state = dodge_switch.isChecked()
+                resolve_switch = page.rows[self.auto_task].switch
+                resolve_switch.click()
+                toggle.assert_called_once_with(self.auto_task, resolve_switch.isChecked())
+                self.assertEqual(dodge_switch.isChecked(), dodge_state)
+                toggle.reset_mock()
+                resolve_state = resolve_switch.isChecked()
+                dodge_switch.click()
+                toggle.assert_called_once_with(self.dodge_task, dodge_switch.isChecked())
+                self.assertEqual(resolve_switch.isChecked(), resolve_state)
+                toggle.reset_mock()
+                branch.header.click()
+                self.assertTrue(branch.body.isHidden())
+                page.select_task(self.dodge_task)
+                toggle.assert_not_called()
+            communicate.task_list_updated.emit()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            self.assertIs(branches.branches['Combat Assist'], branch)
+            self.assertEqual(branch.rows.count(), 2)
+            self.assertTrue(branch.body.isHidden())
 
     def test_auto_dodge_is_enabled_trigger_and_registered(self):
         self.assertIsInstance(self.dodge_task, TriggerTask)

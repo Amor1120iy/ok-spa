@@ -14,8 +14,7 @@ class AutoResolveTask(TriggerTask):
         self.description = (
             "Right-click automatically when the '化解' prompt appears during an enemy attack."
         )
-        # 与自动闪避一起归到任务页的「辅助战斗」分组；组内每个任务各有独立开关。
-        self.group_name = "Combat Assist"
+        self.trigger_branch = "Combat Assist"
         # TriggerTask.should_trigger() uses this as the minimum interval between OCR checks.
         # The slow-motion prompt lasts longer than this, so checks feel immediate without
         # running OCR every scheduler tick.

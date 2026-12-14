@@ -72,7 +72,7 @@ config = {
     # 开发代理（见 AGENTS.md / tools/mcp_call.py）用它执行探测、重载与截图；
     # 不进行开发时可把 enabled 改为 False，普通任务运行不依赖 MCP。
     'mcp': {
-        'enabled': True,
+        'enabled': version == 'dev',  # 发布构建注入版本号，开发接口默认关闭
         'port': 8765,
         'artifact_directory': 'logs/mcp',
         'retention_days': 7,

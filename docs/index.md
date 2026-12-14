@@ -2,6 +2,10 @@
 
 [English](en/index.md)
 
+**[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
+
+发布包默认关闭 MCP，源码开发时默认开启。
+
 ok-spa 是面向《白银之城》桌面的自动化助手项目，基于 [ok-script-app](https://github.com/ok-oldking/ok-script-app) 官方模板初始化，使用 [ok-script](https://github.com/ok-oldking/ok-script) 3.0.23 与 Qt 桌面界面。
 
 项目目前处于起步阶段：已具备基础框架并实现了「画面文字扫描」「自动化解」「自动闪避」三个任务。
@@ -12,7 +16,7 @@ ok-spa 是面向《白银之城》桌面的自动化助手项目，基于 [ok-sc
 - 已注册一次性任务 `ScreenReadTask`（画面文字扫描）：对当前帧指定相对区域做 OCR，输出识别到的文字、数量、坐标与置信度，并可选保存带识别框的截图。
 - 已注册触发任务 `AutoResolveTask`（自动化解）：常驻轮询画面，识别到敌人攻击的「化解」提示时，在游戏前台条件下自动点击鼠标右键（带冷却，可配置识别区域、提示词与置信度）。
 - 已注册触发任务 `AutoDodgeTask`（自动闪避）：常驻轮询画面，识别到敌人攻击的「闪避」提示时，在游戏前台条件下自动按下 Shift 键（带冷却，可配置识别区域、提示词、按键、按键时长与置信度）。
-- 自动化解与自动闪避统一归入任务页的「辅助战斗」分组标签（`group_name = "Combat Assist"`），分组内两个任务各带独立开关，可分别启用或关闭。
+- 自动化解与自动闪避归入「任务 → 触发任务 → 辅助战斗」的折叠分支，两个任务可以分别启用或关闭。
 - 开发期使用 ok-script 内置 MCP：GUI 默认监听 `127.0.0.1:8765`，约定与命令见 [开发与发布](development.md) 和仓库根目录 `AGENTS.md`；玩家运行任务不依赖 MCP。
 - 单元测试覆盖默认配置、区域/参数校验，以及 `tests/images/main.png`（真实 OCR 识别「商城」）、`tests/images/resolve_prompt.png`（命中「化解」并触发右键）与 `tests/images/dodge_prompt.png`（命中「闪避」并按下 Shift）。
 - 尚未接入真实游戏流程（登录、日常、地牢、模板匹配等）；已确认 PC 客户端进程 `SilverPalaceClient-Win64-Shipping.exe`、窗口类 `UnrealWindow`、客户区 `2304x1440`。项目名已确定为 `ok-spa`，应用图标已基于《白银之城》官方 App 图标加工。

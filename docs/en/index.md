@@ -2,6 +2,10 @@
 
 [中文](../index.md)
 
+**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
+
+MCP defaults to off in releases and on in development.
+
 ok-spa is a desktop automation assistant project for *Silver Palace*, initialized from the official [ok-script-app](https://github.com/ok-oldking/ok-script-app) template and built on [ok-script](https://github.com/ok-oldking/ok-script) 3.0.23 with a Qt desktop UI.
 
 The project is at an early stage: a basic framework and three tasks are implemented: **Screen Text Scan**, **Auto Resolve**, and **Auto Dodge**.
@@ -12,7 +16,7 @@ The project is at an early stage: a basic framework and three tasks are implemen
 - `ScreenReadTask` (Screen Text Scan) is registered as a one-time task: it runs OCR on a relative region of the current frame and reports recognized text, count, coordinates, and confidence, with optional annotated screenshot saving.
 - `AutoResolveTask` (Auto Resolve) is registered as a trigger task: it polls the frame continuously and right-clicks automatically when the enemy-attack "化解" prompt is detected while the game is foreground (with cooldown, configurable region, prompt texts, and confidence).
 - `AutoDodgeTask` (Auto Dodge) is registered as a trigger task: it polls the frame continuously and presses Shift automatically when the enemy-attack "闪避" prompt is detected while the game is foreground (with cooldown, configurable region, prompt texts, key, key hold time, and confidence).
-- Auto Resolve and Auto Dodge are grouped under the Tasks-page tab "Combat Assist" (shown as「辅助战斗」in Chinese), each with its own enable switch.
+- Auto Resolve and Auto Dodge appear under the collapsible **Tasks → Triggers → Combat Assist** branch, each with its own switch.
 - Development uses ok-script's built-in MCP: the GUI listens on `127.0.0.1:8765` by default. See [Development and Release](development.md) and the repository `AGENTS.md`; running tasks for players does not depend on MCP.
 - Unit tests cover default config and region/parameter validation, plus real OCR on `tests/images/main.png` ("商城"), `tests/images/resolve_prompt.png` (matching「化解」and triggering a right-click), and `tests/images/dodge_prompt.png` (matching「闪避」and pressing Shift).
 - Real game flows (login, dailies, dungeons, template matching, etc.) are not implemented yet. The PC client process `SilverPalaceClient-Win64-Shipping.exe`, window class `UnrealWindow`, and client area `2304x1440` are confirmed. The project name is `ok-spa`, and the app icon is derived from the official *Silver Palace* app artwork.

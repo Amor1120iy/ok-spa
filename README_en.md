@@ -6,6 +6,11 @@
 
 Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
+**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
+
+Extract the entire Global full ZIP and run the launcher. Use a 16:10 game window of at least 1280×800. Toggle Auto Resolve and Auto Dodge under **Tasks → Triggers → Combat Assist**.
+MCP defaults to off in release packages and on in development.
+
 This repository was initialized from the official [ok-script-app](https://github.com/ok-oldking/ok-script-app) template and runs on [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` with a Qt desktop UI. It currently provides the foundation (resolution constraints, development MCP, pyappify packaging and GitHub Releases auto-update) plus three business tasks; it is not yet a complete daily assistant.
 
 ## What Works Now
@@ -18,7 +23,7 @@ This repository was initialized from the official [ok-script-app](https://github
 - Region settings `Left` / `Top` / `Right` / `Bottom` are 0–1 ratios with range checks and `Left < Right`, `Top < Bottom` validation.
 - **Auto Resolve (AutoResolveTask, trigger task)**: polls the frame continuously and right-clicks automatically when OCR detects the enemy-attack "化解" prompt, provided the game is foreground and the cooldown has elapsed (`Pynput` foreground real input). Prompt texts (`化解` / `Resolve` by default), detection region, OCR threshold, and click cooldown are configurable per task.
 - **Auto Dodge (AutoDodgeTask, trigger task)**: polls the frame continuously and presses Shift automatically when OCR detects the "闪避" dodge prompt (a Shift key icon above the text), provided the game is foreground and the cooldown has elapsed. Prompt texts (`闪避` / `Dodge` by default), key, key hold time, detection region, OCR threshold, and cooldown are configurable.
-- Auto Resolve and Auto Dodge are grouped under the Tasks-page tab "Combat Assist" (shown as「辅助战斗」in Chinese); inside the group each task has its own row and enable switch, so they can be toggled separately.
+- Auto Resolve and Auto Dodge each have an independent switch inside the collapsible **Tasks → Triggers → Combat Assist** branch.
 - Qt UI, Debug logs, English/Chinese i18n, and unit tests (including real OCR on `tests/images/main.png`).
 
 ## Foundation and Limitations
@@ -50,7 +55,7 @@ Commands below call the interpreter inside `.venv` directly, so activating the e
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- The game window is located automatically by process name; run **Screen Text Scan** in the GUI. Open the **Combat Assist** group tab on the Tasks page to toggle **Auto Resolve** and **Auto Dodge** separately (both are enabled by default and work while the game is foreground). Tasks that click or press keys use foreground real input via `Pynput`/`PyDirect`, so the game must be in the foreground while operating.
+- The game window is located automatically by process name; run **Screen Text Scan** in the GUI. On the Tasks page, select **Triggers** and expand **Combat Assist** to toggle **Auto Resolve** and **Auto Dodge** separately (both are enabled by default and work while the game is foreground). Tasks that click or press keys use foreground real input via `Pynput`/`PyDirect`, so the game must be in the foreground while operating.
 - Screenshots: `screenshots/` (cleared at launch); logs: `logs/ok-script.log`.
 - Normal entry: `.\.venv\Scripts\python.exe main.py`; `web_main*.py` are desktop compatibility aliases for ok-script 3.
 - Development MCP: the GUI listens on `127.0.0.1:8765` by default (port and token in `logs/mcp/connections/`). Examples: `.\.venv\Scripts\python.exe tools\mcp_call.py tasks`, `… call screenshot`, `'{"source": "(self.width, self.height)"}' | … call run_code -`, `… wait <run_id>`. Rules and safety notes: [`AGENTS.md`](AGENTS.md) and [`docs/en/development.md`](docs/en/development.md).

@@ -1,6 +1,6 @@
 # 任务开发
 
-当前仓库有三个业务任务：一次性任务 `ScreenReadTask`（画面文字扫描）与两个触发任务 `AutoResolveTask`（自动化解）、`AutoDodgeTask`（自动闪避）。两个战斗触发任务通过 `group_name = "Combat Assist"` 归入任务页的「辅助战斗」分组标签，分组内每个任务各自一行、各自带启用开关。
+当前仓库有三个业务任务：一次性任务 `ScreenReadTask`（画面文字扫描）与两个触发任务 `AutoResolveTask`（自动化解）、`AutoDodgeTask`（自动闪避）。两个战斗触发任务通过 `trigger_branch = "Combat Assist"` 归入「触发任务」列表内的「辅助战斗」折叠分支，各有启用开关。
 
 ## 画面文字扫描（ScreenReadTask）
 
@@ -119,7 +119,7 @@
 ## 新增任务
 
 1. 在 `src/tasks/` 新建模块并继承 `src.tasks.MyBaseTask.MyBaseTask`（该基类已处理日志器与基础初始化）。
-2. 在 `__init__` 中设置 `self.name`、`self.description`、`self.default_config`、`self.config_description`，必要时自定义 `validate_config` 与 `config_type`。常驻任务改为继承 `ok.TriggerTask.TriggerTask`（或 `ok.TriggerTask`），并设置 `trigger_interval`、默认配置 `_enabled`。需要归到同一个任务页分组标签时，给这些任务设置相同的 `self.group_name`（如 `"Combat Assist"`，中文翻译为「辅助战斗」）。
+2. 在 `__init__` 中设置 `self.name`、`self.description`、`self.default_config`、`self.config_description`，必要时自定义 `validate_config` 与 `config_type`。常驻任务继承 `ok.TriggerTask`，并设置 `trigger_interval`、默认配置 `_enabled`。需要归到触发任务列表的同一分支时，设置相同的 `self.trigger_branch`（如 `"Combat Assist"`，中文为「辅助战斗」）。
 3. 在 `run()` 中实现逻辑；常用 API：`self.ocr()`、`self.find_one()`、`self.find_feature()`、`self.info_set()`、`self.log_info(..., notify=True)`、`self.sleep()`、`self.click()`。
 4. 在 `src/config.py` 的 `onetime_tasks`（一次性任务）或 `trigger_tasks`（触发任务）中注册。
 5. 在 `tests/` 中补充测试并同步翻译。多个任务测试共用一个 `TaskTestCase` 类，避免重复 `init_ok` 导致 `capture_method` 为空。

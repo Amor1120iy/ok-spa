@@ -15,8 +15,7 @@ class AutoDodgeTask(TriggerTask):
         self.description = (
             "Press Shift automatically when the '闪避' dodge prompt appears during an enemy attack."
         )
-        # 与自动化解一起归到任务页的「辅助战斗」分组；组内每个任务各有独立开关。
-        self.group_name = "Combat Assist"
+        self.trigger_branch = "Combat Assist"
         # Same 0.2s OCR cadence as AutoResolveTask; the slow-motion dodge prompt lasts longer.
         self.trigger_interval = 0.2
         self._last_press_at = 0.0

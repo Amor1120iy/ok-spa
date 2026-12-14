@@ -63,7 +63,7 @@
 ],
 ```
 
-`DiagnosisTask` 是 ok-script 自带的诊断任务。`trigger_tasks` 中的任务以 `TriggerTask` 形式常驻轮询，默认配置 `_enabled: True`，即注册后随应用启动自动生效；可在任务界面关闭或调整参数（见[任务开发](tasks.md)）。`AutoResolveTask` 与 `AutoDodgeTask` 的 `group_name` 都是 `Combat Assist`（中文界面显示为「辅助战斗」），任务页会多出一个「辅助战斗」分组标签，里面分别列出「自动化解」和「自动闪避」，每行右侧有独立开关，可以单独开启或关闭。后续任务按同样格式注册。
+`DiagnosisTask` 是 ok-script 自带的诊断任务。`trigger_tasks` 中的任务以 `TriggerTask` 形式常驻轮询，可在任务界面开启、关闭或调整参数（见[任务开发](tasks.md)）。`AutoResolveTask` 与 `AutoDodgeTask` 默认启用，均设置 `trigger_branch = "Combat Assist"`，因此在「触发任务」列表的「辅助战斗」分支里各显示一行及独立开关。展开或折叠分支不会改变开关状态。
 
 ## 开发期 MCP
 

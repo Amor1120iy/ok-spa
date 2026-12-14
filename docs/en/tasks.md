@@ -1,6 +1,6 @@
 # Task Development
 
-The repo currently contains three business tasks: the one-time `ScreenReadTask` (Screen Text Scan) and two trigger tasks, `AutoResolveTask` (Auto Resolve) and `AutoDodgeTask` (Auto Dodge). Both combat trigger tasks set `group_name = "Combat Assist"`, which adds a "Combat Assist" group tab on the Tasks page; each task has its own row and enable switch inside that group.
+The repo currently contains three business tasks: the one-time `ScreenReadTask` (Screen Text Scan) and two trigger tasks, `AutoResolveTask` (Auto Resolve) and `AutoDodgeTask` (Auto Dodge). Both combat trigger tasks set `trigger_branch = "Combat Assist"`, placing their rows and independent switches in a collapsible branch of the Triggers list.
 
 ## Screen Text Scan (ScreenReadTask)
 
@@ -119,7 +119,7 @@ Auto Resolve and Auto Dodge are independent trigger tasks, both enabled by defau
 ## Adding a Task
 
 1. Create a module under `src/tasks/` subclassing `src.tasks.MyBaseTask.MyBaseTask`.
-2. In `__init__`, set `self.name`, `self.description`, `self.default_config`, `self.config_description`; override `validate_config` / `config_type` when needed. For a resident task subclass `ok.TriggerTask.TriggerTask` (or `ok.TriggerTask`) and set `trigger_interval` plus `_enabled` in the default config. To group several tasks under one Tasks-page tab, give them the same `self.group_name` (for example `"Combat Assist"`).
+2. In `__init__`, set `self.name`, `self.description`, `self.default_config`, `self.config_description`; override `validate_config` / `config_type` when needed. For a resident task subclass `ok.TriggerTask` and set `trigger_interval` plus `_enabled` in the default config. To put several trigger tasks in the same branch within the Triggers list, give them the same `self.trigger_branch` (for example `"Combat Assist"`).
 3. Implement `run()` using framework APIs: `self.ocr()`, `self.find_one()`, `self.find_feature()`, `self.info_set()`, `self.log_info(..., notify=True)`, `self.sleep()`, `self.click()`.
 4. Register it in `src/config.py` under `onetime_tasks` (one-time) or `trigger_tasks` (trigger).
 5. Add tests under `tests/` and update translations. Keep all task tests in one `TaskTestCase` class so `init_ok` is not repeated (a second init leaves `capture_method` unset).

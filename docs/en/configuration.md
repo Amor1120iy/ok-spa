@@ -63,7 +63,7 @@ Application configuration lives in `src/config.py`.
 ],
 ```
 
-`DiagnosisTask` is the built-in diagnostic task from ok-script. Tasks under `trigger_tasks` are resident `TriggerTask`s that poll continuously; their default `_enabled: True` means they start with the app once registered, and they can be disabled or tuned in the task UI (see [Task development](tasks.md)). Both `AutoResolveTask` and `AutoDodgeTask` set `group_name = "Combat Assist"`, so the Tasks page gains a "Combat Assist" group tab (shown as「辅助战斗」in Chinese) listing Auto Resolve and Auto Dodge, each with its own enable switch. Register future tasks the same way.
+`DiagnosisTask` is the built-in diagnostic task from ok-script. Tasks under `trigger_tasks` are resident `TriggerTask`s that poll when enabled (see [Task development](tasks.md)). `AutoResolveTask` and `AutoDodgeTask` are enabled by default and both set `trigger_branch = "Combat Assist"`, placing each row and its own switch in that branch of the Triggers list. Expanding or collapsing the branch does not change the switches.
 
 ## Development MCP
 
