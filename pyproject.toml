@@ -1,0 +1,29 @@
+[project]
+name = "ok-spa"
+version = "0.1.0"
+description = "Desktop automation assistant for Silver Palace, built on ok-script."
+requires-python = ">=3.12,<3.13"
+license = "AGPL-3.0-or-later"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/yiboTvT/ok-spa"
+Documentation = "https://yibotvt.github.io/ok-spa/"
+Source = "https://github.com/yiboTvT/ok-spa"
+
+[project.optional-dependencies]
+# ok-script 3 provides the Qt UI through ok-pyside-minimal.
+qt = [
+    "ok-script[adb,default,ocr,qt]==3.0.23",
+    "pyappify[standalone]>=1.0.28",
+    "openvino-minimal",
+    "ok-opencv-minimal",
+]
+# Compatibility alias: the web frontend was removed in ok-script 3.
+web = ["ok-spa[qt]"]
+i18n = [
+    "polib",
+]
+docs = [
+    "mkdocs==1.6.1",
+]
