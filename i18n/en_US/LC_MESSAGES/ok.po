@@ -87,8 +87,10 @@ msgstr "Claim Missions"
 msgid "Configuration Demo Task"
 msgstr "Configuration Demo Task"
 
-msgid "Demonstrates every configuration widget for English to Chinese translation."
-msgstr "Demonstrates every configuration widget for English to Chinese translation."
+msgid ""
+"Demonstrates every configuration widget for English to Chinese translation."
+msgstr ""
+"Demonstrates every configuration widget for English to Chinese translation."
 
 msgid "Drop Down Config"
 msgstr "Drop Down Config"
@@ -270,8 +272,12 @@ msgstr "In-Game Hotkeys for Skills"
 msgid "Screen Text Scan"
 msgstr "Screen Text Scan"
 
-msgid "Capture the current frame, recognize text in a region, and log the text with positions."
-msgstr "Capture the current frame, recognize text in a region, and log the text with positions."
+msgid ""
+"Capture the current frame, recognize text in a region, and log the text with"
+" positions."
+msgstr ""
+"Capture the current frame, recognize text in a region, and log the text with"
+" positions."
 
 msgid "Left"
 msgstr "Left"
@@ -311,3 +317,74 @@ msgstr "Recognized Text"
 
 msgid "Recognized Lines"
 msgstr "Recognized Lines"
+
+msgid "Auto Resolve"
+msgstr "Auto Resolve"
+
+msgid ""
+"Right-click automatically when the '化解' prompt appears during an enemy "
+"attack."
+msgstr ""
+"Right-click automatically when the '化解' prompt appears during an enemy "
+"attack."
+
+msgid "Prompt Text"
+msgstr "Prompt Text"
+
+msgid ""
+"OCR text of the resolve prompt. Add or edit entries for other UI languages."
+msgstr ""
+"OCR text of the resolve prompt. Add or edit entries for other UI languages."
+
+msgid "OCR Threshold"
+msgstr "OCR Threshold"
+
+msgid "Minimum OCR confidence (0-1) required to accept the prompt."
+msgstr "Minimum OCR confidence (0-1) required to accept the prompt."
+
+msgid "Click Cooldown (s)"
+msgstr "Click Cooldown (s)"
+
+msgid "Minimum seconds between two automatic right-clicks."
+msgstr "Minimum seconds between two automatic right-clicks."
+
+msgid "Last Prompt"
+msgstr "Last Prompt"
+
+msgid "Auto Dodge"
+msgstr "Auto Dodge"
+
+msgid ""
+"Press Shift automatically when the '闪避' dodge prompt appears during an enemy"
+" attack."
+msgstr ""
+"Press Shift automatically when the '闪避' dodge prompt appears during an enemy"
+" attack."
+
+msgid "Combat Assist"
+msgstr "Combat Assist"
+
+msgid "Dodge Key"
+msgstr "Dodge Key"
+
+msgid "Key to press when the dodge prompt appears (default: shift)."
+msgstr "Key to press when the dodge prompt appears (default: shift)."
+
+msgid "Key Hold (s)"
+msgstr "Key Hold (s)"
+
+msgid "How long to hold the key down, in seconds."
+msgstr "How long to hold the key down, in seconds."
+
+msgid "Press Cooldown (s)"
+msgstr "Press Cooldown (s)"
+
+msgid "Minimum seconds between two automatic key presses."
+msgstr "Minimum seconds between two automatic key presses."
+
+msgid ""
+"The OCR texts of the dodge prompt. Add or edit entries for other UI "
+"languages."
+msgstr ""
+"The OCR texts of the dodge prompt. Add or edit entries for other UI "
+"languages."

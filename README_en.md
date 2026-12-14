@@ -6,7 +6,7 @@
 
 Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
-This repository was initialized from the official [ok-script-app](https://github.com/ok-oldking/ok-script-app) template and runs on [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` with a Qt desktop UI. It is currently a skeleton plus one verification task, not a complete daily assistant.
+This repository was initialized from the official [ok-script-app](https://github.com/ok-oldking/ok-script-app) template and runs on [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` with a Qt desktop UI. It currently provides the foundation (resolution constraints, development MCP, pyappify packaging and GitHub Releases auto-update) plus three business tasks; it is not yet a complete daily assistant.
 
 ## What Works Now
 
@@ -16,14 +16,20 @@ This repository was initialized from the official [ok-script-app](https://github
   - `Recognized Lines`: text, coordinates, size, confidence;
   - optional annotated screenshot saved to `screenshots/`.
 - Region settings `Left` / `Top` / `Right` / `Bottom` are 0–1 ratios with range checks and `Left < Right`, `Top < Bottom` validation.
+- **Auto Resolve (AutoResolveTask, trigger task)**: polls the frame continuously and right-clicks automatically when OCR detects the enemy-attack "化解" prompt, provided the game is foreground and the cooldown has elapsed (`Pynput` foreground real input). Prompt texts (`化解` / `Resolve` by default), detection region, OCR threshold, and click cooldown are configurable per task.
+- **Auto Dodge (AutoDodgeTask, trigger task)**: polls the frame continuously and presses Shift automatically when OCR detects the "闪避" dodge prompt (a Shift key icon above the text), provided the game is foreground and the cooldown has elapsed. Prompt texts (`闪避` / `Dodge` by default), key, key hold time, detection region, OCR threshold, and cooldown are configurable.
+- Auto Resolve and Auto Dodge are grouped under the Tasks-page tab "Combat Assist" (shown as「辅助战斗」in Chinese); inside the group each task has its own row and enable switch, so they can be toggled separately.
 - Qt UI, Debug logs, English/Chinese i18n, and unit tests (including real OCR on `tests/images/main.png`).
 
-## Not Done Yet
+## Foundation and Limitations
 
-- No real game flows (login, dailies, combat, ...); template demo tasks were removed.
-- `src/config.py` has no game executable or window class, so choose the game window from the visible-window list at launch.
-- WGC/BitBlt capture and background input are not yet verified on *Silver Palace*.
-- The project name is `ok-spa`, and the app icon is derived from the official *Silver Palace* app artwork (see [`icons/README.md`](icons/README.md)). Resolution limits, packaging/release, MirrorChyan, and auto-update are not wired up yet: the repository is <https://github.com/yiboTvT/ok-spa>, and the template `pyappify.yml`, `build.yml`, and MirrorChyan workflows were removed until release channels are settled.
+- Target window: `src/config.py` sets process `SilverPalaceClient-Win64-Shipping.exe` and window class `UnrealWindow`, locating the game window automatically at launch.
+- Resolution: `supported_resolution` enforces 16:10 and at least 1280x800 (measured client area is 2304x1440); a mismatch stops the task.
+- Input and capture: WGC background frame capture and foreground real input via `Pynput`/`PyDirect` are verified on the real game. `PostMessage`/`Genshin` window-message clicks do not work in *Silver Palace* (hover only). Only foreground clicking is configured: the game is brought to the foreground and uses the real mouse while operating. Launch the app at normal (Medium/High) integrity.
+- Development MCP: ok-script's built-in MCP is enabled by default in `src/config.py` (loopback `127.0.0.1` only; token and logs under `logs/mcp/`). Coding agents follow [`AGENTS.md`](AGENTS.md) and use `tools/mcp_call.py` for live screenshots/OCR probes and hot reloading; running tasks for players does not depend on MCP.
+- Packaging and updates: `pyappify.yml` configures the Windows standalone package and the GitHub Releases update source; `.github/workflows/build.yml` runs tests, builds and publishes a Release on `v*` tags (`package_update: true`), and clients auto-update. Running from source never self-updates. MirrorChyan is not enabled yet (no RID/upload token); its upload workflow is skipped until configured—see [`docs/en/development.md`](docs/en/development.md).
+- Branding and icon: the name is `ok-spa`, and the icon is derived from the official *Silver Palace* app artwork (see [`icons/README.md`](icons/README.md)).
+- Not implemented yet: real game flows (login, dailies, combat, ...); template demo tasks were removed.
 
 ## Install
 
@@ -44,9 +50,10 @@ Commands below call the interpreter inside `.venv` directly, so activating the e
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- Choose the game window in the GUI and run **Screen Text Scan**.
+- The game window is located automatically by process name; run **Screen Text Scan** in the GUI. Open the **Combat Assist** group tab on the Tasks page to toggle **Auto Resolve** and **Auto Dodge** separately (both are enabled by default and work while the game is foreground). Tasks that click or press keys use foreground real input via `Pynput`/`PyDirect`, so the game must be in the foreground while operating.
 - Screenshots: `screenshots/` (cleared at launch); logs: `logs/ok-script.log`.
 - Normal entry: `.\.venv\Scripts\python.exe main.py`; `web_main*.py` are desktop compatibility aliases for ok-script 3.
+- Development MCP: the GUI listens on `127.0.0.1:8765` by default (port and token in `logs/mcp/connections/`). Examples: `.\.venv\Scripts\python.exe tools\mcp_call.py tasks`, `… call screenshot`, `'{"source": "(self.width, self.height)"}' | … call run_code -`, `… wait <run_id>`. Rules and safety notes: [`AGENTS.md`](AGENTS.md) and [`docs/en/development.md`](docs/en/development.md).
 
 ## Test
 
@@ -58,12 +65,15 @@ Commands below call the interpreter inside `.venv` directly, so activating the e
 
 Tests load the onnxocr models (a few seconds on first run) and need no game window.
 
+One-shot checks (unit tests + i18n + strict docs build): `.\.venv\Scripts\python.exe tools\check.py`.
+
 ## Docs
 
 - [docs/en/index.md](docs/en/index.md): overview and layout
 - [docs/en/getting-started.md](docs/en/getting-started.md): install, run, test
 - [docs/en/configuration.md](docs/en/configuration.md): `src/config.py`
 - [docs/en/tasks.md](docs/en/tasks.md): task implementation, tests, i18n
+- [docs/en/development.md](docs/en/development.md): MCP workflow, packaging/release and auto-update
 
 ## License and Credits
 

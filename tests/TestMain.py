@@ -1,20 +1,53 @@
 import os
+import time
 import unittest
+from unittest.mock import Mock, PropertyMock, patch
 
+from ok import TriggerTask
 from ok.test.TaskTestCase import TaskTestCase
 
 from src.config import config
+from src.tasks.AutoDodgeTask import AutoDodgeTask
+from src.tasks.AutoResolveTask import AutoResolveTask
 from src.tasks.ScreenReadTask import ScreenReadTask
 
-IMAGE = os.path.join(os.path.dirname(__file__), 'images', 'main.png')
+IMAGE_DIR = os.path.join(os.path.dirname(__file__), 'images')
+IMAGE = os.path.join(IMAGE_DIR, 'main.png')
+RESOLVE_IMAGE = os.path.join(IMAGE_DIR, 'resolve_prompt.png')
+DODGE_IMAGE = os.path.join(IMAGE_DIR, 'dodge_prompt.png')
+# TaskTestCase.setUpClass clears config['trigger_tasks'] before init_ok; capture the
+# shipped registration while the module is imported.
+REGISTERED_TRIGGER_TASKS = list(config.get('trigger_tasks', []))
 
 
-class TestScreenReadTask(TaskTestCase):
+class TestOkSpaTasks(TaskTestCase):
+    """All OCR-based tests share one ok instance (init_ok cannot be repeated per class)."""
+
     task_class = ScreenReadTask
     config = config
+    auto_task = None
+    dodge_task = None
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from ok import og
+        from ok.test import ok
+        cls.auto_task = AutoResolveTask(og.executor, None)
+        cls.auto_task.feature_set = ok.feature_set
+        cls.auto_task.after_init(executor=ok.task_executor, scene=ok.task_executor.scene)
+        cls.dodge_task = AutoDodgeTask(og.executor, None)
+        cls.dodge_task.feature_set = ok.feature_set
+        cls.dodge_task.after_init(executor=ok.task_executor, scene=ok.task_executor.scene)
 
     def setUp(self):
         self.task.config.reset_to_default()
+        self.auto_task.config.reset_to_default()
+        self.auto_task._last_click_at = 0.0
+        self.dodge_task.config.reset_to_default()
+        self.dodge_task._last_press_at = 0.0
+
+    # ---- ScreenReadTask ----
 
     def test_default_config(self):
         self.assertEqual(self.task.config.get("Left"), 0.0)
@@ -22,6 +55,11 @@ class TestScreenReadTask(TaskTestCase):
         self.assertEqual(self.task.config.get("Right"), 1.0)
         self.assertEqual(self.task.config.get("Bottom"), 1.0)
         self.assertTrue(self.task.config.get("Save Screenshot"))
+        # 实机验证：窗口消息点击无效，只配置前台真实输入。
+        self.assertEqual(config['windows']['interaction'][0], 'Pynput')
+        self.assertNotIn('PostMessage', config['windows']['interaction'])
+        self.assertEqual(config['windows']['capture_method'][0], 'WGC')
+        self.assertNotIn('child_session', config)
 
     def test_validate_region_accepts_valid_values(self):
         for key, value in (("Left", 0.1), ("Right", 0.9), ("Top", 0.1), ("Bottom", 0.9)):
@@ -56,6 +94,199 @@ class TestScreenReadTask(TaskTestCase):
         self.assertEqual(count, len(texts))
         joined = "".join(texts)
         self.assertIn("商城", joined)
+
+    # ---- AutoResolveTask (trigger task) ----
+
+    def test_auto_resolve_is_enabled_trigger_and_registered(self):
+        self.assertIsInstance(self.auto_task, TriggerTask)
+        self.assertGreater(self.auto_task.trigger_interval, 0)
+        self.assertTrue(self.auto_task.config.get("_enabled"))
+        self.assertIn(['src.tasks.AutoResolveTask', 'AutoResolveTask'], REGISTERED_TRIGGER_TASKS)
+
+    def test_auto_resolve_defaults(self):
+        self.assertEqual(self.auto_task.config.get("Prompt Text"), ["化解", "Resolve"])
+        self.assertEqual(self.auto_task.config.get("Left"), 0.2)
+        self.assertEqual(self.auto_task.config.get("Top"), 0.25)
+        self.assertEqual(self.auto_task.config.get("Right"), 0.8)
+        self.assertEqual(self.auto_task.config.get("Bottom"), 0.8)
+        self.assertEqual(self.auto_task.config.get("OCR Threshold"), 0.5)
+        self.assertEqual(self.auto_task.config.get("Click Cooldown (s)"), 0.8)
+
+    def test_auto_resolve_validate_region(self):
+        for key, value in (("Left", 0.1), ("Right", 0.9), ("Top", 0.1), ("Bottom", 0.9)):
+            self.assertIsNone(self.auto_task.validate_config(key, value), key)
+        for key, value in (("Left", -0.01), ("Left", 1.01), ("Top", -1), ("Bottom", 2),
+                           ("Left", "0.5"), ("Left", True)):
+            self.assertIsNotNone(self.auto_task.validate_config(key, value), (key, value))
+        self.assertIsNotNone(self.auto_task.validate_config("Left", 0.8))   # Left == Right
+        self.assertIsNotNone(self.auto_task.validate_config("Right", 0.2))
+        self.assertIsNotNone(self.auto_task.validate_config("Top", 0.8))
+        self.assertIsNotNone(self.auto_task.validate_config("Bottom", 0.25))
+
+    def test_auto_resolve_validate_prompt_threshold_and_cooldown(self):
+        self.assertIsNone(self.auto_task.validate_config("Prompt Text", ["化解"]))
+        self.assertIsNotNone(self.auto_task.validate_config("Prompt Text", []))
+        self.assertIsNotNone(self.auto_task.validate_config("Prompt Text", "化解"))
+        self.assertIsNotNone(self.auto_task.validate_config("Prompt Text", [""]))
+        self.assertIsNone(self.auto_task.validate_config("OCR Threshold", 0.3))
+        self.assertIsNotNone(self.auto_task.validate_config("OCR Threshold", -0.1))
+        self.assertIsNotNone(self.auto_task.validate_config("OCR Threshold", 1.1))
+        self.assertIsNone(self.auto_task.validate_config("Click Cooldown (s)", 0))
+        self.assertIsNotNone(self.auto_task.validate_config("Click Cooldown (s)", -1))
+        self.assertIsNotNone(self.auto_task.validate_config("Click Cooldown (s)", 11))
+        self.assertIsNotNone(self.auto_task.validate_config("Click Cooldown (s)", True))
+
+    def test_auto_resolve_right_clicks_on_prompt(self):
+        self.set_image(RESOLVE_IMAGE)
+        with patch.object(self.auto_task, "_is_foreground", return_value=True), \
+                patch.object(self.auto_task, "right_click") as right_click:
+            result = self.auto_task.run()
+        self.assertTrue(result)
+        right_click.assert_called_once()
+        x, y = right_click.call_args.args[:2]
+        self.assertGreater(x, 0)
+        self.assertLess(x, 1094)
+        self.assertGreater(y, 0)
+        self.assertLess(y, 866)
+        self.assertEqual(self.auto_task.info_get("Last Prompt"), "化解")
+
+    def test_auto_resolve_does_nothing_on_plain_frame(self):
+        self.set_image(IMAGE)
+        with patch.object(self.auto_task, "_is_foreground", return_value=True), \
+                patch.object(self.auto_task, "right_click") as right_click:
+            result = self.auto_task.run()
+        self.assertFalse(result)
+        right_click.assert_not_called()
+
+    def test_auto_resolve_does_nothing_when_game_is_not_foreground(self):
+        self.set_image(RESOLVE_IMAGE)
+        with patch.object(self.auto_task, "_is_foreground", return_value=False), \
+                patch.object(self.auto_task, "right_click") as right_click:
+            result = self.auto_task.run()
+        self.assertFalse(result)
+        right_click.assert_not_called()
+
+    def test_auto_resolve_cooldown_prevents_double_click(self):
+        self.set_image(RESOLVE_IMAGE)
+        self.auto_task._last_click_at = time.monotonic()
+        with patch.object(self.auto_task, "_is_foreground", return_value=True), \
+                patch.object(self.auto_task, "right_click") as right_click:
+            result = self.auto_task.run()
+        self.assertFalse(result)
+        right_click.assert_not_called()
+
+    def test_auto_resolve_is_foreground_uses_hwnd_window(self):
+        hwnd_window = Mock()
+        hwnd_window.is_foreground.return_value = True
+        with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertTrue(self.auto_task._is_foreground())
+        hwnd_window.is_foreground.assert_called_once_with()
+
+        hwnd_window.is_foreground.return_value = False
+        with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertFalse(self.auto_task._is_foreground())
+
+        # 没有窗口对象时按可点击处理（例如 ADB 等非 Windows 场景）
+        with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=None):
+            self.assertTrue(self.auto_task._is_foreground())
+
+        hwnd_window.is_foreground.side_effect = RuntimeError("window was destroyed")
+        with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertFalse(self.auto_task._is_foreground())
+
+    # ---- AutoDodgeTask (trigger task, grouped under Combat Assist) ----
+
+    def test_combat_tasks_share_group(self):
+        self.assertEqual(self.auto_task.group_name, "Combat Assist")
+        self.assertEqual(self.dodge_task.group_name, "Combat Assist")
+
+    def test_auto_dodge_is_enabled_trigger_and_registered(self):
+        self.assertIsInstance(self.dodge_task, TriggerTask)
+        self.assertGreater(self.dodge_task.trigger_interval, 0)
+        self.assertTrue(self.dodge_task.config.get("_enabled"))
+        self.assertIn(['src.tasks.AutoDodgeTask', 'AutoDodgeTask'], REGISTERED_TRIGGER_TASKS)
+
+    def test_auto_dodge_defaults(self):
+        self.assertEqual(self.dodge_task.name, "Auto Dodge")
+        self.assertEqual(self.dodge_task.config.get("Prompt Text"), ["闪避", "Dodge"])
+        self.assertEqual(self.dodge_task.config.get("Dodge Key"), "shift")
+        self.assertEqual(self.dodge_task.config.get("Key Hold (s)"), 0.05)
+        self.assertEqual(self.dodge_task.config.get("Left"), 0.2)
+        self.assertEqual(self.dodge_task.config.get("Top"), 0.25)
+        self.assertEqual(self.dodge_task.config.get("Right"), 0.8)
+        self.assertEqual(self.dodge_task.config.get("Bottom"), 0.8)
+        self.assertEqual(self.dodge_task.config.get("OCR Threshold"), 0.5)
+        self.assertEqual(self.dodge_task.config.get("Press Cooldown (s)"), 0.8)
+
+    def test_auto_dodge_validate_config(self):
+        for key, value in (("Left", 0.1), ("Right", 0.9), ("Top", 0.1), ("Bottom", 0.9),
+                           ("Prompt Text", ["闪避"]), ("OCR Threshold", 0.3),
+                           ("Press Cooldown (s)", 0), ("Key Hold (s)", 0.1),
+                           ("Dodge Key", "shift"), ("Dodge Key", "Space"), ("Dodge Key", "e")):
+            self.assertIsNone(self.dodge_task.validate_config(key, value), (key, value))
+        for key, value in (("Left", -0.01), ("Left", 1.01), ("Left", 0.8), ("Right", 0.2),
+                           ("Top", 0.8), ("Bottom", 0.25), ("Left", "0.5"), ("Left", True),
+                           ("Prompt Text", []), ("Prompt Text", "闪避"), ("Prompt Text", [""]),
+                           ("OCR Threshold", -0.1), ("OCR Threshold", 1.1),
+                           ("Press Cooldown (s)", -1), ("Press Cooldown (s)", 11),
+                           ("Press Cooldown (s)", True), ("Key Hold (s)", -0.1),
+                           ("Key Hold (s)", 1.1), ("Key Hold (s)", False),
+                           ("Dodge Key", ""), ("Dodge Key", "not_a_key"), ("Dodge Key", 1)):
+            self.assertIsNotNone(self.dodge_task.validate_config(key, value), (key, value))
+
+    def test_auto_dodge_presses_key_on_prompt(self):
+        self.set_image(DODGE_IMAGE)
+        with patch.object(self.dodge_task, "_is_foreground", return_value=True), \
+                patch.object(self.dodge_task, "send_key") as send_key:
+            result = self.dodge_task.run()
+        self.assertTrue(result)
+        send_key.assert_called_once()
+        self.assertEqual(send_key.call_args.args[0], "shift")
+        self.assertEqual(send_key.call_args.kwargs.get("down_time"), 0.05)
+        self.assertEqual(self.dodge_task.info_get("Last Prompt"), "闪避")
+
+    def test_auto_dodge_does_nothing_on_plain_frame(self):
+        self.set_image(IMAGE)
+        with patch.object(self.dodge_task, "_is_foreground", return_value=True), \
+                patch.object(self.dodge_task, "send_key") as send_key:
+            result = self.dodge_task.run()
+        self.assertFalse(result)
+        send_key.assert_not_called()
+
+    def test_auto_dodge_does_nothing_when_game_is_not_foreground(self):
+        self.set_image(DODGE_IMAGE)
+        with patch.object(self.dodge_task, "_is_foreground", return_value=False), \
+                patch.object(self.dodge_task, "send_key") as send_key:
+            result = self.dodge_task.run()
+        self.assertFalse(result)
+        send_key.assert_not_called()
+
+    def test_auto_dodge_cooldown_prevents_double_press(self):
+        self.set_image(DODGE_IMAGE)
+        self.dodge_task._last_press_at = time.monotonic()
+        with patch.object(self.dodge_task, "_is_foreground", return_value=True), \
+                patch.object(self.dodge_task, "send_key") as send_key:
+            result = self.dodge_task.run()
+        self.assertFalse(result)
+        send_key.assert_not_called()
+
+    def test_auto_dodge_is_foreground_uses_hwnd(self):
+        hwnd_window = Mock()
+        hwnd_window.is_foreground.return_value = True
+        with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertTrue(self.dodge_task._is_foreground())
+        hwnd_window.is_foreground.assert_called_once_with()
+
+        hwnd_window.is_foreground.return_value = False
+        with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertFalse(self.dodge_task._is_foreground())
+
+        with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=None):
+            self.assertTrue(self.dodge_task._is_foreground())
+
+        hwnd_window.is_foreground.side_effect = RuntimeError("window was destroyed")
+        with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+            self.assertFalse(self.dodge_task._is_foreground())
 
 
 if __name__ == '__main__':

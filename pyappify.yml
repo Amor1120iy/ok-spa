@@ -1,0 +1,19 @@
+name: "ok-spa"
+uac: true
+icon: "icons/icon.png"
+profiles:
+  - name: "Global"
+    main_script: "main.py"
+    requires_python: "3.12"
+    requirements: "requirements.txt"
+    pip_args: "--no-deps"
+    use_pythonw: true
+    show_add_defender: true
+    update: # packages built with package_update: true; GitHub Releases is the only source for now
+      sources:
+        - type: github
+          repo: "yiboTvT/ok-spa"
+    # MirrorChyan (not enabled yet, no RID/token): after registering the project add
+    #   - type: mirrorchyan
+    #     rid: "<MIRRORCHYAN_RID>"
+    # at the top of update.sources above.

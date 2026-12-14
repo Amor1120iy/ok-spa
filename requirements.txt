@@ -64,11 +64,11 @@ numpy==2.5.4
 ok-d3dshot==0.1.5
     # via ok-script
 ok-opencv-minimal==5.1.0.95
-    # via ok-script-app (pyproject.toml)
+    # via ok-spa (pyproject.toml)
 ok-pyside-minimal==6.12.0.post2
     # via ok-script
 ok-script[adb, default, ocr, qt]==3.0.23
-    # via ok-script-app (pyproject.toml)
+    # via ok-spa (pyproject.toml)
 onnxocr-ppocrv6==0.0.1
     # via ok-script
 opencc==1.2.0
@@ -76,7 +76,7 @@ opencc==1.2.0
 opentelemetry-api==1.45.2
     # via mcp
 openvino-minimal==2026.5.1
-    # via ok-script-app (pyproject.toml)
+    # via ok-spa (pyproject.toml)
 openvino-telemetry==2025.2.0
     # via openvino-minimal
 packaging==26.3
@@ -93,7 +93,7 @@ psutil==7.2.2
     #   pycaw
 pyappify[standalone]==1.0.28
     # via
-    #   ok-script-app (pyproject.toml)
+    #   ok-spa (pyproject.toml)
     #   ok-script
 pycaw==20240210
     # via ok-script

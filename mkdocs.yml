@@ -37,8 +37,10 @@ nav:
       - 快速开始: getting-started.md
       - 应用配置: configuration.md
       - 任务开发: tasks.md
+      - 开发与发布: development.md
   - English:
       - Home: en/index.md
       - Quick Start: en/getting-started.md
       - App Configuration: en/configuration.md
       - Task Development: en/tasks.md
+      - Development and Release: en/development.md

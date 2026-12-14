@@ -25,9 +25,10 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- 由于 `src/config.py` 里还没有填写游戏进程名与窗口类名，启动后请在界面中从可见窗口列表选择游戏窗口。
+- `src/config.py` 已预置游戏进程名 `SilverPalaceClient-Win64-Shipping.exe`，游戏启动后应用会自动定位它的窗口；如需手动选择，可在设置里清空 `exe` 列表。
 - 在任务列表中启动「画面文字扫描」，即可查看当前帧的文字识别结果。
 - 任务运行截图保存在 `screenshots/`，每次启动会清理该目录；Debug 模式日志位于 `logs/ok-script.log`。
+- 桌面/开始菜单快捷方式用 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1` 生成。它指向基础 Python 运行时的 `pythonw.exe` 并通过 `tools\run_ok_spa.pyw` 加载虚拟环境依赖，而不是直接运行 `.venv\Scripts\pythonw.exe`：工作区文件带 Low 完整性标签，直接运行会让应用以低完整性启动，导致 WGC 抓屏返回 `E_ACCESSDENIED`、真实鼠标输入被系统拦截。
 
 ## 4. 运行测试
 
@@ -35,11 +36,15 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe run_tests.py
 # 或指定测试文件
 .\.venv\Scripts\python.exe -m unittest tests.TestMain -v
+# 一次跑完单测 + i18n 检查 + 文档严格构建
+.\.venv\Scripts\python.exe tools\check.py
 ```
 
 `run_tests.ps1` 与 `run_tests.py` 等价；若系统执行策略禁止直接运行 `.ps1` 脚本，使用 `.\.venv\Scripts\python.exe run_tests.py` 即可。若已自行激活虚拟环境，也可简写为 `python run_tests.py`。
 
 测试会使用 CPU/OpenVINO 初始化 onnxocr 并对 `tests/images/main.png` 做一次真实 OCR，首次运行需要几秒钟加载模型。测试通过后不依赖真实游戏窗口。
+
+开发期 MCP 默认在 GUI 里开启（仅本机回环地址）。启动应用后可用 `.\.venv\Scripts\python.exe tools\mcp_call.py tasks` 查看注册任务，用 `call run_code` / `wait` 做探测；详见[开发与发布](development.md)。
 
 ## 5. 预览文档（可选）
 
@@ -52,6 +57,6 @@ py -3.12 -m venv .venv
 
 ## 6. 下一步
 
-- 按[应用配置](configuration.md)确认并填写真实游戏的进程名/窗口类名。
+- 从正常完整性（中/高）的桌面会话启动应用：真实游戏 WGC 截图已实测可用；窗口消息点击对此游戏无效，当前只配置 `Pynput`/`PyDirect` 前台真实输入，操作时游戏会位于前台并占用鼠标，详见[应用配置](configuration.md)。
 - 按[任务开发](tasks.md)添加后续任务与测试。
-- 打包与发布、Mirror酱/自动更新尚未接入：当前仓库只保留测试与文档两个工作流。仓库 <https://github.com/yiboTvT/ok-spa> 已创建，等发布渠道确定后再配置。
+- 需要发布时推送 `v*` tag，`build.yml` 会打包并通过 GitHub Releases 发布，客户端按 `pyappify.yml` 的 GitHub 源自动更新；Mirror酱需要另外申请资源 ID 与上传 token，接入方法见[开发与发布](development.md)。

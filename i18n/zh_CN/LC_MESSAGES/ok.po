@@ -87,7 +87,8 @@ msgstr "领任务"
 msgid "Configuration Demo Task"
 msgstr "配置演示任务"
 
-msgid "Demonstrates every configuration widget for English to Chinese translation."
+msgid ""
+"Demonstrates every configuration widget for English to Chinese translation."
 msgstr "演示英译中任务的全部配置控件。"
 
 msgid "Drop Down Config"
@@ -270,7 +271,9 @@ msgstr "游戏内技能快捷键"
 msgid "Screen Text Scan"
 msgstr "画面文字扫描"
 
-msgid "Capture the current frame, recognize text in a region, and log the text with positions."
+msgid ""
+"Capture the current frame, recognize text in a region, and log the text with"
+" positions."
 msgstr "截取当前画面，识别指定区域内的文字，并记录文字内容与位置。"
 
 msgid "Left"
@@ -311,3 +314,67 @@ msgstr "识别文字"
 
 msgid "Recognized Lines"
 msgstr "识别结果"
+
+msgid "Auto Resolve"
+msgstr "自动化解"
+
+msgid ""
+"Right-click automatically when the '化解' prompt appears during an enemy "
+"attack."
+msgstr "当敌人攻击出现「化解」提示时，自动点击鼠标右键。"
+
+msgid "Prompt Text"
+msgstr "提示文字"
+
+msgid ""
+"OCR text of the resolve prompt. Add or edit entries for other UI languages."
+msgstr "化解提示的 OCR 文字，可按界面语言增删条目。"
+
+msgid "OCR Threshold"
+msgstr "OCR 阈值"
+
+msgid "Minimum OCR confidence (0-1) required to accept the prompt."
+msgstr "判定为提示所需的最低 OCR 置信度（0-1）。"
+
+msgid "Click Cooldown (s)"
+msgstr "点击冷却（秒）"
+
+msgid "Minimum seconds between two automatic right-clicks."
+msgstr "两次自动右键之间的最小间隔秒数。"
+
+msgid "Last Prompt"
+msgstr "最近提示"
+
+msgid "Auto Dodge"
+msgstr "自动闪避"
+
+msgid ""
+"Press Shift automatically when the '闪避' dodge prompt appears during an enemy"
+" attack."
+msgstr "当敌人攻击出现「闪避」提示时，自动按下 Shift 键。"
+
+msgid "Combat Assist"
+msgstr "辅助战斗"
+
+msgid "Dodge Key"
+msgstr "闪避按键"
+
+msgid "Key to press when the dodge prompt appears (default: shift)."
+msgstr "出现闪避提示时要按下的按键（默认 shift）。"
+
+msgid "Key Hold (s)"
+msgstr "按键时长（秒）"
+
+msgid "How long to hold the key down, in seconds."
+msgstr "按键按下的持续时间（秒）。"
+
+msgid "Press Cooldown (s)"
+msgstr "触发冷却（秒）"
+
+msgid "Minimum seconds between two automatic key presses."
+msgstr "两次自动按键之间的最小间隔秒数。"
+
+msgid ""
+"The OCR texts of the dodge prompt. Add or edit entries for other UI "
+"languages."
+msgstr "闪避提示的 OCR 文字，可按界面语言增删条目。"

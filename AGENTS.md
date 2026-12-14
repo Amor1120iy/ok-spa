@@ -1,0 +1,57 @@
+# ok-spa 开发约定（给 AI 编码代理）
+
+本项目是《白银之城》的 ok-script 3.x 视觉自动化助手：Python 3.12、PySide6 桌面壳、AGPL-3.0-or-later。
+
+## 开发期必须使用项目 MCP
+
+从 2026-12-15 起，所有开发期探测、真机截图/OCR 观察、任务试跑与状态查询都走 ok-script 内置 MCP，不再用 CUA 去点运行中的 ok-spa，也不要直接另起 `init_ok` 探测脚本。
+
+1. 项目配置 `src/config.py` 的 `mcp.enabled` 默认为 `True`，服务只绑定 `127.0.0.1`，端口记录在 `logs/mcp/connections/<pid>-<port>.json`，带一次性 bearer token；`logs/` 已 git 忽略。
+2. 启动/重启 GUI 后（在普通用户上下文运行，保证 WGC 与 Pynput 可用），用本仓库封装客户端连接：
+
+   ```powershell
+   .\.venv\Scripts\python.exe tools\mcp_call.py servers
+   .\.venv\Scripts\python.exe tools\mcp_call.py tools
+   .\.venv\Scripts\python.exe tools\mcp_call.py skills develop
+   .\.venv\Scripts\python.exe tools\mcp_call.py tasks
+   .\.venv\Scripts\python.exe tools\mcp_call.py call screenshot
+   '{"source": "(self.width, self.height)"}' | .\.venv\Scripts\python.exe tools\mcp_call.py call run_code -
+   '{"task_ids": ["src.tasks.ScreenReadTask.ScreenReadTask"]}' | .\.venv\Scripts\python.exe tools\mcp_call.py call reload_tasks -
+   .\.venv\Scripts\python.exe tools\mcp_call.py wait <run_id>
+   ```
+
+   `run_code` 的 `source` 是模块级代码，不要在顶层写 `return`；把要返回的值写成最后一个表达式。`task_ids` 用 `tasks` 输出里的完整 ID（`模块.类`），不是短类名。
+
+   Windows PowerShell 5.1 把内联 JSON 传给原生 exe 时会吞掉双引号：带参数的工具调用请用管道传给 `-`（从 stdin 读 JSON），或把 JSON 写进 UTF-8 文件后用 `@args.json`；只有无参数工具（如 `screenshot`）可直接省略参数。
+
+   完整工具说明见 `.venv/Lib/site-packages/ok/agent_resources/docs/mcp.md`，开工前先 `tools\mcp_call.py skills develop`。
+3. 改了任务 Python 代码后调用 `reload_tasks`（传准确 task_ids），再 `run_code` 验证；新增任务注册或配置结构变更要重启 App 才会出现。
+4. `run_code` 的 `self` 是全新的任务实例：注入模拟器/修改 `self.config` 只影响本次调用；`ocr()` 等异步方法要 `await`；需要看原始画面用 `screenshot`，需要完整日志用 `get_run_status` 返回的 `log_path` 读 `run.log`（`get_run_status` 本身返回 JSON 文本）。
+5. `run_task` / `run_code` 执行期间一次性任务会停、触发任务会暂停，结束后恢复；一次只跑一个 run。`stop_task` 停 run，`exit_process` 才退整个 App（会关闭用户界面，尽量别用）。不要并发调用 MCP 与 CUA 操作同一个窗口。
+
+无 MCP 时的保底验证（CI/无游戏环境）：用 `TaskTestCase` + `tests/images/` 里的真实截图测试任务逻辑，用 mock 替换输入/帧源；不要把向真实游戏发送键鼠的测试放进 unittest。本机普通用户权限启动快捷方式（桌面 `ok-spa.lnk`）才能用 WGC 抓屏和 Pynput/PyDirect 前台输入；DSH 的 `.venv` 子进程是 Low IL，不能用于真机取景/点击验证。
+
+## 代码与配置
+
+- 任务：`src/tasks/`，`ok`（`ok-script==3.0.23`）提供 `BaseTask` / `TriggerTask`；任务配置默认值放任务类 `default_config`，`config_description` 提供中文帮助；名称与配置文案走 gettext（`i18n/zh_CN`、`i18n/en_US` 的 `ok.po`，改完用 polib 重新生成 `ok.mo`，并跑 `.agents/skills/ok-script-i18n/scripts/task_i18n_helper.py check --i18n i18n`）。
+- 注册：手动任务在 `src/config.py` 的 `onetime_tasks`，触发任务在 `trigger_tasks`；`group_name` 用于任务页二级分组（当前「辅助战斗」含自动化解、自动闪避）。
+- 视觉/坐标：优先用相对比例区域，按真实游戏截图校准；已知游戏客户区 2304x1440（16:10），`supported_resolution` 限制 16:10 且不低于 1280x800。
+- 输入：默认 `Pynput` → `PyDirect` 前台点击；`PostMessage` 对《白银之城》不生效（多轮 WM_MOUSE*/激活消息、SendMessageTimeout、前景/后台均无选中变化），不要把它排回第一顺位。任务 `on_run` 会自动把游戏拉到前台；不要在任务里抢占用户键鼠去做取证。
+- 触发任务：`TriggerTask` 由框架按 `trigger_interval` 周期调用 `run()`，返回真值视为已触发；`_enabled` 由 UI 开关写入 `<config_folder>/<TaskId>.json`。OCR 提示词列表在 `default_config` 里，跨语言 UI 只需增删提示文本。
+- 文档同步：改功能要同时更新 `README.md`、`README_en.md`、`docs/*.md` 与 `docs/en/*.md`、必要时 `docs/mkdocs.yml`；站点是双语 mkdocs-material，构建必须 `python -m mkdocs build --strict` 通过。
+
+## 检查与提交
+
+```powershell
+.\.venv\Scripts\python.exe run_tests.py
+.\.venv\Scripts\python.exe .agents\skills\ok-script-i18n\scripts\task_i18n_helper.py check --i18n i18n
+.\.venv\Scripts\python.exe -m mkdocs build --strict
+```
+
+`tools/check.py` 会把上述检查一起跑。提交前检查 `git status`，不要提交 `.venv/`、`cache/`、`logs/`、`screenshots/`、`site/`、`configs/` 等运行产物。许可证 AGPL-3.0-or-later 已写入 `LICENSE`。远端 GitHub 访问受限时可使用 `gh api` 上传；不要伪造版本号或发布 tag。
+
+## 发布与更新（基础功能现状）
+
+- `pyappify.yml`：Windows 独立包配置，GitHub Releases 更新源；`pyappify[standalone]` 已列入依赖。依赖里的 `pyappify` 是运行时组件，没有本地构建 CLI（`python -m pyappify` 不可用）；真实构建由 `.github/workflows/build.yml` 在推送 `v*` tag 时调用 `ok-oldking/pyappify-action@master` 完成。
+- 自动更新依赖打包后的 `app.json` 与 GitHub Releases 资产（`ok-spa-win32-Global-update.json` 等），源码运行不会自更新。
+- Mirror酱需另外申请资源 ID 并配置 `vars.MIRRORCHYAN_RID` / `secrets.MirrorChyanUploadToken`；未配置时对应工作流会跳过，详见 `docs/development.md`。

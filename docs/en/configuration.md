@@ -8,8 +8,10 @@ Application configuration lives in `src/config.py`.
 - `gui_icon`: window icon, using `icons/icon.png` / `icons/icon.ico` (derived from the official *Silver Palace* app artwork; see `icons/README.md`).
 - `config_folder`: user config directory, default `configs/`.
 - `screenshots_folder`: task screenshots directory, default `screenshots/`, cleared at launch.
-- `version`: `dev`; packaging and version injection are not configured.
+- `version`: `dev` in source; on a release tag `build.yml` injects the version derived from the tag and passes it to pyappify.
 - `my_app`: global singleton `src.globals.Globals`.
+- `links.default`: About-page links (GitHub repository, share page, FAQ).
+- `global_configs`: empty list. The template's Wuthering Waves hotkey sample was removed; register future global hotkeys with `ConfigOption`.
 
 ## OCR
 
@@ -28,26 +30,25 @@ Application configuration lives in `src/config.py`.
 
 ```python
 'windows': {
-    # 'exe': ['SilverPalace.exe'],
-    # 'hwnd_class': '...',
-    'interaction': ['Pynput', 'PostMessage', 'Genshin', 'PyDirect', 'ForegroundPostMessage'],
+    'exe': ['SilverPalaceClient-Win64-Shipping.exe'],
+    'hwnd_class': 'UnrealWindow',
+    'interaction': ['Pynput', 'PyDirect'],
     'capture_method': ['WGC', 'BitBlt_RenderFull', 'BitBlt'],
-    'check_hdr': False,
-    'force_no_hdr': False,
-    'require_bg': True,
 }
 ```
 
-- `exe` and `hwnd_class` are intentionally unset because they are unconfirmed. Without them, ok-script lists all visible windows and lets you choose one in the GUI.
-- Once the real process name and window class are known, uncomment and fill them to narrow window matching.
-- `interaction` and `capture_method` are priority lists; background capture/input is preferred by default and still needs verification on the real game.
-- HDR is neither warned nor forced off by default.
+- `exe` now contains the confirmed PC client process name `SilverPalaceClient-Win64-Shipping.exe` (the game process started by the launcher). ok-script locates its visible window automatically, so manual window selection is unnecessary; clear the list in settings to pick a window manually again.
+- The measured window class is `UnrealWindow`, the title is `'SilverPalace  '` (two trailing spaces), and the client area is `2304x1440` borderless fullscreen. `hwnd_class: 'UnrealWindow'` together with `exe` identifies the window; `title` is left out to avoid breaking on title whitespace or version changes. Note: without `hwnd_class`, ok-script 3.0.23 calls psutil for every visible top-level window; a leftover window owned by an exited process then floods the log every 0.2 s with `get_exe_by_hwnd ... NoSuchProcess` errors. Setting `hwnd_class` avoids that flood.
+- `interaction` is the input priority list and keeps only the two foreground real-input methods, `Pynput` and `PyDirect`; its first entry, `Pynput`, is the default. Real-game testing shows that this game does not accept window-message clicks: `PostMessage` / `Genshin` style `WM_LBUTTONDOWN/UP` messages only darken a hovered list row and never change the selected item or the right-hand details; they also have no effect while the game is already foreground, so they are no longer listed. `Pynput` and `PyDirect` use real mouse input when the game is foreground, and both selected list rows successfully in testing. With the `Pynput` default, the game window is brought to the foreground and the real mouse is moved/used, so it occupies the foreground and mouse while clicking.
+- `capture_method` is the capture priority list; `WGC` is tried first to capture the target window, falling back to `BitBlt_RenderFull` and then `BitBlt`. `WGC` has been verified on the real *Silver Palace* window (2304x1440, consecutive frames change). If WGC is unavailable and the fallback BitBlt path is used, it may return stale frames while the game is covered by other windows, so it must not be treated as a live frame. Note: the calling process must not run at a lower integrity level than the game: Low-IL processes are refused by Windows (WGC returns `E_ACCESSDENIED (0x80070005)`). Start the app at normal (Medium/High) integrity.
+- Keys such as `require_bg`, `check_hdr`, and `force_no_hdr` are not read by ok-script 3.0.23 and have been removed from the configuration.
+
+- Background clicking is not enabled and `child_session` is not configured; clicking always uses foreground real input.
 
 ## Other Targets and Resolution
 
 - Only the Windows desktop target is configured; no `adb` or `browser`.
-- `supported_resolution` is omitted: the first feature only scans a text region, so no aspect ratio or minimum resolution is enforced yet.
-- `global_configs` keeps a sample hotkey option (`key_config_option`) unused by the current task; reuse or remove it when real input actions are added.
+- `supported_resolution`: `{'ratio': '16:10', 'min_size': (1280, 800), 'force_ratio': True}`. The measured client area is `2304x1440` (16:10); `ratio` is the accepted aspect ratio (1% tolerance), `min_size` the minimum width/height, and `force_ratio: True` makes a mismatch stop the task so it never runs with a wrong layout. If 16:9 should be supported later, recalibrate the task regions and relax this setting together.
 
 ## Task Registration
 
@@ -56,13 +57,37 @@ Application configuration lives in `src/config.py`.
     ['src.tasks.ScreenReadTask', 'ScreenReadTask'],
     ['ok', 'DiagnosisTask'],
 ],
-'trigger_tasks': [],
+'trigger_tasks': [
+    ['src.tasks.AutoResolveTask', 'AutoResolveTask'],  # resident trigger: right-click on the resolve prompt
+    ['src.tasks.AutoDodgeTask', 'AutoDodgeTask'],      # resident trigger: press Shift on the dodge prompt
+],
 ```
 
-`DiagnosisTask` is the built-in diagnostic task from ok-script.
+`DiagnosisTask` is the built-in diagnostic task from ok-script. Tasks under `trigger_tasks` are resident `TriggerTask`s that poll continuously; their default `_enabled: True` means they start with the app once registered, and they can be disabled or tuned in the task UI (see [Task development](tasks.md)). Both `AutoResolveTask` and `AutoDodgeTask` set `group_name = "Combat Assist"`, so the Tasks page gains a "Combat Assist" group tab (shown as「辅助战斗」in Chinese) listing Auto Resolve and Auto Dodge, each with its own enable switch. Register future tasks the same way.
+
+## Development MCP
+
+```python
+'mcp': {
+    'enabled': True,
+    'port': 8765,
+    'artifact_directory': 'logs/mcp',
+    'retention_days': 7,
+}
+```
+
+- This is ok-script's built-in local development/debug interface. It listens on `127.0.0.1` only, and the connection info (url, pid, token) is written to `logs/mcp/connections/<pid>-<port>.json`; `logs/` is never committed. Regular players do not need it.
+- Following the repository-root [`AGENTS.md`](https://github.com/yiboTvT/ok-spa/blob/main/AGENTS.md), coding agents use `tools/mcp_call.py` over MCP for screenshots, OCR/state probes, hot reloading tasks and test runs; details and safety notes are in [Development and Release](development.md).
+- While enabled, the running GUI exposes one local MCP port; set `enabled` to `False` and restart to turn it off. Tests/CI use `TaskTestCase` and never start MCP automatically.
+
+## Packaging, Releases and Auto-Update
+
+- `pyappify.yml`: Windows standalone installer config (`uac: true`, `main.py`, `--no-deps`, `use_pythonw`, `show_add_defender`); currently only the **GitHub Releases** update source is enabled.
+- `.github/workflows/build.yml`: pushing a `v*` tag installs the pinned dependencies on `windows-latest`, runs tests, builds with `pyappify-action` (`package_update: true`) and publishes the assets to GitHub Releases; `APP_VERSION` is the tag without the leading `v`.
+- Auto-update reads `pyappify-package.json` / `app.json` inside the packaged app plus the update index/full and delta packages in the Release; **running from source or `main_debug.py` never self-updates**.
+- MirrorChyan is not enabled yet: there is no resource ID or upload credential, so `pyappify.yml` has no mirrorchyan source and the related upload workflow is skipped unless `vars.MIRRORCHYAN_RID` is configured. See `docs/development.md` for enabling it later.
 
 ## Not Configured Yet
 
 - Community links.
-- Game executable name, window class, window resolution.
-- Update repository (pyappify), MirrorChyan, EXE packaging, and release workflows.
+- MirrorChyan resource ID and upload token (`vars.MIRRORCHYAN_RID` / `secrets.MirrorChyanUploadToken`).

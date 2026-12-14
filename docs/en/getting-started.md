@@ -25,9 +25,10 @@ Notes:
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- Because `src/config.py` does not yet contain the game executable or window class, pick the game window from the visible-window list in the GUI.
+- `src/config.py` already presets the game executable `SilverPalaceClient-Win64-Shipping.exe`, so the app finds its window automatically; clear the `exe` list in settings to pick a window manually.
 - Start **Screen Text Scan** from the task list to inspect recognized text for the current frame.
 - Task screenshots go to `screenshots/` (cleared on each launch); Debug logs are written to `logs/ok-script.log`.
+- Create Desktop/Start Menu shortcuts with `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1`. They target the base Python runtime's `pythonw.exe` and load the venv packages through `tools\run_ok_spa.pyw`, instead of running `.venv\Scripts\pythonw.exe` directly: workspace files carry a Low integrity label, which would start the app at Low integrity and make WGC fail with `E_ACCESSDENIED` while real mouse input is blocked by the system.
 
 ## 4. Run Tests
 
@@ -35,11 +36,15 @@ Notes:
 .\.venv\Scripts\python.exe run_tests.py
 # or a specific test file
 .\.venv\Scripts\python.exe -m unittest tests.TestMain -v
+# unit tests + i18n check + strict docs build in one go
+.\.venv\Scripts\python.exe tools\check.py
 ```
 
 `run_tests.ps1` does the same; if PowerShell execution policy blocks `.ps1` scripts, use `.\.venv\Scripts\python.exe run_tests.py`. If you activated the venv yourself, `python run_tests.py` also works.
 
 Tests initialize onnxocr on CPU/OpenVINO and run real OCR on `tests/images/main.png`; the first run takes a few seconds to load models. No game window is needed.
+
+The development MCP server is enabled by default in the GUI (loopback only). After launching the app, `.\.venv\Scripts\python.exe tools\mcp_call.py tasks` lists registered tasks and `call run_code` / `wait` can be used for probes; see [Development and Release](development.md).
 
 ## 5. Preview Docs (Optional)
 
@@ -52,6 +57,6 @@ Open `http://127.0.0.1:8000/`; strict build check: `.\.venv\Scripts\python.exe -
 
 ## 6. Next
 
-- Fill in the game executable/window class per [App configuration](configuration.md).
+- Launch the app from a normal-integrity (Medium/High) desktop session: WGC capture on the real game is verified; window-message clicks do not work in this game, so only foreground real input via `Pynput`/`PyDirect` is configured; the game is brought to the foreground and uses the real mouse while operating. See [App configuration](configuration.md) for details.
 - Add new tasks and tests per [Task development](tasks.md).
-- Packaging, MirrorChyan and auto-update are not wired up yet. Only test and docs workflows are kept for now. The repository <https://github.com/yiboTvT/ok-spa> is set up; configure release after channels are confirmed.
+- To release, push a `v*` tag; `build.yml` packages the app and publishes it to GitHub Releases, and clients auto-update from the GitHub source in `pyappify.yml`. MirrorChyan requires a separate resource ID and upload token; see [Development and Release](development.md).

@@ -1,0 +1,32 @@
+name: MirrorChyan
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to upload (for example v0.2.0)'
+        required: false
+        default: ''
+
+jobs:
+  mirrorchyan:
+    runs-on: ubuntu-latest
+    # Skipped until a MirrorChyan resource id is configured in repository variables.
+    if: ${{ vars.MIRRORCHYAN_RID != '' }}
+    steps:
+      - name: Upload release package to MirrorChyan
+        uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: latest-release
+          filename: "ok-spa-win32-Global-full-*.zip"
+          mirrorchyan_rid: ${{ vars.MIRRORCHYAN_RID }}
+          tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          os: ${{ vars.MIRRORCHYAN_OS || 'win' }}
+          arch: ${{ vars.MIRRORCHYAN_ARCH || 'x64' }}
+          owner: ${{ github.repository_owner }}
+          repo: ${{ github.event.repository.name }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}

@@ -1,0 +1,26 @@
+name: MirrorChyan Release Note
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (for example v0.2.0)'
+        required: false
+        default: ''
+  release:
+    types: [edited, published]
+
+jobs:
+  mirrorchyan_release_note:
+    runs-on: ubuntu-latest
+    # Skipped until a MirrorChyan resource id is configured in repository variables.
+    if: ${{ vars.MIRRORCHYAN_RID != '' }}
+    steps:
+      - uses: MirrorChyan/release-note-action@v1
+        with:
+          mirrorchyan_rid: ${{ vars.MIRRORCHYAN_RID }}
+          version_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          owner: ${{ github.repository_owner }}
+          repo: ${{ github.event.repository.name }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.MirrorChyanUploadToken }}
