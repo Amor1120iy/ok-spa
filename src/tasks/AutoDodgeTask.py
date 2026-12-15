@@ -2,11 +2,13 @@ import time
 
 from ok import Logger, TriggerTask
 from ok.task.task import VALID_NAMED_KEYS
+from src.tasks.foreground import ForegroundGuard
+from src.tasks.diagnostics import read_text
 
 logger = Logger.get_logger(__name__)
 
 
-class AutoDodgeTask(TriggerTask):
+class AutoDodgeTask(ForegroundGuard, TriggerTask):
     """Trigger task: press Shift when the slow-motion '闪避' prompt appears."""
 
     def __init__(self, *args, **kwargs):
@@ -94,16 +96,6 @@ class AutoDodgeTask(TriggerTask):
             return None
         return None
 
-    def _is_foreground(self):
-        """Only press keys while the game window is active (Pynput/PyDirect send real input)."""
-        hwnd_window = getattr(self, "hwnd", None)
-        if hwnd_window is None:
-            return True
-        try:
-            return bool(hwnd_window.is_foreground())
-        except Exception:
-            return False
-
     def run(self):
         # Avoid repeated Shift presses while the prompt is still fading out after a dodge.
         cooldown = float(self.config.get("Press Cooldown (s)", 0.8))
@@ -120,7 +112,7 @@ class AutoDodgeTask(TriggerTask):
         threshold = float(self.config.get("OCR Threshold", 0.5))
         matches = self.config.get("Prompt Text", ["闪避", "Dodge"])
 
-        boxes = self.ocr(left, top, right, bottom, match=matches, threshold=threshold)
+        boxes = read_text(self, left, top, right, bottom, match=matches, threshold=threshold)  # 仅异常时留图。
         if not boxes:
             return False
 
@@ -128,9 +120,11 @@ class AutoDodgeTask(TriggerTask):
         key = str(self.config.get("Dodge Key", "shift")).strip()
         hold = float(self.config.get("Key Hold (s)", 0.05))
         logger.info(f"Dodge prompt detected: {box.name} conf={box.confidence:.2f} at {box}")
-        self.info_set("Last Prompt", box.name)
-        self._last_press_at = time.monotonic()
+        if not self._is_foreground():  # OCR 期间切到其他窗口则丢弃结果。
+            return False  # 不计入冷却。
         # The prompt shows a Shift key icon above "闪避"; pressing Shift triggers the dodge.
         self.send_key(key, down_time=hold, after_sleep=0.05)
+        self._last_press_at = time.monotonic()
+        self.info_set("Last Prompt", box.name)
         self.log_info(f"Dodge prompt detected ({box.name}); pressed {key} to dodge.", notify=True)
         return True

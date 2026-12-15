@@ -5,7 +5,8 @@
 ## 界面与基础信息
 
 - `gui_title`：窗口标题，已确定为 `ok-spa`。
-- `gui_icon`：窗口图标，使用 `icons/icon.png` / `icons/icon.ico`（基于《白银之城》官方 App 图标加工，见 `icons/README.md`）。
+- `gui_icon`：窗口图标，使用 `icons/icon.png` / `icons/icon.ico`（使用项目提供的成品图，见 `icons/README.md`）。
+- 源码版换图后运行 `tools/create_shortcut.ps1`，窗口和快捷方式共享任务栏标识。若固定项仍是旧图，请取消固定后从开始菜单重新固定。
 - `config_folder`：用户配置保存目录，默认 `configs/`。
 - `screenshots_folder`：任务截图目录，默认 `screenshots/`，程序启动时会清理。
 - `version`：源码中为 `dev`；打 tag 发布时由 `build.yml` 从 tag 注入版本号并交给 pyappify 打包。
@@ -48,7 +49,10 @@
 ## 其他目标与分辨率
 
 - 当前只配置 Windows 桌面，不配置 `adb`、`browser`。
-- `supported_resolution`：`{'ratio': '16:10', 'min_size': (1280, 800), 'force_ratio': True}`。实测游戏客户区 `2304x1440`（16:10）；`ratio` 为允许的宽高比（带 1% 容差），`min_size` 为最小宽高，`force_ratio` 为真时比例/尺寸不符会直接报错阻止任务，避免用错误布局跑任务。若以后要支持 16:9，请同步校准任务区域并放宽此处。
+- `resolution_modes` 按启动时的游戏画面检查尺寸：16:9 至少 1280×720，16:10 至少 1280×800，比例容差 1%。实测客户区为 2304×1440，16:9 的提示位置待实测。
+- **F9** 默认启动、暂停或恢复，可在设置中修改。**Ctrl+Alt+F8** 取消启动或暂停调度，并清空一次性任务，保留触发任务开关。MCP 独占执行时请用 `stop_task`。
+- 自动化解与自动闪避在 OCR 前和输入前均检查游戏焦点。失焦、窗口状态未知或执行器暂停时跳过操作，回到游戏后重新识别。
+- 窗口断开时由后台监视器指数退避刷新连接，最多每 30 秒重试一次；不会拉起游戏、覆盖用户暂停，也不会干扰 MCP 独占执行。重新绑定后写入连接事件日志。
 
 ## 任务注册
 

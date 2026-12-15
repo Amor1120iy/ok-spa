@@ -12,14 +12,15 @@ The project is at an early stage: a basic framework and three tasks are implemen
 
 ## Status
 
-- Repository initialized from the official template; demo tasks and placeholder assets were removed. The project now includes a 16:10 resolution constraint (at least 1280x800), a development MCP enabled by default, and packaging/release via `pyappify.yml` + GitHub Actions with GitHub Releases auto-update. MirrorChyan is not enabled yet (no RID or upload token); its workflows are skipped until configured.
+- Game client area: at least 1280×720 for 16:9 or 1280×800 for 16:10. Start, pause or resume with **F9** by default. Stop with **Ctrl+Alt+F8**.
+- Development MCP is enabled by default. GitHub Actions packages the app using `pyappify.yml`, with updates from GitHub Releases. MirrorChyan workflows are skipped until configured.
 - `ScreenReadTask` (Screen Text Scan) is registered as a one-time task: it runs OCR on a relative region of the current frame and reports recognized text, count, coordinates, and confidence, with optional annotated screenshot saving.
 - `AutoResolveTask` (Auto Resolve) is registered as a trigger task: it polls the frame continuously and right-clicks automatically when the enemy-attack "化解" prompt is detected while the game is foreground (with cooldown, configurable region, prompt texts, and confidence).
 - `AutoDodgeTask` (Auto Dodge) is registered as a trigger task: it polls the frame continuously and presses Shift automatically when the enemy-attack "闪避" prompt is detected while the game is foreground (with cooldown, configurable region, prompt texts, key, key hold time, and confidence).
 - Auto Resolve and Auto Dodge appear under the collapsible **Tasks → Triggers → Combat Assist** branch, each with its own switch.
 - Development uses ok-script's built-in MCP: the GUI listens on `127.0.0.1:8765` by default. See [Development and Release](development.md) and the repository `AGENTS.md`; running tasks for players does not depend on MCP.
 - Unit tests cover default config and region/parameter validation, plus real OCR on `tests/images/main.png` ("商城"), `tests/images/resolve_prompt.png` (matching「化解」and triggering a right-click), and `tests/images/dodge_prompt.png` (matching「闪避」and pressing Shift).
-- Real game flows (login, dailies, dungeons, template matching, etc.) are not implemented yet. The PC client process `SilverPalaceClient-Win64-Shipping.exe`, window class `UnrealWindow`, and client area `2304x1440` are confirmed. The project name is `ok-spa`, and the app icon is derived from the official *Silver Palace* app artwork.
+- Real game flows (login, dailies, dungeons, template matching, etc.) are not implemented yet. The PC client process `SilverPalaceClient-Win64-Shipping.exe`, window class `UnrealWindow`, and client area `2304x1440` are confirmed. The project name is `ok-spa`, and the app icon is based on the supplied project artwork.
 
 ## Layout
 
@@ -36,7 +37,7 @@ tests/TestMain.py             unit tests (with tests/images/)
 i18n/                         English/Chinese translations (.po + compiled .mo)
 docs/                         bilingual docs
 mkdocs.yml                    docs site config
-icons/                        app icons (derived from the official Silver Palace app artwork)
+icons/                        app icons (based on the supplied project artwork)
 tools/make_icon.py            script that builds icon.png / icon.ico from the source artwork
 tools/mcp_call.py             local MCP client (development)
 tools/check.py                one-shot checks (tests + i18n + strict docs build)
@@ -58,7 +59,7 @@ See [Quick start](getting-started.md), [App configuration](configuration.md), [T
 
 ## License
 
-This project is open source under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later); see `LICENSE` in the repository root. The app icon is derived from the official *Silver Palace* app icon; the game artwork remains with its respective rights holders and is not covered by the project's AGPL license. See `icons/README.md`.
+This project is open source under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later); see `LICENSE` in the repository root. The app icon is based on the supplied project artwork; the game artwork remains with its respective rights holders and is not covered by the project's AGPL license. See `icons/README.md`.
 
 ## Credits
 

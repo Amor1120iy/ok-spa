@@ -5,7 +5,8 @@ Application configuration lives in `src/config.py`.
 ## UI and Basics
 
 - `gui_title`: window title, now fixed as `ok-spa`.
-- `gui_icon`: window icon, using `icons/icon.png` / `icons/icon.ico` (derived from the official *Silver Palace* app artwork; see `icons/README.md`).
+- `gui_icon`: window icon, using `icons/icon.png` / `icons/icon.ico` (based on the supplied project artwork; see `icons/README.md`).
+- Source builds: run `tools/create_shortcut.ps1` after changing icons. The shortcut and window share a taskbar ID; re-pin stale shortcuts.
 - `config_folder`: user config directory, default `configs/`.
 - `screenshots_folder`: task screenshots directory, default `screenshots/`, cleared at launch.
 - `version`: `dev` in source; on a release tag `build.yml` injects the version derived from the tag and passes it to pyappify.
@@ -48,7 +49,10 @@ Application configuration lives in `src/config.py`.
 ## Other Targets and Resolution
 
 - Only the Windows desktop target is configured; no `adb` or `browser`.
-- `supported_resolution`: `{'ratio': '16:10', 'min_size': (1280, 800), 'force_ratio': True}`. The measured client area is `2304x1440` (16:10); `ratio` is the accepted aspect ratio (1% tolerance), `min_size` the minimum width/height, and `force_ratio: True` makes a mismatch stop the task so it never runs with a wrong layout. If 16:9 should be supported later, recalibrate the task regions and relax this setting together.
+- `resolution_modes` checks the startup frame with a 1% ratio tolerance: at least 1280×720 for 16:9 or 1280×800 for 16:10. The measured client area is 2304×1440. Prompt locations on 16:9 still need in-game verification.
+- **F9** starts, pauses or resumes by default and can be changed in Settings. **Ctrl+Alt+F8** cancels startup or pauses scheduling and clears one-time tasks, preserving trigger switches. Use `stop_task` during exclusive MCP runs.
+- Auto Resolve and Auto Dodge check focus before OCR and again before input. They skip actions when paused or when focus is lost or unknown, then scan again when the game regains focus.
+- When the game window disappears, a background monitor refreshes the binding with exponential backoff, up to one retry every 30 seconds. It never launches the game, overrides a user pause, or interferes with an exclusive MCP run.
 
 ## Task Registration
 

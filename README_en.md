@@ -8,7 +8,9 @@ Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
 **[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
 
-Extract the entire Global full ZIP and run the launcher. Use a 16:10 game window of at least 1280×800. Toggle Auto Resolve and Auto Dodge under **Tasks → Triggers → Combat Assist**.
+Extract the entire Global full ZIP and run the launcher. Toggle Auto Resolve and Auto Dodge under **Tasks → Triggers → Combat Assist**.
+
+Press **F9** by default to start, pause or resume. **Ctrl+Alt+F8** stops scheduling and clears one-time tasks while preserving trigger switches. Combat Assist skips input when the game loses focus.
 MCP defaults to off in release packages and on in development.
 
 This repository was initialized from the official [ok-script-app](https://github.com/ok-oldking/ok-script-app) template and runs on [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` with a Qt desktop UI. It currently provides the foundation (resolution constraints, development MCP, pyappify packaging and GitHub Releases auto-update) plus three business tasks; it is not yet a complete daily assistant.
@@ -29,11 +31,11 @@ This repository was initialized from the official [ok-script-app](https://github
 ## Foundation and Limitations
 
 - Target window: `src/config.py` sets process `SilverPalaceClient-Win64-Shipping.exe` and window class `UnrealWindow`, locating the game window automatically at launch.
-- Resolution: `supported_resolution` enforces 16:10 and at least 1280x800 (measured client area is 2304x1440); a mismatch stops the task.
+- Game client area: at least 1280×720 for 16:9 or 1280×800 for 16:10. Tested in-game at 2304×1440. Only startup size validation has been tested for 16:9.
 - Input and capture: WGC background frame capture and foreground real input via `Pynput`/`PyDirect` are verified on the real game. `PostMessage`/`Genshin` window-message clicks do not work in *Silver Palace* (hover only). Only foreground clicking is configured: the game is brought to the foreground and uses the real mouse while operating. Launch the app at normal (Medium/High) integrity.
 - Development MCP: ok-script's built-in MCP is enabled by default in `src/config.py` (loopback `127.0.0.1` only; token and logs under `logs/mcp/`). Coding agents follow [`AGENTS.md`](AGENTS.md) and use `tools/mcp_call.py` for live screenshots/OCR probes and hot reloading; running tasks for players does not depend on MCP.
 - Packaging and updates: `pyappify.yml` configures the Windows standalone package and the GitHub Releases update source; `.github/workflows/build.yml` runs tests, builds and publishes a Release on `v*` tags (`package_update: true`), and clients auto-update. Running from source never self-updates. MirrorChyan is not enabled yet (no RID/upload token); its upload workflow is skipped until configured—see [`docs/en/development.md`](docs/en/development.md).
-- Branding and icon: the name is `ok-spa`, and the icon is derived from the official *Silver Palace* app artwork (see [`icons/README.md`](icons/README.md)).
+- Branding and icon: the name is `ok-spa`, and the icon is based on the supplied project artwork (see [`icons/README.md`](icons/README.md)).
 - Not implemented yet: real game flows (login, dailies, combat, ...); template demo tasks were removed.
 
 ## Install
@@ -86,7 +88,7 @@ Copyright (C) 2026 yiboTvT
 
 This project is open source under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**; see [LICENSE](LICENSE).
 
-Underlying dependencies include ok-script (Apache-2.0 with a Commons Clause addition), onnxocr-ppocrv6, ok-pyside-minimal, and others; follow their licenses when using or redistributing. The app icon is derived from the official *Silver Palace* app icon; the game artwork remains with 乐元素 / Elementa Games and its respective rights holders and is not covered by this project's AGPL license (see [`icons/README.md`](icons/README.md)).
+Underlying dependencies include ok-script (Apache-2.0 with a Commons Clause addition), onnxocr-ppocrv6, ok-pyside-minimal, and others; follow their licenses when using or redistributing. The app icon is based on the supplied project artwork; the game artwork remains with 乐元素 / Elementa Games and its respective rights holders and is not covered by this project's AGPL license (see [`icons/README.md`](icons/README.md)).
 
 - [ok-script](https://github.com/ok-oldking/ok-script)
 - [ok-script-app](https://github.com/ok-oldking/ok-script-app)

@@ -27,7 +27,7 @@ py -3.12 -m venv .venv
 
 - `src/config.py` 已预置游戏进程名 `SilverPalaceClient-Win64-Shipping.exe`，游戏启动后应用会自动定位它的窗口；如需手动选择，可在设置里清空 `exe` 列表。
 - 在任务列表中启动「画面文字扫描」，即可查看当前帧的文字识别结果。
-- 任务运行截图保存在 `screenshots/`，每次启动会清理该目录；Debug 模式日志位于 `logs/ok-script.log`。
+- 任务运行截图保存在 `screenshots/`，每次启动会清理该目录；Debug 模式日志位于 `logs/ok-script.log`。连接恢复事件写入 `logs/ok-spa-events.jsonl`，OCR 异常截图写入 `logs/ocr-failures/`，最多保留 20 张并按分钟限频。
 - 桌面/开始菜单快捷方式用 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1` 生成。它指向基础 Python 运行时的 `pythonw.exe` 并通过 `tools\run_ok_spa.pyw` 加载虚拟环境依赖，而不是直接运行 `.venv\Scripts\pythonw.exe`：工作区文件带 Low 完整性标签，直接运行会让应用以低完整性启动，导致 WGC 抓屏返回 `E_ACCESSDENIED`、真实鼠标输入被系统拦截。
 
 ## 4. 运行测试

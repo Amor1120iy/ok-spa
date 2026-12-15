@@ -1,11 +1,13 @@
 import time
 
 from ok import Logger, TriggerTask
+from src.tasks.foreground import ForegroundGuard
+from src.tasks.diagnostics import read_text
 
 logger = Logger.get_logger(__name__)
 
 
-class AutoResolveTask(TriggerTask):
+class AutoResolveTask(ForegroundGuard, TriggerTask):
     """Trigger task: right-click when the slow-motion '化解' prompt appears."""
 
     def __init__(self, *args, **kwargs):
@@ -79,16 +81,6 @@ class AutoResolveTask(TriggerTask):
             return None
         return None
 
-    def _is_foreground(self):
-        """Only right-click while the game window is active (Pynput/PyDirect send real input)."""
-        hwnd_window = getattr(self, "hwnd", None)
-        if hwnd_window is None:
-            return True
-        try:
-            return bool(hwnd_window.is_foreground())
-        except Exception:
-            return False
-
     def run(self):
         # Avoid repeated right-clicks while the prompt is still fading out after a successful click.
         cooldown = float(self.config.get("Click Cooldown (s)", 0.8))
@@ -105,16 +97,18 @@ class AutoResolveTask(TriggerTask):
         threshold = float(self.config.get("OCR Threshold", 0.5))
         matches = self.config.get("Prompt Text", ["化解", "Resolve"])
 
-        boxes = self.ocr(left, top, right, bottom, match=matches, threshold=threshold)
+        boxes = read_text(self, left, top, right, bottom, match=matches, threshold=threshold)  # 仅异常时留图。
         if not boxes:
             return False
 
         box = boxes[0]
         logger.info(f"Resolve prompt detected: {box.name} conf={box.confidence:.2f} at {box}")
-        self.info_set("Last Prompt", box.name)
-        self._last_click_at = time.monotonic()
+        if not self._is_foreground():  # OCR 期间切到其他窗口则丢弃结果。
+            return False  # 不计入冷却。
         # Click at the center of the recognized prompt text; the game listens for the right
         # mouse button during the slow-motion window.
         self.right_click(box.x + box.width / 2, box.y + box.height / 2, after_sleep=0.05)
+        self._last_click_at = time.monotonic()
+        self.info_set("Last Prompt", box.name)
         self.log_info(f"Resolve prompt detected ({box.name}); right-clicked to counter.", notify=True)
         return True

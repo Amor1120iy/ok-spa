@@ -20,6 +20,21 @@ DODGE_IMAGE = os.path.join(IMAGE_DIR, 'dodge_prompt.png')
 REGISTERED_TRIGGER_TASKS = list(config.get('trigger_tasks', []))
 
 
+class TestIcons(unittest.TestCase):
+    def test_windows_icon_matches_png(self):
+        from PIL import Image
+        from src.app_icon import ROOT
+
+        with Image.open(ROOT / 'icons/icon.png') as png, Image.open(ROOT / 'icons/icon.ico') as ico:
+            self.assertEqual(png.size, (512, 512))
+            self.assertEqual(ico.ico.sizes(), {(s, s) for s in (16, 24, 32, 48, 64, 128, 256)})
+            for size in ico.ico.sizes():
+                with self.subTest(size=size):
+                    expected = png.convert('RGBA').resize(size, Image.Resampling.LANCZOS)
+                    self.assertTrue(expected.tobytes() == ico.ico.getimage(size).convert('RGBA').tobytes(),
+                                    'Regenerate both icons with tools/make_icon.py')
+
+
 class TestOkSpaTasks(TaskTestCase):
     """All OCR-based tests share one ok instance (init_ok cannot be repeated per class)."""
 
@@ -175,10 +190,23 @@ class TestOkSpaTasks(TaskTestCase):
         self.assertFalse(result)
         right_click.assert_not_called()
 
+    def test_combat_discards_prompt_on_focus_loss(self):
+        for task, action, clock in ((self.auto_task, 'right_click', '_last_click_at'),
+                                    (self.dodge_task, 'send_key', '_last_press_at')):
+            with self.subTest(action=action), patch.object(task, clock, 0), \
+                    patch.object(task, '_is_foreground', side_effect=[True, False]), \
+                    patch.object(task, 'ocr', return_value=[Mock(confidence=0.95)]) as ocr, \
+                    patch.object(task, action) as send:
+                self.assertFalse(task.run())
+                ocr.assert_called_once()
+                send.assert_not_called()
+                self.assertEqual(getattr(task, clock), 0)
+
     def test_auto_resolve_is_foreground_uses_hwnd_window(self):
         hwnd_window = Mock()
         hwnd_window.is_foreground.return_value = True
-        with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+        with patch.object(self.auto_task.executor, 'paused', False), \
+                patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
             self.assertTrue(self.auto_task._is_foreground())
         hwnd_window.is_foreground.assert_called_once_with()
 
@@ -186,9 +214,8 @@ class TestOkSpaTasks(TaskTestCase):
         with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
             self.assertFalse(self.auto_task._is_foreground())
 
-        # 没有窗口对象时按可点击处理（例如 ADB 等非 Windows 场景）
         with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=None):
-            self.assertTrue(self.auto_task._is_foreground())
+            self.assertFalse(self.auto_task._is_foreground())
 
         hwnd_window.is_foreground.side_effect = RuntimeError("window was destroyed")
         with patch.object(AutoResolveTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
@@ -214,7 +241,8 @@ class TestOkSpaTasks(TaskTestCase):
             self.addCleanup(page.deleteLater)
             self.addCleanup(page.dispose)
             window = SimpleNamespace(tasks_page=page)
-            Globals(None).on_show_main_window(window)
+            with patch('src.app_icon.apply_icon'):
+                Globals(None).on_show_main_window(window)
             branches = window.trigger_branches
             page.set_filter(KIND_TRIGGER)
             self.assertNotIn('group:Combat Assist', page.filter_tabs.keys())
@@ -319,7 +347,8 @@ class TestOkSpaTasks(TaskTestCase):
     def test_auto_dodge_is_foreground_uses_hwnd(self):
         hwnd_window = Mock()
         hwnd_window.is_foreground.return_value = True
-        with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
+        with patch.object(self.dodge_task.executor, 'paused', False), \
+                patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):
             self.assertTrue(self.dodge_task._is_foreground())
         hwnd_window.is_foreground.assert_called_once_with()
 
@@ -328,7 +357,7 @@ class TestOkSpaTasks(TaskTestCase):
             self.assertFalse(self.dodge_task._is_foreground())
 
         with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=None):
-            self.assertTrue(self.dodge_task._is_foreground())
+            self.assertFalse(self.dodge_task._is_foreground())
 
         hwnd_window.is_foreground.side_effect = RuntimeError("window was destroyed")
         with patch.object(AutoDodgeTask, "hwnd", new_callable=PropertyMock, return_value=hwnd_window):

@@ -40,7 +40,8 @@ foreach ($required in @($pythonw, $launcher, $main, $icon)) {
 # its workspace (and everything inherited inside it) as Low integrity, and the
 # Explorer shortcut icon handler then falls back to the generic white-page icon.
 $iconDir = Join-Path $env:LOCALAPPDATA 'ok-spa'
-$iconDest = Join-Path $iconDir 'icon.ico'
+$iconHash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.Substring(0, 12)
+$iconDest = Join-Path $iconDir "icon-$iconHash.ico"
 New-Item -ItemType Directory -Path $iconDir -Force | Out-Null
 Copy-Item -LiteralPath $icon -Destination $iconDest -Force
 & icacls.exe $iconDest /setintegritylevel Medium | Out-Null
@@ -59,7 +60,11 @@ foreach ($dir in $directories) {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
     $lnk = Join-Path $dir ($Name + '.lnk')
-    $shortcut = $shell.CreateShortcut($lnk)
+    # Build the complete shortcut in the workspace before publishing it.
+    $cache = Join-Path $root 'cache'
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+    $draft = Join-Path $cache 'ok-spa-shortcut.lnk'
+    $shortcut = $shell.CreateShortcut($draft)
     $shortcut.TargetPath = $pythonw
     $shortcut.Arguments = '"' + $launcher + '"'
     $shortcut.WorkingDirectory = $root
@@ -67,5 +72,18 @@ foreach ($dir in $directories) {
     $shortcut.Description = 'ok-spa (Silver Palace assistant)'
     $shortcut.WindowStyle = 1
     $shortcut.Save()
+    $shortcut = $null
+    $setIdentity = @'
+import sys
+from win32com.propsys import propsys, pscon
+sys.path.insert(0, sys.argv[1])
+from src.app_icon import APP_ID
+store = propsys.SHGetPropertyStoreFromParsingName(sys.argv[2], None, 2, propsys.IID_IPropertyStore)
+store.SetValue(pscon.PKEY_AppUserModel_ID, propsys.PROPVARIANTType(APP_ID))
+store.Commit()
+'@
+    & (Join-Path $root '.venv\Scripts\python.exe') -c $setIdentity $root $draft
+    if ($LASTEXITCODE -ne 0) { throw "Failed to set shortcut identity: $lnk" }
+    Copy-Item -LiteralPath $draft -Destination $lnk -Force
     Write-Output ('Created: ' + $lnk)
 }

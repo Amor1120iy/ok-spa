@@ -8,7 +8,9 @@
 
 **[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
 
-首次使用请下载发布页的 `Global` 全量 ZIP，完整解压后运行启动脚本。游戏窗口请设为 16:10，至少 1280×800。进入「任务 → 触发任务 → 辅助战斗」可分别开关自动化解和自动闪避。
+首次使用请下载发布页的 `Global` 全量 ZIP，完整解压后运行启动脚本。进入「任务 → 触发任务 → 辅助战斗」可分别开关自动化解和自动闪避。
+
+默认按 **F9** 启动、暂停或恢复，按 **Ctrl+Alt+F8** 停止并清空一次性任务队列，保留触发任务开关。切出游戏时，辅助战斗跳过输入。
 发布包默认关闭 MCP，源码开发时默认开启。
 
 本仓库由官方 [ok-script-app](https://github.com/ok-oldking/ok-script-app) 模板初始化而来，使用 [ok-script](https://github.com/ok-oldking/ok-script) `3.0.23` 与 Qt 桌面界面运行。当前包含基础框架（分辨率约束、开发期 MCP、pyappify 打包与 GitHub Releases 自动更新）和三个业务任务，还不是可用的完整日常助手。
@@ -29,11 +31,11 @@
 ## 基础能力与限制
 
 - 目标窗口：`src/config.py` 已填写进程名 `SilverPalaceClient-Win64-Shipping.exe`、窗口类 `UnrealWindow`，启动后自动定位游戏窗口。
-- 分辨率：`supported_resolution` 限定 16:10 且不低于 1280x800（实测客户区 2304x1440）；不符合时阻止任务运行。
+- 游戏客户区：16:9 至少 1280×720，16:10 至少 1280×800。已实测 2304×1440；16:9 已通过启动尺寸测试，战斗提示位置待实测。
 - 输入与抓帧：真机已验证 WGC 后台抓帧可用、`Pynput`/`PyDirect` 前台真实输入可用；`PostMessage`/`Genshin` 窗口消息点击对《白银之城》无效（仅悬停）。当前只配置前台点击：操作时游戏会切到前台并占用真实鼠标。应用需以正常完整性（中/高）启动。
 - 开发期 MCP：`src/config.py` 默认开启 ok-script 内置 MCP（仅 `127.0.0.1`，token 与日志位于 `logs/mcp/`），开发代理按 [`AGENTS.md`](AGENTS.md) 约定使用 `tools/mcp_call.py` 做真机截图/OCR 探测和任务热重载；玩家运行任务不依赖 MCP。
 - 打包与更新：`pyappify.yml` 配置 Windows 独立包和 GitHub Releases 更新源；`.github/workflows/build.yml` 在推送 `v*` tag 时跑测试、打包并发布 Release（`package_update: true`），客户端自动更新。源码运行不会自更新。Mirror酱尚未开通（无 RID/上传 token），上传工作流在未配置时自动跳过，接入步骤见 [`docs/development.md`](docs/development.md)。
-- 品牌与图标：正式名 `ok-spa`，图标基于《白银之城》官方 App 图标加工（见 [`icons/README.md`](icons/README.md)）。
+- 品牌与图标：正式名 `ok-spa`，图标使用项目提供的成品图（见 [`icons/README.md`](icons/README.md)）。
 - 尚未实现：真实游戏流程（登录、日常、战斗等）；模板自带的演示任务已删除。
 
 ## 环境与安装
@@ -127,7 +129,7 @@ Copyright (C) 2026 yiboTvT
 
 本项目以 **GNU Affero General Public License v3.0 或更高版本（AGPL-3.0-or-later）** 开源，详见 [LICENSE](LICENSE)。
 
-底层依赖涉及 ok-script（Apache-2.0 + Commons Clause 附加条款）、onnxocr-ppocrv6、ok-pyside-minimal 等，使用与再发布时请遵守各自许可。应用图标基于《白银之城》官方 App 图标加工，游戏美术素材权利归乐元素 / Elementa Games 及原权利人所有，不适用本项目的 AGPL 许可（见 [`icons/README.md`](icons/README.md)）。
+底层依赖涉及 ok-script（Apache-2.0 + Commons Clause 附加条款）、onnxocr-ppocrv6、ok-pyside-minimal 等，使用与再发布时请遵守各自许可。应用图标使用项目提供的成品图，游戏美术素材权利归乐元素 / Elementa Games 及原权利人所有，不适用本项目的 AGPL 许可（见 [`icons/README.md`](icons/README.md)）。
 
 - [ok-script](https://github.com/ok-oldking/ok-script)
 - [ok-script-app](https://github.com/ok-oldking/ok-script-app)

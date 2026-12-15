@@ -49,13 +49,11 @@ config = {
     },
     'adb': {},  # 不使用模拟器 / Android 设备
     'start_timeout': 120,
-    # 实测游戏客户区为 2304x1440（16:10）。首期任务与两个战斗触发任务都使用
-    # 相对比例坐标；这里把支持范围限定为 16:10 且不低于 1280x800，
-    # 超出范围时由框架提示/阻止启动任务，避免用错误画面布局跑任务。
-    'supported_resolution': {
-        'ratio': '16:10',
-        'min_size': (1280, 800),
-        'force_ratio': True,
+    # ok-script 3.0.23 的 supported_resolution.ratio 仅支持单一比例，且会强制
+    # 修正相对坐标。由 src.resolution 在启动时校验，坐标以实际画幅为准。
+    'resolution_modes': {
+        '16:9': (1280, 720),
+        '16:10': (1280, 800),
     },
     'screenshots_folder': 'screenshots',  # 任务运行时保存的截图，启动时会清理
     'gui_title': 'ok-spa',  # 窗口标题（品牌名已确定为 ok-spa）
