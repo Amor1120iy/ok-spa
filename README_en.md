@@ -4,8 +4,6 @@
 
 [中文](README.md)
 
-> 📦 **This project is archived and no longer maintained (2026-12-17)**: there will be no further feature updates, and issues and PRs are closed. A more complete community alternative is **[Els00Qan/ok-sp](https://github.com/Els00Qan/ok-sp)**, covering daily automation, trials, detective orders, combat assist and mini-games — please use it instead. Existing releases remain available for download, and published code stays under AGPL-3.0-or-later.
-
 Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
 **[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**

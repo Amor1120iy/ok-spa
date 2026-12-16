@@ -4,8 +4,6 @@
 
 [English](README_en.md)
 
-> 📦 **本项目已归档、停止维护（2026-12-17）**：不再更新功能、处理 issue 或 PR。社区已有更完善的同类工具 **[Els00Qan/ok-sp](https://github.com/Els00Qan/ok-sp)**，支持日常一条龙、历练、侦探行令、战斗辅助和小游戏，请移步使用。已发布的版本仍可下载，已发布代码继续遵循 AGPL-3.0-or-later。
-
 面向《白银之城》桌面的非官方自动化助手（开发中）。
 
 **[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
