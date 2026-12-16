@@ -4,15 +4,13 @@
 
 [English](README_en.md)
 
+> 📦 **本项目已归档、停止维护（2026-12-17）**：不再更新功能、处理 issue 或 PR。社区已有更完善的同类工具 **[Els00Qan/ok-sp](https://github.com/Els00Qan/ok-sp)**，支持日常一条龙、历练、侦探行令、战斗辅助和小游戏，请移步使用。已发布的版本仍可下载，已发布代码继续遵循 AGPL-3.0-or-later。
+
 面向《白银之城》桌面的非官方自动化助手（开发中）。
 
 **[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
 
-> 🤝 **[招募共同维护者](https://github.com/yiboTvT/ok-spa/issues/1)**
->
-> 想让 ok-spa 在游戏更新后也能稳定运行？欢迎一起维护 Python 自动化任务、改进图像识别，或排查 Windows 窗口问题。可以从一次小修复开始，也欢迎长期负责一个模块。点击上方链接留言，说说你想先解决的问题。
-
-首次使用请下载发布页的 `Global` 全量 ZIP，完整解压后运行启动脚本。进入「任务 → 触发任务 → 辅助战斗」可分别开关自动战斗、自动化解、自动闪避和声音预警（仅记录日志）；触发任务顶层的「自动登录」「自动跳过剧情」与「自动收集线索」默认启用：识别到登录界面时会自动点击屏幕进入游戏，识别到剧情右上角的跳过按钮时会自动点击跳过，识别到线索收集界面时只点击该界面内的线索标记。
+首次使用请下载发布页的 `Global` 全量 ZIP，完整解压后运行启动脚本。进入「任务 → 触发任务 → 辅助战斗」可分别开关自动战斗、自动化解和自动闪避；触发任务顶层的「自动登录」「自动跳过剧情」与「自动收集线索」默认启用：识别到登录界面时会自动点击屏幕进入游戏，识别到剧情右上角的跳过按钮时会自动点击跳过，识别到线索收集界面时只点击该界面内的线索标记。
 
 默认按 **F9** 启动、暂停或恢复，按 **Ctrl+Alt+F8** 停止并清空一次性任务队列，保留触发任务开关。切出游戏时，辅助战斗跳过输入。**打开应用只显示 ok-spa 自己的窗口，不会自动启动或前置游戏**；框架的「应用启动时自动启动游戏」开关会在启动时被强制关闭并写回配置。右上角 ok-spa 总开关、F9、自动启动和触发任务的开关都不会主动启动或切换游戏窗口；只有从任务列表启动手动任务时才会把游戏带到前台。
 发布包默认关闭 MCP，源码开发时默认开启。
@@ -25,10 +23,10 @@
 - **自动化解（AutoResolveTask，触发任务）**：常驻轮询画面，用实机模板识别中下部战斗提示带的右键图标＋「化解」提示（不再依赖 OCR 文字），在前台且满足冷却时自动右键，图标位置即点击位置；与自动战斗衔接时先松开长按左键、右键后立即重新按住并开启新的失锁宽限。默认搜索带避开上方菜单与退出历练确认弹窗，旧版宽区域配置会自动迁移；搜索区域、匹配阈值、点击冷却均可配置。识别模板按宽高比分库：16:9 使用实拍小键帽，16:10 旧模板仅兼容旧画面。
 - **自动闪避（AutoDodgeTask，触发任务）**：常驻轮询画面，用实机模板识别中下部战斗提示带的 Shift 键帽＋「闪避」提示，在前台且满足冷却时自动按下 Shift；与自动战斗衔接时先松开长按左键、闪避后立即重新按住并开启新的失锁宽限。默认搜索带避开上方菜单与退出历练确认弹窗，旧版宽区域配置会自动迁移；按键、按键时长、搜索区域、匹配阈值与冷却均可配置。识别模板按宽高比分库：16:9 使用实拍小键帽，16:10 旧模板仅兼容旧画面。
 - **自动登录（AutoLoginTask，触发任务）**：游戏启动后常驻轮询画面，用模板匹配识别登录界面标题（模板名 `login_title`，资源在 `assets/templates/`），在游戏处于前台且冷却结束时点击底部的「CLICK TO START」提示进入游戏。`Match Threshold`（默认 0.8）与 `Click Cooldown (s)`（默认 10 秒）可配置；默认启用，位于触发任务列表顶层，不在「辅助战斗」分支中。
-- **自动跳过剧情（AutoSkipStoryTask，触发任务）**：常驻轮询画面，用模板匹配识别剧情右上角的跳过按钮（模板名 `skip_button`，资源在 `assets/templates/`），在游戏处于前台且冷却结束时点击按钮中心跳过剧情。`Match Threshold`（默认 0.8）与 `Click Cooldown (s)`（默认 1 秒）可配置；默认启用，位于触发任务列表顶层，不在「辅助战斗」分支中。
+- **自动跳过剧情（AutoSkipStoryTask，触发任务）**：常驻轮询画面（每 0.15 秒检查一次），用模板匹配识别剧情右上角的跳过按钮（模板名 `skip_button` / `skip_button_16x9`，资源在 `assets/templates/`），在游戏处于前台且冷却结束时点击按钮中心；随后识别“剧情梗概”二次确认窗口中的“跳过剧情”按钮（模板名 `skip_story_confirm_button`）并点击确认。点击后移开光标以免悬停高亮干扰后续识别。`Match Threshold`（默认 0.8）与 `Click Cooldown (s)`（默认 1 秒）可配置；默认启用，位于触发任务列表顶层，不在「辅助战斗」分支中。
 - **自动收集线索（AutoCollectCluesTask，触发任务）**：常驻轮询画面，先用独立的 `线索收集界面` 模板确认当前确实是线索收集界面，确认后才在整帧里搜索全部可见线索。`线索`、`线索1`、`线索2` 是同一类线索图标的三个外观样本，不是固定只有三个：每次可能有 1～5 个或更多，任务会全屏找出所有实例并合并多个样本对同一图标的重复命中。只有游戏在前台、界面标记命中且至少一个线索可见时才点击；每次冷却后优先点尚未处理或已超时的可见线索，即使刚点过的图标还在淡出也不会挡住其它线索。不会在没有界面标记的普通场景里点击。`Match Threshold`（默认 0.8）与 `Click Cooldown (s)`（默认 1 秒）可配置；默认启用，位于触发任务列表顶层，不在「辅助战斗」分支中。
-- **声音预警（AudioWarningTask，触发任务）**：默认关闭的影子模式任务，位于「辅助战斗」分支。通过 WASAPI 进程回环只采集游戏进程的声音，用 25 段真实录制的黄色攻击预警音做高通滤波后的移位容错相关匹配；命中后只写任务日志与状态，不发送任何按键或点击。`Match Threshold`（默认 0.8）、`Cooldown (s)`（默认 0.6）与 `Process Name` 可配置。采集与匹配代码参考 GPL-3.0 的 ok-nte 并针对本项目适配，模板为自录样本生成。
-- 自动战斗、自动化解、自动闪避与声音预警列在「任务 → 触发任务 → 辅助战斗」的可折叠分支里，各有独立开关；自动登录、自动跳过剧情与自动收集线索是顶层触发任务。
+- 自动战斗、自动化解、自动闪避列在「任务 → 触发任务 → 辅助战斗」的可折叠分支里，各有独立开关；自动登录、自动跳过剧情与自动收集线索是顶层触发任务。
+- **一键日常（AutoDailyTask，一次性任务）**：从主界面启动，把可完整自动导航的模块串成日常流程。当前接入**城市地产普通收益**，共用地产的 OCR 状态机与 `configs/estate-guard.json` 失败即锁定守卫，不另建第二份待确认记录；继承只读预览默认值，确认实机读数后关闭 `Read Only (No Claim)` 才会领取。只有模块成功、确认返回主界面且没有未确认守卫才报告成功；每次运行在 `reports/daily/` 原子写入 JSON 报告并只保留最近 30 份。咖啡工坊与红藤卡牌需要先手动进入对应界面，签到／邮件等又缺少本地模板，因此没有假装接入一键流程。详见 [`docs/daily.md`](docs/daily.md)。
 - **城市地产收益（AutoEstateTask，一次性任务）**：从主界面进入「城中动向 → 地产 → 城市地产」，OCR 读取一次普通收益的预告、速率、余额与冷却，**默认只读预览不领取**；关闭 `Read Only (No Claim)` 后才会点击「当前可领取」，并核对余额变化与冷却后按 Esc 返回主界面。仅支持简体中文界面与 16:9（以 1920×1080 标定），非 16:9 或游戏不在前台时不输入。领取前写入 `configs/estate-guard.json` 守卫文件，回执未确认时下次运行阻止一切输入，需人工核对余额后删除该文件解锁。详见 [`docs/estate.md`](docs/estate.md)。
 - **咖啡工坊（AutoCoffeeTask，一次性任务）**：在游戏内进入工坊后，从任务列表选择「日常 / 速刷 / 峰值」三种 `Mode` 之一，自动识别菜单、顾客需求、营业进度、结算和奖励界面，并在需要时控制火候或奶泡小游戏。仅支持简体中文与 16:9 前台窗口；无论哪种模式都**不会购买或补充体力**，检测到体力不足或补充提示时只取消并停止。长按空格在异常退出时也会释放。详见 [`docs/coffee.md`](docs/coffee.md)。
 - **红藤卡牌（AutoCardGameTask，一次性任务）**：在卡牌玩法界面启动，识别己方手牌与花色点数，用上游评分策略决定出牌、弃牌和局内商店交易，失败后按上限重试并切换角色与难度。已同步上游 v1.0.13 的十张手牌识别、手牌张数/置信度与动作校验、目标分独立复核，以及商店显示价核对与到账余额确认。仅支持简体中文与 16:9 前台窗口；`Claim Rewards` 默认关闭（跳过奖励、不消耗 5 行程），打开后每次领奖消耗行程；遇到体力不足或补充提示只取消并停止，**绝不会选择「红藤尽头」**。进度保存在 `configs/cardgame/`，停止后删除 `state.json` 与 `character.json` 可重新开始。详见 [`docs/cardgame.md`](docs/cardgame.md)。
@@ -43,9 +41,9 @@
 - 游戏客户区：16:9 至少 1280×720，16:10 至少 1280×800。已用 2304×1296 真实 16:9 截图做离线识别验证（含 1080p/720p 缩放）；16:10 保留兼容。整场真机端到端操作尚未验证。
 - 输入与抓帧：真机已验证 WGC 后台抓帧可用、`Pynput`/`PyDirect` 前台真实输入可用；`PostMessage`/`Genshin` 窗口消息点击对《白银之城》无效（仅悬停）。当前只配置前台点击：从任务列表启动手动任务成功后会自动把游戏窗口带到前台，操作时游戏会占用真实鼠标；右上角 ok-spa 总开关、F9 和自动启动只恢复执行器，不会主动切换窗口。应用需以正常完整性（中/高）启动。
 - 开发期 MCP：`src/config.py` 默认开启 ok-script 内置 MCP（仅 `127.0.0.1`，token 与日志位于 `logs/mcp/`），开发代理按 [`AGENTS.md`](AGENTS.md) 约定使用 `tools/mcp_call.py` 做真机截图/OCR 探测和任务热重载；玩家运行任务不依赖 MCP。
-- 打包与更新：`pyappify.yml` 配置 Windows 独立包和 GitHub Releases 更新源；`.github/workflows/build.yml` 在推送 `v*` tag 时跑测试、打包并发布 Release（`package_update: true`），客户端自动更新。源码运行不会自更新。Mirror酱尚未开通（无 RID/上传 token），上传工作流在未配置时自动跳过，接入步骤见 [`docs/development.md`](docs/development.md)。
+- 打包与更新：`pyappify.yml` 配置 Windows 独立包和 GitHub Releases 更新源；`.github/workflows/build.yml` 在推送 `v*` tag 时跑测试、打包并发布 Release（`package_update: true`），客户端自动更新。源码运行不会自更新。可在关于页的 App update 卡片里找到 GitHub Mirror 输入框，填写镜像前缀（如 `https://gh-proxy.com/`）或含 `{url}` 的模板，让应用内更新下载走 GitHub 镜像站，留空直连；版本列表查询仍走 `api.github.com`。Mirror酱尚未开通（无 RID/上传 token），上传工作流在未配置时自动跳过，接入步骤见 [`docs/development.md`](docs/development.md)。
 - 品牌与图标：正式名 `ok-spa`，图标使用项目提供的成品图（见 [`icons/README.md`](icons/README.md)）。
-- 尚未实现：完整的日常与战斗链路；自动登录、自动跳过剧情、自动收集线索、自动战斗、自动化解与自动闪避已用标注或实拍截图验证识别，但尚未在真实游戏画面完成整场自动操作；地产、咖啡工坊与红藤卡牌目前只有离线单元测试，尚未用当前游戏版本完成真机端到端验证；声音预警仅在四段录制上完成离线验证，仍是只记录不输入的影子模式。模板自带的演示任务与调试用的任务已删除。
+- 尚未实现：完整的日常与战斗链路；自动登录、自动跳过剧情、自动收集线索、自动战斗、自动化解与自动闪避已用标注或实拍截图验证识别，但尚未在真实游戏画面完成整场自动操作；地产、咖啡工坊与红藤卡牌目前只有离线单元测试，尚未用当前游戏版本完成真机端到端验证。模板自带的演示任务与调试用的任务已删除。
 
 ## 环境与安装
 
@@ -66,7 +64,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- 游戏会自动按进程名定位；在界面里运行一次性任务「城市地产收益 / City Estate Income」「咖啡工坊 / Coffee Workshop」或「红藤卡牌 / Redvine Card Game」。在任务页选择「触发任务」，「自动登录」「自动跳过剧情」与「自动收集线索」在顶层（默认启用，分别识别到登录界面、剧情跳过按钮或线索收集界面时点击；收集线索前必须同时看到界面标记与线索图标）；展开「辅助战斗」即可分别开关「自动战斗」「自动化解」「自动闪避」和「声音预警」（前三者默认启用，游戏在前台时自动生效；声音预警默认关闭且只记日志）。需要点击/按键的任务会使用 `Pynput`/`PyDirect` 前台真实输入，操作期间游戏会位于前台；一次性前台任务请勿同时启动。
+- 游戏会自动按进程名定位；在界面里运行一次性任务「一键日常 / Daily Automation」「城市地产收益 / City Estate Income」「咖啡工坊 / Coffee Workshop」或「红藤卡牌 / Redvine Card Game」。在任务页选择「触发任务」，「自动登录」「自动跳过剧情」与「自动收集线索」在顶层（默认启用，分别识别到登录界面、剧情跳过按钮或线索收集界面时点击；收集线索前必须同时看到界面标记与线索图标）；展开「辅助战斗」即可分别开关「自动战斗」「自动化解」「自动闪避」（三者默认启用，游戏在前台时自动生效）。需要点击/按键的任务会使用 `Pynput`/`PyDirect` 前台真实输入，操作期间游戏会位于前台；一次性前台任务请勿同时启动。
 - 截图输出目录：`screenshots/`（每次启动会清理）；日志：`logs/ok-script.log`。
 - 普通模式入口：`.\.venv\Scripts\python.exe main.py`；`web_main*.py` 仅为 ok-script 3 桌面兼容别名。
 - 开发期 MCP：GUI 启动后默认监听 `127.0.0.1:8765`（端口与 token 在 `logs/mcp/connections/`）。示例：`.\.venv\Scripts\python.exe tools\mcp_call.py tasks`、`… call screenshot`、`'{"source": "(self.width, self.height)"}' | … call run_code -`、`… wait <run_id>`。使用约定与安全事项见 [`AGENTS.md`](AGENTS.md) 和 [`docs/development.md`](docs/development.md)。
@@ -102,6 +100,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1
 - [docs/getting-started.md](docs/getting-started.md)：安装、运行、测试
 - [docs/configuration.md](docs/configuration.md)：`src/config.py` 配置项
 - [docs/tasks.md](docs/tasks.md)：任务实现、测试与 i18n
+- [docs/daily.md](docs/daily.md)：一键日常的模块范围、成功条件、安全守卫与报告
 - [docs/estate.md](docs/estate.md)：城市地产收益的流程、安全守卫与限制
 - [docs/coffee.md](docs/coffee.md)：咖啡工坊的模式、操作流程与限制
 - [docs/cardgame.md](docs/cardgame.md)：红藤卡牌的配置、策略与进度保存
@@ -126,7 +125,6 @@ src/tasks/AutoDodgeTask.py   触发任务：自动闪避
 src/tasks/AutoLoginTask.py   触发任务：自动登录
 src/tasks/AutoSkipStoryTask.py 触发任务：自动跳过剧情
 src/tasks/AutoCollectCluesTask.py 触发任务：自动收集线索
-src/tasks/AudioWarningTask.py 触发任务：声音预警（影子模式）
 src/tasks/AutoEstateTask.py  一次性任务：城市地产收益
 src/tasks/AutoCoffeeTask.py  一次性任务：咖啡工坊
 src/tasks/AutoCardGameTask.py 一次性任务：红藤卡牌
@@ -135,9 +133,6 @@ src/cardgame/                红藤卡牌识别、策略、状态机与适配
 assets/templates/            模板匹配资源（自动登录、剧情跳过、线索收集界面与线索图标模板）
 assets/coffee/               咖啡工坊界面识别素材
 assets/cardgame/             红藤卡牌牌面字形模板
-src/audio_warning.py         声音预警匹配器与监听线程
-src/audio_capture/           进程音频回环采集（适配自 ok-nte）
-assets/audio/                黄色攻击预警的音频模板
 src/globals.py               应用全局对象
 tests/TestMain.py            单元测试
 i18n/                        中英文 .po/.mo
