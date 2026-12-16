@@ -16,7 +16,7 @@
    .\.venv\Scripts\python.exe tools\mcp_call.py tasks
    .\.venv\Scripts\python.exe tools\mcp_call.py call screenshot
    '{"source": "(self.width, self.height)"}' | .\.venv\Scripts\python.exe tools\mcp_call.py call run_code -
-   '{"task_ids": ["src.tasks.ScreenReadTask.ScreenReadTask"]}' | .\.venv\Scripts\python.exe tools\mcp_call.py call reload_tasks -
+   '{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | .\.venv\Scripts\python.exe tools\mcp_call.py call reload_tasks -
    .\.venv\Scripts\python.exe tools\mcp_call.py wait <run_id>
    ```
 
@@ -34,8 +34,8 @@
 ## 代码与配置
 
 - 任务：`src/tasks/`，`ok`（`ok-script==3.0.23`）提供 `BaseTask` / `TriggerTask`；任务配置默认值放任务类 `default_config`，`config_description` 提供中文帮助；名称与配置文案走 gettext（`i18n/zh_CN`、`i18n/en_US` 的 `ok.po`，改完用 polib 重新生成 `ok.mo`，并跑 `.agents/skills/ok-script-i18n/scripts/task_i18n_helper.py check --i18n i18n`）。
-- 注册：手动任务在 `src/config.py` 的 `onetime_tasks`，触发任务在 `trigger_tasks`；`trigger_branch` 用于触发任务列表内的折叠分支（当前「辅助战斗」含自动化解、自动闪避）。框架的 `group_name` 会生成顶层标签，不用于此分支。
-- 视觉/坐标：优先用相对比例区域，按真实游戏截图校准；已知游戏客户区 2304x1440（16:10），`supported_resolution` 限制 16:10 且不低于 1280x800。
+- 注册：手动任务在 `src/config.py` 的 `onetime_tasks`，触发任务在 `trigger_tasks`；`trigger_branch` 用于触发任务列表内的折叠分支（当前「辅助战斗」含自动战斗、自动化解、自动闪避、声音预警）。框架的 `group_name` 会生成顶层标签，不用于此分支。
+- 视觉/坐标：优先用相对比例区域，按真实游戏截图校准。**开发、截图、标注与测试以 16:9 为主**（首选 2304×1296，兼容 1920×1080 与不低于 1280×720；禁止用 16:10 截图简单拉伸后冒充 16:9 样本）；16:10（2304×1440 等，不低于 1280×800）仅作历史兼容，旧的 16:10 模板在重新拍摄/标定前按未适配 16:9 处理。
 - 输入：默认 `Pynput` → `PyDirect` 前台点击；`PostMessage` 对《白银之城》不生效（多轮 WM_MOUSE*/激活消息、SendMessageTimeout、前景/后台均无选中变化），不要把它排回第一顺位。任务 `on_run` 会自动把游戏拉到前台；不要在任务里抢占用户键鼠去做取证。
 - 触发任务：`TriggerTask` 由框架按 `trigger_interval` 周期调用 `run()`，返回真值视为已触发；`_enabled` 由 UI 开关写入 `<config_folder>/<TaskId>.json`。OCR 提示词列表在 `default_config` 里，跨语言 UI 只需增删提示文本。
 - 文档同步：改功能要同时更新 `README.md`、`README_en.md`、`docs/*.md` 与 `docs/en/*.md`、必要时 `docs/mkdocs.yml`；站点是双语 mkdocs-material，构建必须 `python -m mkdocs build --strict` 通过。

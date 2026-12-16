@@ -268,14 +268,6 @@ msgstr "工具按键"
 msgid "In Game Hotkey for Skills"
 msgstr "游戏内技能快捷键"
 
-msgid "Screen Text Scan"
-msgstr "画面文字扫描"
-
-msgid ""
-"Capture the current frame, recognize text in a region, and log the text with"
-" positions."
-msgstr "截取当前画面，识别指定区域内的文字，并记录文字内容与位置。"
-
 msgid "Left"
 msgstr "左边界"
 
@@ -287,33 +279,6 @@ msgstr "右边界"
 
 msgid "Bottom"
 msgstr "下边界"
-
-msgid "Save Screenshot"
-msgstr "保存截图"
-
-msgid "Relative X (0-1) of the OCR region's top-left corner."
-msgstr "识别区域左上角的相对 X 坐标（0-1）。"
-
-msgid "Relative Y (0-1) of the OCR region's top-left corner."
-msgstr "识别区域左上角的相对 Y 坐标（0-1）。"
-
-msgid "Relative X (0-1) of the OCR region's bottom-right corner."
-msgstr "识别区域右下角的相对 X 坐标（0-1）。"
-
-msgid "Relative Y (0-1) of the OCR region's bottom-right corner."
-msgstr "识别区域右下角的相对 Y 坐标（0-1）。"
-
-msgid "Save the frame with OCR boxes to the screenshots folder."
-msgstr "把带文字识别框的画面保存到 screenshots 目录。"
-
-msgid "Recognized Count"
-msgstr "识别数量"
-
-msgid "Recognized Text"
-msgstr "识别文字"
-
-msgid "Recognized Lines"
-msgstr "识别结果"
 
 msgid "Auto Resolve"
 msgstr "自动化解"
@@ -378,3 +343,451 @@ msgid ""
 "The OCR texts of the dodge prompt. Add or edit entries for other UI "
 "languages."
 msgstr "闪避提示的 OCR 文字，可按界面语言增删条目。"
+
+msgid "City Estate Income"
+msgstr "城市地产收益"
+
+msgid ""
+"From the main screen, open City Trends > Estate, check ordinary income once,"
+" optionally claim it, verify the receipt, and return to the main screen. "
+"This task requires the foreground game window at 16:9."
+msgstr "从主界面进入城市动向 > 地产，读取一次普通收益并可选领取，核对到账后返回主界面。此任务需要 16:9 的前台游戏窗口。"
+
+msgid "Read Only (No Claim)"
+msgstr "只读预览（不领取）"
+
+msgid "Accept One Extra Column"
+msgstr "接受多一栏收益"
+
+msgid "Navigation Timeout (s)"
+msgstr "导航超时（秒）"
+
+msgid ""
+"Preview the estate income without clicking '当前可领取'. Keep this on until the "
+"reader has been checked on the live game."
+msgstr "仅预览地产收益，不点击「当前可领取」。在实机核对读取结果之前请保持开启。"
+
+msgid ""
+"Accept a receipt where one balance column increases by one more than its "
+"preview. Only enable after checking the game rules."
+msgstr "允许到账时某一余额栏比预览多 1。仅在确认游戏规则后再开启。"
+
+msgid "Minimum OCR confidence (0-1) for estate text and numbers."
+msgstr "识别地产文字和数字所需的最低 OCR 置信度（0–1）。"
+
+msgid "Seconds allowed for reaching the estate page at the start."
+msgstr "开始进入地产页面所允许的秒数。"
+
+msgid "Seconds allowed for each page transition or for the claim receipt."
+msgstr "每次页面切换或等待领取到账所允许的秒数。"
+
+msgid "Auto Login"
+msgstr "自动登录"
+
+msgid ""
+"Click the screen automatically when the game login screen is detected after "
+"launch."
+msgstr "游戏启动后，识别到登录界面时自动点击屏幕进入游戏。"
+
+msgid "Match Threshold"
+msgstr "匹配阈值"
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the login "
+"screen."
+msgstr "判定为登录界面所需的最低模板匹配置信度（0-1）。"
+
+msgid "Minimum seconds between two automatic login clicks."
+msgstr "两次自动登录点击之间的最小间隔秒数。"
+
+msgid "Last Match"
+msgstr "最近匹配"
+
+msgid "Step Timeout (s)"
+msgstr "每次翻页、返回或领取回执的时限。"
+
+msgid "Audio Warning"
+msgstr "声音预警"
+
+msgid ""
+"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
+"mode only: no keys or clicks are sent."
+msgstr "监听游戏音频中的黄色攻击预警音并记录。影子模式：不会发送任何按键或点击。"
+
+msgid "Cooldown (s)"
+msgstr "冷却时间（秒）"
+
+msgid "Process Name"
+msgstr "进程名"
+
+msgid "Minimum audio match score (0-1). Default 0.8."
+msgstr "判定为预警音所需的最低音频匹配分（0-1），默认 0.8。"
+
+msgid "Minimum seconds between two logged warning detections."
+msgstr "两次记录预警之间的最小间隔秒数。"
+
+msgid "Audio is captured only from this game process and its children."
+msgstr "只采集这个游戏进程及其子进程的声音。"
+
+msgid "Last Warning"
+msgstr "最近预警"
+
+msgid "Detections"
+msgstr "检出次数"
+
+msgid "Auto Battle"
+msgstr "自动战斗"
+
+msgid "Auto Lock"
+msgstr "自动锁定"
+
+msgid ""
+"Automatically press Lock Button when a lockable target is detected. Off: "
+"attack only after you lock a target manually."
+msgstr "识别到可锁定目标时自动按锁定键。关闭时仅在手动锁定目标后自动攻击。"
+
+msgid "Lock Button"
+msgstr "锁定按键"
+
+msgid ""
+"Mouse button used once to lock a newly found target (left/middle/right)."
+msgstr "发现新目标时用于锁定的鼠标按键（left / middle / right）。"
+
+msgid "Move Up Key"
+msgstr "前进按键"
+
+msgid "Keyboard key held to move forward (toward a marker above the centre)."
+msgstr "目标标记位于屏幕中心上方时要按住的前进按键。"
+
+msgid "Move Down Key"
+msgstr "后退按键"
+
+msgid "Keyboard key held to move backward (toward a marker below the centre)."
+msgstr "目标标记位于屏幕中心下方时要按住的后退按键。"
+
+msgid "Move Left Key"
+msgstr "左移按键"
+
+msgid "Keyboard key held to move left (toward a marker left of the centre)."
+msgstr "目标标记位于屏幕中心左侧时要按住的左移按键。"
+
+msgid "Move Right Key"
+msgstr "右移按键"
+
+msgid "Keyboard key held to move right (toward a marker right of the centre)."
+msgstr "目标标记位于屏幕中心右侧时要按住的右移按键。"
+
+msgid "Aim Dead Zone"
+msgstr "瞄准死区"
+
+msgid "Lock Cooldown (s)"
+msgstr "锁定冷却（秒）"
+
+msgid "Searching"
+msgstr "搜索中"
+
+msgid "Approaching"
+msgstr "靠近中"
+
+msgid "Attacking"
+msgstr "攻击中"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Target"
+msgstr "目标"
+
+msgid ""
+"For the in-game simplified combat: press lock when the pending-target icon "
+"appears, and wait for the locked reticle to be confirmed before moving "
+"toward it and holding left click. Keep Auto Resolve and Auto Dodge on for "
+"prompts."
+msgstr "配合游戏内简化战斗：出现可锁定图标时按一次锁定键，确认出现已锁定准星后再朝它移动并长按鼠标左键；自动化解与自动闪避保持开启以处理按键提示。"
+
+msgid "Lock Threshold"
+msgstr "锁定阈值"
+
+msgid ""
+"White-reticle shape score needed to confirm a lock (0.3-0.99; default 0.72)."
+msgstr "确认已锁定白色准星所需的形状匹配分数（0.30-0.99，默认 0.72）。"
+
+msgid "Pending Threshold"
+msgstr "待锁定阈值"
+
+msgid ""
+"Tiny pending-target icon score needed to try the lock key (0.3-0.99; default"
+" 0.60)."
+msgstr "判定可锁定小图标、准备按锁定键所需的模板匹配分数（0.30-0.99，默认 0.60）。"
+
+msgid ""
+"Half-width around screen centre (0-0.45); inside it stop moving and hold "
+"attack."
+msgstr "屏幕中心死区的半宽（0.01-0.45）；准星进入该范围后停止移动并长按左键攻击。"
+
+msgid ""
+"Seconds before retrying the lock key while the pending-target icon stays "
+"visible."
+msgstr "待锁定图标持续可见时，距离上次按下锁定键至少间隔的秒数。"
+
+msgid "Waiting for Game"
+msgstr "等待游戏前台"
+
+msgid "Waiting for Lock"
+msgstr "等待锁定"
+
+msgid "Locking Target"
+msgstr "锁定目标"
+
+msgid ""
+"For in-game simplified combat: hold the left mouse button after a target is "
+"locked. With Auto Lock off, lock a target manually; with it on, press the "
+"lock button when a lockable target is detected, then attack once the lock is"
+" confirmed. Keep Auto Resolve and Auto Dodge enabled for prompt responses."
+msgstr ""
+"配合游戏内简化战斗：锁定目标后长按鼠标左键。关闭自动锁定时请手动锁定目标；开启后识别到可锁定目标会按锁定键，确认锁定后再自动攻击。保持自动化解与自动闪避开启以处理按键提示。"
+
+msgid "Called by the coordinator right before a dodge / resolve action."
+msgstr "由协调器在闪避／化解动作前调用。"
+
+msgid "Press and hold left again as soon as the prompt action finishes."
+msgstr "闪避或化解动作结束后立即重新长按左键。"
+
+msgid "Lock Cooldown must be between 0 and 60 seconds."
+msgstr "锁定冷却必须在 0 到 60 秒之间。"
+
+msgid "Auto Lock must be true or false."
+msgstr "自动锁定必须是 true 或 false。"
+
+msgid "Lock Button must be left, middle or right."
+msgstr "锁定按键必须是 left、middle 或 right。"
+
+msgid ", "
+msgstr "，"
+
+msgid "Pending target at "
+msgstr "待锁定目标位于 "
+
+msgid "; pressed "
+msgstr "；已按下 "
+
+msgid " to lock"
+msgstr " 进行锁定"
+
+msgid " must be a number between 0.30 and 0.99."
+msgstr " 必须是 0.30 到 0.99 之间的数字。"
+
+msgid "failed to release attack button"
+msgstr "释放攻击按键失败"
+
+msgid "Trigger task: right-click when the central 化解/prompt icon is visible."
+msgstr "触发任务：中央区域出现右键图标＋「化解」提示时自动右键。"
+
+msgid ""
+"Right-click automatically when the right-button + '化解' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the right-click."
+msgstr "当画面出现右键图标＋“化解”提示时自动右键。提示通过中央区域的图标形状识别，不再依赖 OCR；右键之后会立即重新按住左键衔接攻击。"
+
+msgid "Relative X (0-1) of the prompt search region's top-left corner."
+msgstr "提示图标搜索区域左上角的相对 X 坐标（0-1）。"
+
+msgid "Relative Y (0-1) of the prompt search region's top-left corner."
+msgstr "提示图标搜索区域左上角的相对 Y 坐标（0-1）。"
+
+msgid "Relative X (0-1) of the prompt search region's bottom-right corner."
+msgstr "提示图标搜索区域右下角的相对 X 坐标（0-1）。"
+
+msgid "Relative Y (0-1) of the prompt search region's bottom-right corner."
+msgstr "提示图标搜索区域右下角的相对 Y 坐标（0-1）。"
+
+msgid "Minimum icon match score (0.3-0.99; default 0.60)."
+msgstr "图标匹配最低分数（0.3-0.99，默认 0.60）。"
+
+msgid "Match Threshold must be a number between 0.3 and 0.99."
+msgstr "匹配阈值必须是 0.3 到 0.99 之间的数字。"
+
+msgid "Match Threshold must be between 0.3 and 0.99."
+msgstr "匹配阈值必须在 0.3 到 0.99 之间。"
+
+msgid "Click Cooldown must be a number between 0 and 10 seconds."
+msgstr "点击冷却必须是 0 到 10 秒之间的数字。"
+
+msgid "Click Cooldown must be between 0 and 10 seconds."
+msgstr "点击冷却必须在 0 到 10 秒之间。"
+
+msgid "Resolve prompt icon detected: conf="
+msgstr "检测到化解提示图标：置信度="
+
+msgid " at ("
+msgstr "，位置=("
+
+msgid ") size="
+msgstr ")，尺寸="
+
+msgid "Resolve prompt icon detected; right-clicked to counter."
+msgstr "检测到化解提示图标，已右键化解。"
+
+msgid " must be a number between 0 and 1."
+msgstr " 必须是 0 到 1 之间的数字。"
+
+msgid " must be between 0 and 1."
+msgstr " 必须在 0 到 1 之间。"
+
+msgid "Left must be smaller than Right."
+msgstr "Left 必须小于 Right。"
+
+msgid "Top must be smaller than Bottom."
+msgstr "Top 必须小于 Bottom。"
+
+msgid "Trigger task: press Shift when the central Shift + 闪避 icon is visible."
+msgstr "触发任务：中央区域出现 Shift 键帽＋「闪避」图标时自动按下 Shift。"
+
+msgid ""
+"Press Shift automatically when the Shift keycap + '闪避' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the dodge key press."
+msgstr ""
+"当画面出现 Shift 键帽＋“闪避”提示时自动按下 Shift。提示通过中央区域的图标形状识别，不再依赖 "
+"OCR；闪避按键之后会立即重新按住左键衔接攻击。"
+
+msgid "Press Cooldown must be a number between 0 and 10 seconds."
+msgstr "触发冷却必须是 0 到 10 秒之间的数字。"
+
+msgid "Press Cooldown must be between 0 and 10 seconds."
+msgstr "触发冷却必须在 0 到 10 秒之间。"
+
+msgid "Key Hold must be a number between 0 and 1 seconds."
+msgstr "按键时长必须是 0 到 1 秒之间的数字。"
+
+msgid "Key Hold must be between 0 and 1 seconds."
+msgstr "按键时长必须在 0 到 1 秒之间。"
+
+msgid "Dodge Key must be a non-empty key name."
+msgstr "闪避按键不能为空。"
+
+msgid ""
+"Dodge Key must be a single character or a supported key name (e.g. shift)."
+msgstr "闪避按键必须是单个字符或受支持的按键名（例如 shift）。"
+
+msgid "Dodge prompt icon detected: conf="
+msgstr "检测到闪避提示图标：置信度="
+
+msgid "Dodge prompt icon detected; pressed "
+msgstr "检测到闪避提示图标，已按下 "
+
+msgid " to dodge."
+msgstr " 进行闪避。"
+
+msgid "Coffee Workshop"
+msgstr "咖啡工坊"
+
+msgid ""
+"Automatically serves customers in Coffee Workshop (Simplified Chinese UI, "
+"16:9 at 1920x1080 reference). Daily finishes every unstarred Daily Service "
+"level; Fast repeats the quick Daily clear; Peak repeats the full Peak "
+"Service shift. Never buys or refills stamina: an insufficient-stamina prompt"
+" is cancelled and the task stops."
+msgstr ""
+"自动完成咖啡工坊营业（简体中文界面，参考分辨率 1920×1080、画面比例 "
+"16:9）。日常模式完成所有未满星的日常营业关卡；速刷模式循环日常速刷；峰值模式循环完成整局峰值营业。绝不会购买或补充体力：遇到体力不足提示会取消并停止任务。"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Daily"
+msgstr "日常"
+
+msgid ""
+"Coffee Workshop mode: Daily = finish unstarred Daily Service levels; Fast = "
+"quick clear of Daily Service; Peak = complete Peak Service shifts."
+msgstr "咖啡工坊模式：日常＝完成所有未满星的日常营业关卡；速刷＝循环日常营业的快速通关流程；峰值＝循环完成整局峰值营业。"
+
+msgid "Fast"
+msgstr "速刷"
+
+msgid "Peak"
+msgstr "峰值"
+
+msgid "Redvine Card Game"
+msgstr "红藤卡牌"
+
+msgid ""
+"Automatically plays the Redvine card campaign: recognises your own hand, "
+"chooses plays and discards, shops, retries losses and advances characters "
+"and difficulties until all are cleared. Foreground only; Simplified Chinese "
+"UI with a 16:9 game client. Reward claims spend 5 stamina each and are opt-"
+"in. Refill or supplement prompts are always cancelled and stop the task; "
+"never selects End of Redvine."
+msgstr ""
+"自动进行红藤卡牌推关：识别己方手牌，选择出牌与弃牌，在商店购买，失败后重试并推进角色与难度，直到全部通关。仅支持前台运行、简体中文界面及 16:9 "
+"游戏客户区。领取奖励每次消耗 5 行程且默认关闭；遇到体力或行程补充、购买提示时始终取消并停止任务；绝不会选择「红藤尽头」。"
+
+msgid "Claim Rewards"
+msgstr "领取奖励"
+
+msgid ""
+"After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim spends 5 stamina"
+" (行程); disabled by default, so rewards are skipped and no stamina is spent. "
+"Any refill, supplement or purchase prompt is always cancelled."
+msgstr ""
+"胜利后，将点击「跳过」改为依次点击「结算」→「继续」→「领取奖励」。每次领取消耗 5 "
+"行程（体力）；默认关闭，因此默认跳过奖励且不消耗行程。遇到任何补充体力、行程或购买提示时始终取消并停止任务。"
+
+msgid "Mode must be Daily, Fast, or Peak."
+msgstr "模式必须是 Daily、Fast 或 Peak。"
+
+msgid "Claim Rewards must be true or false."
+msgstr "领取奖励必须是 true 或 false。"
+
+msgid "Coffee Workshop run finished."
+msgstr "咖啡工坊营业已完成。"
+
+msgid "Card Game campaign finished: all characters are cleared."
+msgstr "红藤卡牌推关完成：所有角色均已通关。"
+
+msgid "Card Game template files are missing or unusable."
+msgstr "红藤卡牌模板文件缺失或无法使用。"
+
+msgid "Lock Loss Grace (s)"
+msgstr "失锁保持宽限（秒）"
+
+msgid ""
+"Seconds to keep holding left when the locked reticle briefly disappears "
+"during combos or prompt animations (0-10; default 1.5)."
+msgstr "长按左键期间，锁定准星在连招或提示动作动画中短暂消失时继续按住左键的秒数（0-10，默认 1.5）。"
+
+msgid "Lock Loss Grace must be between 0 and 10 seconds."
+msgstr "失锁保持宽限必须在 0 到 10 秒之间。"
+
+msgid "Auto Skip Story"
+msgstr "自动跳过剧情"
+
+msgid ""
+"Automatically click the story Skip button when its icon is detected. Only "
+"clicks while the game window is foreground."
+msgstr "识别到剧情跳过按钮时自动点击，仅在游戏窗口处于前台时生效。"
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the story Skip "
+"button."
+msgstr "判定为剧情跳过按钮所需的最低模板匹配置信度（0-1）。"
+
+msgid "Minimum seconds between two automatic story Skip clicks."
+msgstr "两次自动跳过点击之间的最小间隔（秒）。"
+
+msgid "Auto Collect Clues"
+msgstr "自动收集线索"
+
+msgid ""
+"Automatically click visible clue markers only while the clue-collection "
+"screen is detected and the game window is foreground."
+msgstr "识别到线索收集界面时自动点击画面中的线索，仅在游戏窗口处于前台时生效。"
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the clue-"
+"collection screen and clue markers."
+msgstr "判定为线索收集界面和线索标记所需的最低模板匹配置信度（0-1）。"
+
+msgid "Minimum seconds between two automatic clue clicks."
+msgstr "两次自动点击线索之间的最小间隔（秒）。"

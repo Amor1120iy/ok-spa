@@ -1,5 +1,9 @@
 # ok-spa 应用配置（基于官方 ok-script-app 模板初始化）
 
+import os
+
+from src.quick_launch import game_launch_option
+
 version = "dev"
 # version 保持 dev，由打包流程在发布时注入版本号
 
@@ -18,7 +22,7 @@ config = {
     'debug': False,
     'gui': gui_config,
     'config_folder': 'configs',
-    'global_configs': [],
+    'global_configs': [game_launch_option],
     'gui_icon': 'icons/icon.png',
     'wait_until_before_delay': 0,
     'wait_until_check_delay': 0,
@@ -29,6 +33,14 @@ config = {
         'params': {
             'use_openvino': True,
         },
+    },
+    # 模板匹配：登录界面与剧情跳过按钮模板由 ok_templates 的标注导出到 assets/templates，
+    # 自动登录 / 自动跳过剧情触发任务分别用 find_one 识别。
+    'template_matching': {
+        'template_folder': os.path.join('assets', 'templates'),
+        'default_horizontal_variance': 0.002,
+        'default_vertical_variance': 0.002,
+        'default_threshold': 0.8,
     },
     'windows': {  # 目标为 Windows 桌面游戏
         # 《白银之城》PC 客户端进程名（启动器拉起后运行的 Shipping 进程）。
@@ -47,7 +59,10 @@ config = {
         # 注意：BitBlt 回退在游戏被遮挡时可能拿到旧帧；WGC 不可用的机器需保持游戏可见。
         'capture_method': ['WGC', 'BitBlt_RenderFull', 'BitBlt'],
     },
-    'adb': {},  # 不使用模拟器 / Android 设备
+    # 本项目只支持《白银之城》PC 客户端，不配置 'adb' 键（也不要在配置里写空的 'adb': {}）：
+    # ok-script 的 DeviceManager 按 `adb is None` 判断是否关闭 ADB，空字典会被当成
+    # “已启用 ADB”，启动后就会探测本机 MuMu 等模拟器并尝试拉起 adb / adb_connect。
+    # 省略该键后只枚举 Windows 窗口，不会启动 adb 服务或探测 Android 模拟器。
     'start_timeout': 120,
     # ok-script 3.0.23 的 supported_resolution.ratio 仅支持单一比例，且会强制
     # 修正相对坐标。由 src.resolution 在启动时校验，坐标以实际画幅为准。
@@ -84,11 +99,17 @@ config = {
     # 'mirrorchyan_rid': 'ok-spa',
     'my_app': ['src.globals', 'Globals'],
     'onetime_tasks': [
-        ['src.tasks.ScreenReadTask', 'ScreenReadTask'],
-        ['ok', 'DiagnosisTask'],
+        ['src.tasks.AutoEstateTask', 'AutoEstateTask'],
+        ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
+        ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
     ],
     'trigger_tasks': [
+        ['src.tasks.AutoLoginTask', 'AutoLoginTask'],  # 触发任务：识别到登录界面时点击屏幕进入游戏
+        ['src.tasks.AutoSkipStoryTask', 'AutoSkipStoryTask'],  # 常驻触发任务：出现剧情跳过按钮时自动点击
+        ['src.tasks.AutoCollectCluesTask', 'AutoCollectCluesTask'],  # 常驻触发任务：在线索收集界面内自动点击线索
         ['src.tasks.AutoResolveTask', 'AutoResolveTask'],  # 常驻触发任务：出现「化解」提示时自动右键
         ['src.tasks.AutoDodgeTask', 'AutoDodgeTask'],  # 常驻触发任务：出现「闪避」提示时自动按 Shift
+        ['src.tasks.AutoBattleTask', 'AutoBattleTask'],  # 常驻触发任务：锁敌、靠近并长按左键；提示仍由化解/闪避处理
+        ['src.tasks.AudioWarningTask', 'AudioWarningTask'],  # 常驻触发任务：监听黄色攻击预警音（影子模式，不发键鼠）
     ],
 }

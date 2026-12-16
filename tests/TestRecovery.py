@@ -58,13 +58,13 @@ class TestRecovery(unittest.TestCase):
         self.assertEqual(self.manager.refresh.call_count, 3)
 
 
-class ScreenReadTask:
+class ExampleTask:
     config = {}
 
 
 class TestDiagnostics(unittest.TestCase):
     def setUp(self):
-        self.task = ScreenReadTask()
+        self.task = ExampleTask()
         self.task.executor = Mock()
         self.task.executor.nullable_frame.return_value = np.zeros((20, 20, 3), dtype=np.uint8)
         self.task.ocr = Mock(return_value=[])
@@ -86,7 +86,7 @@ class TestDiagnostics(unittest.TestCase):
         self.task.ocr.side_effect = ValueError('OCR')
         with self.assertRaisesRegex(ValueError, 'OCR'):
             diag.read_text(self.task)
-        self.event.assert_called_once_with('ScreenReadTask', 'ocr_error', image=None)
+        self.event.assert_called_once_with('ExampleTask', 'ocr_error', image=None)
 
     def test_rotation_preserves_other_images(self):
         (self.folder / 'personal.jpg').touch()

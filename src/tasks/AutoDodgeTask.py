@@ -1,47 +1,52 @@
 import time
 
-from ok import Logger, TriggerTask
+from ok import Logger
 from ok.task.task import VALID_NAMED_KEYS
+from src.battle_vision import (
+    DEFAULT_PROMPT_REGION,
+    find_dodge_prompt,
+    prompt_region_from_config,
+)
+from src.combat_input import combat_input
+from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
-from src.tasks.diagnostics import read_text
 
 logger = Logger.get_logger(__name__)
 
 
-class AutoDodgeTask(ForegroundGuard, TriggerTask):
-    """Trigger task: press Shift when the slow-motion '闪避' prompt appears."""
+class AutoDodgeTask(ForegroundGuard, GameTriggerTask):
+    """Trigger task: press Shift when the central Shift + 闪避 icon is visible."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "Auto Dodge"
         self.description = (
-            "Press Shift automatically when the '闪避' dodge prompt appears during an enemy attack."
+            "Press Shift automatically when the Shift keycap + '闪避' icon prompt appears. "
+            "The prompt is recognised by its icon inside the central region, not by OCR, "
+            "and the held light attack is chained back after the dodge key press."
         )
         self.trigger_branch = "Combat Assist"
-        # Same 0.2s OCR cadence as AutoResolveTask; the slow-motion dodge prompt lasts longer.
-        self.trigger_interval = 0.2
+        self.trigger_interval = 0.12
         self._last_press_at = 0.0
         self.default_config.update({
             "_enabled": True,
-            "Prompt Text": ["闪避", "Dodge"],
             "Dodge Key": "shift",
             "Key Hold (s)": 0.05,
-            "Left": 0.2,
-            "Top": 0.25,
-            "Right": 0.8,
-            "Bottom": 0.8,
-            "OCR Threshold": 0.5,
+            "Left": DEFAULT_PROMPT_REGION[0],
+            "Top": DEFAULT_PROMPT_REGION[1],
+            "Right": DEFAULT_PROMPT_REGION[2],
+            "Bottom": DEFAULT_PROMPT_REGION[3],
+            "Match Threshold": 0.60,
             "Press Cooldown (s)": 0.8,
         })
         self.config_description.update({
-            "Prompt Text": "OCR text of the dodge prompt. Add or edit entries for other UI languages.",
             "Dodge Key": "Key to press when the dodge prompt appears (default: shift).",
             "Key Hold (s)": "How long to hold the key down, in seconds.",
-            "Left": "Relative X (0-1) of the OCR region's top-left corner.",
-            "Top": "Relative Y (0-1) of the OCR region's top-left corner.",
-            "Right": "Relative X (0-1) of the OCR region's bottom-right corner.",
-            "Bottom": "Relative Y (0-1) of the OCR region's bottom-right corner.",
-            "OCR Threshold": "Minimum OCR confidence (0-1) required to accept the prompt.",
+            "Left": "Relative X (0-1) of the prompt search region's top-left corner.",
+            "Top": "Relative Y (0-1) of the prompt search region's top-left corner.",
+            "Right": "Relative X (0-1) of the prompt search region's bottom-right corner.",
+            "Bottom": "Relative Y (0-1) of the prompt search region's bottom-right corner.",
+            "Match Threshold": "Minimum icon match score (0.3-0.99; default 0.60).",
             "Press Cooldown (s)": "Minimum seconds between two automatic key presses.",
         })
 
@@ -53,27 +58,21 @@ class AutoDodgeTask(ForegroundGuard, TriggerTask):
                 return f"{key} must be between 0 and 1."
             current = self.config if getattr(self, "config", None) is not None else self.default_config
             if key in ("Left", "Right"):
-                left = value if key == "Left" else current.get("Left", 0.2)
-                right = value if key == "Right" else current.get("Right", 0.8)
+                left = value if key == "Left" else current.get("Left", DEFAULT_PROMPT_REGION[0])
+                right = value if key == "Right" else current.get("Right", DEFAULT_PROMPT_REGION[2])
                 if left >= right:
                     return "Left must be smaller than Right."
             if key in ("Top", "Bottom"):
-                top = value if key == "Top" else current.get("Top", 0.25)
-                bottom = value if key == "Bottom" else current.get("Bottom", 0.8)
+                top = value if key == "Top" else current.get("Top", DEFAULT_PROMPT_REGION[1])
+                bottom = value if key == "Bottom" else current.get("Bottom", DEFAULT_PROMPT_REGION[3])
                 if top >= bottom:
                     return "Top must be smaller than Bottom."
             return None
-        if key == "Prompt Text":
-            if not isinstance(value, list) or not value:
-                return "Prompt Text must be a non-empty list of strings."
-            if any(not isinstance(text, str) or not text.strip() for text in value):
-                return "Prompt Text entries must be non-empty strings."
-            return None
-        if key == "OCR Threshold":
+        if key == "Match Threshold":
             if isinstance(value, bool) or not isinstance(value, (int, float)):
-                return "OCR Threshold must be a number between 0 and 1."
-            if not 0 <= value <= 1:
-                return "OCR Threshold must be between 0 and 1."
+                return "Match Threshold must be a number between 0.3 and 0.99."
+            if not 0.3 <= value <= 0.99:
+                return "Match Threshold must be between 0.3 and 0.99."
             return None
         if key == "Press Cooldown (s)":
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -105,26 +104,26 @@ class AutoDodgeTask(ForegroundGuard, TriggerTask):
         if not self._is_foreground():
             return False
 
-        left = float(self.config.get("Left", 0.2))
-        top = float(self.config.get("Top", 0.25))
-        right = float(self.config.get("Right", 0.8))
-        bottom = float(self.config.get("Bottom", 0.8))
-        threshold = float(self.config.get("OCR Threshold", 0.5))
-        matches = self.config.get("Prompt Text", ["闪避", "Dodge"])
-
-        boxes = read_text(self, left, top, right, bottom, match=matches, threshold=threshold)  # 仅异常时留图。
-        if not boxes:
+        frame = getattr(self, "frame", None)
+        if frame is None:
+            return False
+        region = prompt_region_from_config(self.config)
+        threshold = float(self.config.get("Match Threshold", 0.60))
+        match = find_dodge_prompt(frame, threshold=threshold, region=region)
+        if match is None:
             return False
 
-        box = boxes[0]
+        logger.info(
+            f"Dodge prompt icon detected: conf={match.confidence:.2f} "
+            f"at ({match.x}, {match.y}) size={match.width}x{match.height}"
+        )
+        if not self._is_foreground():  # 检测期间切到其他窗口则丢弃结果，也不计入冷却。
+            return False
         key = str(self.config.get("Dodge Key", "shift")).strip()
         hold = float(self.config.get("Key Hold (s)", 0.05))
-        logger.info(f"Dodge prompt detected: {box.name} conf={box.confidence:.2f} at {box}")
-        if not self._is_foreground():  # OCR 期间切到其他窗口则丢弃结果。
-            return False  # 不计入冷却。
-        # The prompt shows a Shift key icon above "闪避"; pressing Shift triggers the dodge.
-        self.send_key(key, down_time=hold, after_sleep=0.05)
-        self._last_press_at = time.monotonic()
-        self.info_set("Last Prompt", box.name)
-        self.log_info(f"Dodge prompt detected ({box.name}); pressed {key} to dodge.", notify=True)
+        with combat_input.prompt_response():
+            self.send_key(key, down_time=hold, after_sleep=0.05)
+            self._last_press_at = time.monotonic()
+            self.info_set("Last Prompt", "闪避")
+            self.log_info(f"Dodge prompt icon detected; pressed {key} to dodge.", notify=True)
         return True

@@ -1,0 +1,514 @@
+"""Visual helpers for the combat-assist trigger task.
+
+The old red-blob detector fired on decorative red pixels in the HUD.  The real
+lock indicator is a small bright-white reticle, so the primary signal here is a
+bright-pixel shape match against a reticle cropped from a real 2304x1440 frame.
+A second detector looks for the small neutral circular dot shown on a target
+before the lock key is pressed.  It combines a high-pass shape match with
+brightness, colour-neutrality and compact-roundness checks so that bright UI
+icons and scenery highlights do not look like lockable enemies.  Only the
+locked reticle permits walking and holding the attack; the dot only says that
+trying the lock key is useful.
+"""
+
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+_CANVAS_WIDTH = 2304
+_BATTLE_ASSETS = Path(__file__).resolve().parent.parent / "assets" / "battle"
+_PROFILE_16X10 = "16x10"
+_PROFILE_16X9 = "16x9"
+_SIXTEEN_BY_NINE_TOLERANCE = 0.03
+# 16:9 screenshots are matched with banks exported from native 1920x1080
+# captures, normalised to 2304x1296.  The original templates stay as an
+# independent legacy 16:10 profile: stretching those old captures is not a
+# substitute for 16:9 calibration.
+_VISION_TEMPLATE_PATHS = {
+    _PROFILE_16X10: {
+        "locked": (_BATTLE_ASSETS / "locked_reticle_2304x1440.png",),
+        "pending": (_BATTLE_ASSETS / "pending_target_2304x1440.png",),
+        "resolve": (_BATTLE_ASSETS / "resolve_prompt_2304x1440.png",),
+        "dodge": (_BATTLE_ASSETS / "dodge_prompt_2304x1440.png",),
+    },
+    _PROFILE_16X9: {
+        "locked": (
+            _BATTLE_ASSETS / "locked_11_2304x1296.png",
+            _BATTLE_ASSETS / "locked_12_2304x1296.png",
+        ),
+        "pending": (
+            _BATTLE_ASSETS / "pending_target_7_2304x1296.png",
+            _BATTLE_ASSETS / "pending_target_10_2304x1296.png",
+        ),
+        "resolve": (
+            _BATTLE_ASSETS / "resolve_7_2304x1296.png",
+            _BATTLE_ASSETS / "resolve_10_2304x1296.png",
+            _BATTLE_ASSETS / "resolve_11_2304x1296.png",
+            _BATTLE_ASSETS / "resolve_12_2304x1296.png",
+        ),
+        "dodge": (
+            _BATTLE_ASSETS / "dodge_8_2304x1296.png",
+            _BATTLE_ASSETS / "dodge_9_2304x1296.png",
+        ),
+    },
+}
+_TEMPLATE_WHITE_LEVEL = 230
+_FRAME_WHITE_LEVEL = 210
+_FRAME_WHITE_LEVEL_16X9 = 225
+_LOCK_PURE_WHITE_LEVEL = 240
+_DEFAULT_LOCK_THRESHOLD = 0.72
+_DEFAULT_PENDING_THRESHOLD = 0.60
+_PENDING_CONTRAST_SIGMA = 2.0
+# Bounds measured on real 2304x1440 frames.  The pending dot is a tiny neutral
+# spot of light: about 8-15 px across, much brighter than the ring around it,
+# and with almost no hue of its own.  A coloured HUD glyph can correlate with
+# the high-pass silhouette, which is why correlation alone is not enough.
+_PENDING_SEARCH_REGION = (0.06, 0.06, 0.94, 0.86)
+_PENDING_CORE_RADIUS = 16
+_PENDING_CORE_SAMPLE_RADIUS = 3
+_PENDING_MIN_PEAK = 150.0
+_PENDING_MIN_CONTRAST = 110.0
+_PENDING_MAX_CHROMA = 14.0
+_PENDING_MIN_AREA = 28
+_PENDING_MAX_AREA = 120
+_PENDING_MAX_EXTENT = 16
+_PENDING_MIN_FILL = 0.46
+_PENDING_MAX_ATTEMPTS = 256
+_PENDING_HALF_BRIGHT = 0.5
+_PENDING_CHROMA_PERCENTILE = 60
+_DEFAULT_PROMPT_THRESHOLD = 0.60
+# The combat keycap icons sit around (0.50, 0.70) on the 2304x1440 client.
+# Keep the default search band tight: a dialog's decorative emblem at roughly
+# (0.32, 0.45) can otherwise score as a resolve/dodge icon and cause stray
+# right-clicks / Shift presses outside combat.
+DEFAULT_PROMPT_REGION = (0.42, 0.62, 0.58, 0.76)
+_DEFAULT_PROMPT_REGION = DEFAULT_PROMPT_REGION
+# Region written by earlier releases.  Existing task configs still contain
+# these values, so callers migrate that exact legacy tuple before searching.
+LEGACY_PROMPT_REGION = (0.2, 0.25, 0.8, 0.8)
+_PROMPT_REGION_KEYS = ("Left", "Top", "Right", "Bottom")
+_PROMPT_CONTRAST_SIGMA = 1.0
+
+
+def _vision_profile(array):
+    """Select calibrated template pixels from the frame's aspect ratio."""
+    height, width = array.shape[:2]
+    if height <= 0 or width <= 0:
+        return _PROFILE_16X10
+    aspect = float(width) / float(height)
+    if abs(aspect - (16.0 / 9.0)) <= _SIXTEEN_BY_NINE_TOLERANCE:
+        return _PROFILE_16X9
+    return _PROFILE_16X10
+
+
+def _template_paths(profile, kind):
+    try:
+        return _VISION_TEMPLATE_PATHS[profile][kind]
+    except KeyError as exc:
+        raise ValueError(f"unknown prompt kind: {kind}") from exc
+
+
+@dataclass(frozen=True)
+class TargetMarker:
+    x: int
+    y: int
+    width: int
+    height: int
+    confidence: float
+    area: float
+    frame_width: int
+    frame_height: int
+
+    @property
+    def center_x(self) -> float:
+        return (self.x + self.width / 2) / self.frame_width
+
+    @property
+    def center_y(self) -> float:
+        return (self.y + self.height / 2) / self.frame_height
+
+    @property
+    def distance_to_center(self) -> float:
+        dx = self.center_x - 0.5
+        dy = self.center_y - 0.5
+        return dx * dx + dy * dy
+
+
+@dataclass(frozen=True)
+class PromptMatch:
+    """A combat prompt icon found in the central search region."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+    confidence: float
+    frame_width: int
+    frame_height: int
+    kind: str
+
+    @property
+    def center_x(self) -> float:
+        return (self.x + self.width / 2) / self.frame_width
+
+    @property
+    def center_y(self) -> float:
+        return (self.y + self.height / 2) / self.frame_height
+
+
+def _prepare_frame(frame):
+    """Return a BGR frame normalized to the template's 2304px width."""
+    if frame is None:
+        return None
+    array = np.asarray(frame)
+    if array.ndim < 2 or array.shape[0] < 2 or array.shape[1] < 2:
+        return None
+    if array.dtype != np.uint8:
+        array = np.clip(array, 0, 255).astype(np.uint8)
+    if array.ndim == 2:
+        bgr = cv2.cvtColor(array, cv2.COLOR_GRAY2BGR)
+    elif array.shape[2] == 1:
+        bgr = cv2.cvtColor(array[:, :, 0], cv2.COLOR_GRAY2BGR)
+    elif array.shape[2] >= 3:
+        bgr = np.ascontiguousarray(array[:, :, :3])
+    else:
+        return None
+    height, width = bgr.shape[:2]
+    if width != _CANVAS_WIDTH:
+        target_height = max(1, int(round(height * _CANVAS_WIDTH / width)))
+        bgr = cv2.resize(bgr, (_CANVAS_WIDTH, target_height), interpolation=cv2.INTER_CUBIC)
+    return bgr
+
+
+@lru_cache(maxsize=None)
+def _locked_template_mask(path):
+    template = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if template is None:
+        raise FileNotFoundError(f"locked reticle template is missing: {path}")
+    return (template.max(axis=2) > _TEMPLATE_WHITE_LEVEL).astype(np.float32)
+
+
+def _to_marker(location, marker_width, marker_height, confidence, area, original_size, canvas_size):
+    original_width, original_height = original_size
+    canvas_width, canvas_height = canvas_size
+    scale_x = original_width / canvas_width
+    scale_y = original_height / canvas_height
+    x = int(round(location[0] * scale_x))
+    y = int(round(location[1] * scale_y))
+    width = max(1, int(round(marker_width * scale_x)))
+    height = max(1, int(round(marker_height * scale_y)))
+    return TargetMarker(x, y, width, height, confidence, area, original_width, original_height)
+
+
+def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
+    """Return the locked-target reticle, or ``None`` when it is not visible.
+
+    Matching is restricted to bright pixels so that arbitrary scenery cannot
+    contribute to the score.  Precision and recall of the white mask are
+    combined with their harmonic mean; the final score is in ``[0, 1]``.
+    """
+    array = np.asarray(frame) if frame is not None else None
+    if array is None or array.ndim < 2:
+        return None
+    original_size = (int(array.shape[1]), int(array.shape[0]))
+    if original_size[0] < 2 or original_size[1] < 2:
+        return None
+    canvas = _prepare_frame(frame)
+    if canvas is None or canvas.shape[0] < 2 or canvas.shape[1] < 2:
+        return None
+    profile = _vision_profile(array)
+    white_level = _FRAME_WHITE_LEVEL_16X9 if profile == _PROFILE_16X9 else _FRAME_WHITE_LEVEL
+    bright = (canvas.max(axis=2) > white_level).astype(np.float32)
+    marker = None
+    for path in _template_paths(profile, "locked"):
+        template = _locked_template_mask(path)
+        if template.shape[0] > bright.shape[0] or template.shape[1] > bright.shape[1]:
+            continue
+        hit = cv2.matchTemplate(bright, template, cv2.TM_CCORR)
+        total = cv2.matchTemplate(bright, np.ones_like(template), cv2.TM_CCORR)
+        recall = hit / float(template.sum())
+        precision = hit / np.maximum(total, 1.0)
+        score = 2.0 * recall * precision / np.maximum(recall + precision, 1e-6)
+        _, best, _, location = cv2.minMaxLoc(score)
+        best = float(best)
+        if best < float(threshold):
+            continue
+        location_x, location_y = int(location[0]), int(location[1])
+        patch = canvas[
+            location_y:location_y + template.shape[0],
+            location_x:location_x + template.shape[1],
+        ]
+        # Native 16:9 captures have a saturated white reticle core.  The
+        # looser 210 threshold above finds its shape; requiring a genuinely
+        # white pixel here rejects bright menu ornaments that merely have a
+        # similar outline (the old 16:10 calibration is left unchanged).
+        if profile == _PROFILE_16X9 and int(patch.max()) < _LOCK_PURE_WHITE_LEVEL:
+            continue
+        candidate = _to_marker(
+            location, template.shape[1], template.shape[0], best, float(template.sum()),
+            original_size, (canvas.shape[1], canvas.shape[0]),
+        )
+        if marker is None or candidate.confidence > marker.confidence:
+            marker = candidate
+    return marker
+
+
+@lru_cache(maxsize=None)
+def _pending_template(path):
+    patch = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if patch is None:
+        raise FileNotFoundError(f"pending target template is missing: {path}")
+    local = patch.astype(np.float32)
+    local = local - cv2.GaussianBlur(local, (0, 0), _PENDING_CONTRAST_SIGMA)
+    norm = float(np.sqrt(np.sum(local * local)))
+    if norm == 0.0:
+        raise ValueError("pending target template has no contrast")
+    return (local / norm).astype(np.float32)
+
+
+def _pending_dot_area(canvas, gray, center_x, center_y):
+    """Return the half-bright dot area when the candidate looks like the dot.
+
+    ``None`` means that this location is scenery, a coloured HUD glyph, text
+    or some other bright shape.  Geometry is measured in a small window only;
+    rejecting a candidate here costs one cheap patch inspection before the
+    response map is searched again.
+    """
+    radius = _PENDING_CORE_RADIUS
+    height, width = gray.shape[:2]
+    if center_y - radius < 0 or center_x - radius < 0:
+        return None
+    if center_y + radius >= height or center_x + radius >= width:
+        return None
+    patch = gray[center_y - radius:center_y + radius + 1,
+                 center_x - radius:center_x + radius + 1]
+    offsets = np.arange(-radius, radius + 1, dtype=np.float32)
+    yy, xx = np.meshgrid(offsets, offsets, indexing="ij")
+    distance_sq = xx * xx + yy * yy
+    sample = _PENDING_CORE_SAMPLE_RADIUS
+    core = gray[center_y - sample:center_y + sample + 1,
+                center_x - sample:center_x + sample + 1]
+    peak = float(np.percentile(core, 95))
+    ring = patch[(distance_sq >= 11 * 11) & (distance_sq <= 14 * 14)]
+    background = float(np.median(ring))
+    contrast = peak - background
+    if peak < _PENDING_MIN_PEAK or contrast < _PENDING_MIN_CONTRAST:
+        return None
+    bright = (distance_sq <= 12 * 12) & (
+        patch >= background + contrast * _PENDING_HALF_BRIGHT
+    )
+    rows, columns = np.nonzero(bright)
+    area = int(rows.size)
+    if not _PENDING_MIN_AREA <= area <= _PENDING_MAX_AREA:
+        return None
+    extent_x = int(columns.max() - columns.min() + 1)
+    extent_y = int(rows.max() - rows.min() + 1)
+    if max(extent_x, extent_y) > _PENDING_MAX_EXTENT:
+        return None
+    if area / float(extent_x * extent_y) < _PENDING_MIN_FILL:
+        return None
+    colours = canvas[center_y - sample:center_y + sample + 1,
+                     center_x - sample:center_x + sample + 1].astype(np.float32)
+    brightness = gray[center_y - sample:center_y + sample + 1,
+                      center_x - sample:center_x + sample + 1]
+    selected = brightness >= np.percentile(brightness, _PENDING_CHROMA_PERCENTILE)
+    mean_colour = colours[selected].mean(axis=0)
+    if float(mean_colour.max() - mean_colour.min()) > _PENDING_MAX_CHROMA:
+        return None
+    return area
+
+
+def _find_pending_with_template(canvas, gray, high_pass, template, threshold):
+    """Match and validate one pending dot template on a prepared frame."""
+    template_height, template_width = template.shape
+    if gray.shape[0] < template_height or gray.shape[1] < template_width:
+        return None
+    response = cv2.matchTemplate(high_pass, template, cv2.TM_CCORR_NORMED)
+    response_height, response_width = response.shape
+    half_height, half_width = template_height // 2, template_width // 2
+    # The location grid refers to the template's top-left corner.  Convert it
+    # once into masks over the centre pixel so candidate points outside the
+    # playfield, dark pixels and strongly coloured surfaces are skipped before
+    # any patch-level shape analysis.
+    centers = canvas[half_height:half_height + response_height,
+                     half_width:half_width + response_width].astype(np.int16)
+    bright_centers = gray[half_height:half_height + response_height,
+                          half_width:half_width + response_width]
+    left, top, right, bottom = _PENDING_SEARCH_REGION
+    columns = np.arange(response_width, dtype=np.float32) + half_width
+    rows = np.arange(response_height, dtype=np.float32) + half_height
+    in_region = ((columns >= canvas.shape[1] * left) & (columns <= canvas.shape[1] * right))[None, :] & (
+        (rows >= canvas.shape[0] * top) & (rows <= canvas.shape[0] * bottom)
+    )[:, None]
+    neutral = (centers.max(axis=2) - centers.min(axis=2)) <= _PENDING_MAX_CHROMA
+    eligible = in_region & neutral & (bright_centers >= _PENDING_MIN_PEAK)
+    search = np.where(eligible, response, -1.0).astype(np.float32)
+    suppress = max(6, min(half_width, half_height) + 3)
+    for _ in range(_PENDING_MAX_ATTEMPTS):
+        _, best, _, location = cv2.minMaxLoc(search)
+        best = float(best)
+        if best < float(threshold):
+            return None
+        center_x = int(location[0]) + half_width
+        center_y = int(location[1]) + half_height
+        area = _pending_dot_area(canvas, gray, center_x, center_y)
+        if area is not None:
+            return location, template_width, template_height, best, float(area)
+        left = max(0, int(location[0]) - suppress)
+        right = min(response_width, int(location[0]) + suppress + 1)
+        top = max(0, int(location[1]) - suppress)
+        bottom = min(response_height, int(location[1]) + suppress + 1)
+        search[top:bottom, left:right] = -1.0
+    return None
+
+
+def find_pending_marker(frame, threshold=_DEFAULT_PENDING_THRESHOLD):
+    """Return the unlockable-target dot, or ``None`` when it is not visible.
+
+    A small clean template is matched on the high-pass image, then every
+    candidate must also be a bright, nearly neutral, compact round spot in the
+    playfield.  The high-pass term keeps the signature stable across lighting
+    changes; the shape and colour gates reject bright HUD icons, text and
+    scenery highlights.  This remains a hint for pressing the lock key only;
+    callers must never walk or attack until :func:`find_locked_marker`
+    confirms the lock.
+    """
+    array = np.asarray(frame) if frame is not None else None
+    if array is None or array.ndim < 2 or array.shape[0] < 2 or array.shape[1] < 2:
+        return None
+    original_size = (int(array.shape[1]), int(array.shape[0]))
+    canvas = _prepare_frame(frame)
+    if canvas is None:
+        return None
+    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _PENDING_CONTRAST_SIGMA)
+    profile = _vision_profile(array)
+    marker = None
+    for path in _template_paths(profile, "pending"):
+        template = _pending_template(path)
+        candidate = _find_pending_with_template(canvas, gray, high_pass, template, threshold)
+        if candidate is None:
+            continue
+        location, template_width, template_height, best, area = candidate
+        marker_candidate = _to_marker(
+            location, template_width, template_height, best, area, original_size,
+            (canvas.shape[1], canvas.shape[0]),
+        )
+        if marker is None or marker_candidate.confidence > marker.confidence:
+            marker = marker_candidate
+    return marker
+
+
+@lru_cache(maxsize=None)
+def _prompt_template(path):
+    patch = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if patch is None:
+        raise FileNotFoundError(f"prompt template is missing: {path}")
+    gray = patch.astype(np.float32)
+    return gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
+
+
+def _prompt_search_region(canvas_shape, region):
+    """Convert relative region coordinates to a validated pixel rectangle."""
+    if region is None:
+        region = _DEFAULT_PROMPT_REGION
+    try:
+        left, top, right, bottom = (float(value) for value in region)
+    except (TypeError, ValueError):
+        return None
+    if not (0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0):
+        return None
+    height, width = canvas_shape[:2]
+    x0 = max(0, min(width - 1, int(round(left * width))))
+    y0 = max(0, min(height - 1, int(round(top * height))))
+    x1 = max(x0 + 1, min(width, int(round(right * width))))
+    y1 = max(y0 + 1, min(height, int(round(bottom * height))))
+    return x0, y0, x1, y1
+
+
+def prompt_region_from_config(config):
+    """Return the configured prompt region, migrating the old wide default.
+
+    Older task configs stored the full (0.2, 0.25, 0.8, 0.8) search area.  A
+    default-only change does not update those saved values, so detect that
+    exact tuple and save the tightened combat band back into the task config.
+    User-customised regions other than the legacy default are left untouched.
+    """
+    region = tuple(float(config.get(key, default))
+                   for key, default in zip(_PROMPT_REGION_KEYS, DEFAULT_PROMPT_REGION))
+    if region == LEGACY_PROMPT_REGION:
+        for key, value in zip(_PROMPT_REGION_KEYS, DEFAULT_PROMPT_REGION):
+            config[key] = value
+        return DEFAULT_PROMPT_REGION
+    return region
+
+
+def find_prompt(frame, kind, threshold=_DEFAULT_PROMPT_THRESHOLD, region=_DEFAULT_PROMPT_REGION):
+    """Return a prompt icon match, ignoring the permanently visible HUD legend.
+
+    The prompt is the *picture* of the right-click / Shift key above its label,
+    not OCR text.  A Gaussian high-pass removes the changing scenery, then a
+    normalised correlation compares local contrast.  Only the configured
+    central-lower prompt band is searched, so both the permanent combat legend
+    on the right edge and confirmation-dialog emblems above it are excluded.
+    """
+    array = np.asarray(frame) if frame is not None else None
+    if array is None or array.ndim < 2 or array.shape[0] < 2 or array.shape[1] < 2:
+        return None
+    original_size = (int(array.shape[1]), int(array.shape[0]))
+    template_paths = _template_paths(_vision_profile(array), kind)
+    canvas = _prepare_frame(frame)
+    if canvas is None:
+        return None
+    bounds = _prompt_search_region(canvas.shape, region)
+    if bounds is None:
+        return None
+    x0, y0, x1, y1 = bounds
+    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
+    search = high_pass[y0:y1, x0:x1]
+    best = None
+    for path in template_paths:
+        template = _prompt_template(path)
+        template_height, template_width = template.shape[:2]
+        if search.shape[0] < template_height or search.shape[1] < template_width:
+            continue
+        response = cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED)
+        _, score, _, location = cv2.minMaxLoc(response)
+        score = float(score)
+        if score < float(threshold):
+            continue
+        if best is None or score > best[0]:
+            best = (score, location, template_width, template_height)
+    if best is None:
+        return None
+    score, location, template_width, template_height = best
+    found_x = x0 + int(location[0])
+    found_y = y0 + int(location[1])
+    canvas_width, canvas_height = canvas.shape[1], canvas.shape[0]
+    scale_x = original_size[0] / canvas_width
+    scale_y = original_size[1] / canvas_height
+    return PromptMatch(
+        x=int(round(found_x * scale_x)),
+        y=int(round(found_y * scale_y)),
+        width=max(1, int(round(template_width * scale_x))),
+        height=max(1, int(round(template_height * scale_y))),
+        confidence=score,
+        frame_width=original_size[0],
+        frame_height=original_size[1],
+        kind=kind,
+    )
+
+
+def find_resolve_prompt(frame, threshold=_DEFAULT_PROMPT_THRESHOLD, region=_DEFAULT_PROMPT_REGION):
+    """Find the central right-click + ``化解`` prompt icon."""
+    return find_prompt(frame, "resolve", threshold=threshold, region=region)
+
+
+def find_dodge_prompt(frame, threshold=_DEFAULT_PROMPT_THRESHOLD, region=_DEFAULT_PROMPT_REGION):
+    """Find the central Shift keycap + ``闪避`` prompt icon."""
+    return find_prompt(frame, "dodge", threshold=threshold, region=region)

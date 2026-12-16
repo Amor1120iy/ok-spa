@@ -1,0 +1,201 @@
+"""Foreground-only, one-pass check/claim of City Estate ordinary income."""
+import time
+
+from ok import Logger
+
+from src.estate import (ESTATE, INCOME, EstateAction, EstateRun)
+from src.estate_guard import DEFAULT_PATH, EstateGuard
+from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
+from src.event_log import record_event
+from src.tasks.MyBaseTask import MyBaseTask
+from src.tasks.foreground import ForegroundGuard
+
+logger = Logger.get_logger(__name__)
+
+# The rest of the app is 16:10 capable; this calibrated panel reader is 16:9 only.
+FATAL_READER_REASONS = {"aspect", "capture"}
+
+
+class AutoEstateTask(ForegroundGuard, MyBaseTask):
+    """Navigate to City Estate, read ordinary income once, and return to HUD."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = "City Estate Income"
+        self.description = (
+            "From the main screen, open City Trends > Estate, check ordinary income once, "
+            "optionally claim it, verify the receipt, and return to the main screen. "
+            "This task requires the foreground game window at 16:9."
+        )
+        self.default_config.update({
+            "Read Only (No Claim)": True,
+            "Accept One Extra Column": False,
+            "OCR Threshold": 0.75,
+            "Navigation Timeout (s)": 30.0,
+            "Step Timeout (s)": 10.0,
+        })
+        self.config_description.update({
+            "Read Only (No Claim)": "Preview the estate income without clicking '当前可领取'. "
+                                    "Keep this on until the reader has been checked on the live game.",
+            "Accept One Extra Column": "Accept a receipt where one balance column increases by "
+                                       "one more than its preview. Only enable after checking the game rules.",
+            "OCR Threshold": "Minimum OCR confidence (0-1) for estate text and numbers.",
+            "Navigation Timeout (s)": "Seconds allowed for reaching the estate page at the start.",
+            "Step Timeout (s)": "Seconds allowed for each page transition or for the claim receipt.",
+        })
+        self._reader = None
+        self._guard = None
+
+    def validate_config(self, key, value):
+        if key in ("Read Only (No Claim)", "Accept One Extra Column"):
+            if not isinstance(value, bool):
+                return f"{key} must be true or false."
+            return None
+        if key == "OCR Threshold":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return "OCR Threshold must be a number between 0 and 1."
+            if not 0 < value <= 1:
+                return "OCR Threshold must be between 0 and 1."
+            return None
+        if key in ("Navigation Timeout (s)", "Step Timeout (s)"):
+            low = 3 if key.startswith("Navigation") else 2
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not low <= value <= 120):
+                return f"{key} must be between {low} and 120 seconds."
+            return None
+        return None
+
+    def _now(self):
+        return time.monotonic()
+
+    def _observe(self):
+        return self._reader.read()
+
+    def _guard_path(self):
+        return DEFAULT_PATH
+
+    def _wait_foreground(self, timeout):
+        deadline = self._now() + timeout
+        while not self._is_foreground():
+            if self._now() >= deadline:
+                return False
+            self.sleep(0.2)
+        return True
+
+    def _send(self, action):
+        if action.kind == "key":
+            self.send_key(action.target.lower(), after_sleep=0.35)
+        else:
+            x, y = action.point
+            self.click_relative(x / REF_WIDTH, y / REF_HEIGHT, after_sleep=0.35)
+
+    def _clear_guard(self, run):
+        try:
+            self._guard.confirm(run.before, run.after, run.notes[-1] if run.notes else "")
+        except OSError as error:
+            run.notes.append(f"Receipt verified, but the guard file could not be updated "
+                             f"({type(error).__name__}); delete {self._guard.path} after checking.")
+
+    def _execute(self, action, run):
+        """Recheck the action on a brand-new frame, then (and only then) input."""
+        fresh = self._observe()
+        if fresh.reason in FATAL_READER_REASONS or fresh.reason.startswith("reader_error"):
+            run.abort("reader_error", f"Could not recheck the click on a fresh frame ({fresh.reason}); "
+                      "no input was sent.")
+            return False
+        if fresh.view.page != action.source:
+            run.abort("confirmation_failed", "The page changed before the action was confirmed; "
+                      "no input was sent.")
+            return False
+
+        if action.kind == "click":
+            point = fresh.buttons.get(action.target)
+            if point is None:
+                run.abort("confirmation_failed", f"'{action.target}' was not unique on the fresh "
+                          "frame; no click was sent.")
+                return False
+            if action.target == INCOME:
+                if run.before is None or fresh.view != run.before or not fresh.view.ready:
+                    run.abort("confirmation_failed", "The income state changed before the claim "
+                              "click could be confirmed; nothing was submitted.")
+                    return False
+            action = EstateAction("click", action.target, point, action.source)
+
+        if not self._wait_foreground(run.step_timeout):
+            run.abort("not_foreground", "The game window was not in the foreground; no input was sent.")
+            return False
+        if action.kind == "click" and action.target == INCOME:
+            try:
+                self._guard.arm(run.before)
+            except (OSError, RuntimeError) as error:
+                run.abort("guard_failed", f"Could not store the claim guard "
+                          f"({type(error).__name__}); nothing was submitted.")
+                return False
+        try:
+            self._send(action)
+        except Exception as error:
+            run.abort("send_error", f"The input call raised {type(error).__name__}; stopped without "
+                      "retrying. An armed claim guard is left in place if a click may have been sent.")
+            return False
+        return True
+
+    def _report(self, run):
+        report = run.report()
+        self.info_set("Task Result", report)
+        self.log_info(report, notify=True)
+        record_event(type(self).__name__, f"outcome_{run.outcome or 'unknown'}")
+        return report
+
+    def run(self):
+        self._guard = EstateGuard(self._guard_path())
+        pending = self._guard.pending()
+        if pending:
+            msg = ("Blocked: a previous City Estate income click has not been verified. "
+                   "No input was sent. Check the in-game balance, then delete "
+                   f"{self._guard.path} to unlock.")
+            self.info_set("Task Result", msg)
+            self.log_warning(msg, notify=True)
+            record_event(type(self).__name__, "blocked_unverified_pending")
+            return False
+
+        self._reader = EstateReader(self, float(self.config.get("OCR Threshold", 0.75)))
+        run = EstateRun(
+            self._now(),
+            navigate_timeout=float(self.config.get("Navigation Timeout (s)", 30.0)),
+            step_timeout=float(self.config.get("Step Timeout (s)", 10.0)),
+            read_only=bool(self.config.get("Read Only (No Claim)", True)),
+            accept_one_extra=bool(self.config.get("Accept One Extra Column", False)),
+        )
+        guard_attempted = False
+        try:
+            while not run.finished:
+                if self.exit_is_set():
+                    run.abort("stopped", "The task was stopped before an action could be confirmed.")
+                    break
+                reading = self._observe()
+                if reading.reason in FATAL_READER_REASONS or reading.reason.startswith("reader_error"):
+                    message = ("The captured client area is not 16:9; this calibrated estate reader "
+                               "stopped without input." if reading.reason == "aspect" else
+                               "Could not read a frame cleanly; stopped without input "
+                               f"({reading.reason}).")
+                    run.abort("reader_error", message)
+                    break
+                action = run.tick(reading, self._now())
+                if run.confirmed and not guard_attempted:
+                    guard_attempted = True
+                    self._clear_guard(run)
+                if action is not None:
+                    if not self._execute(action, run):
+                        break
+                else:
+                    self.sleep(0.15)
+        except Exception as error:
+            logger.exception(error)
+            run.abort("error", f"Stopped after {type(error).__name__}. No retry was made; "
+                      "check the guard file if a claim click may already have been sent.")
+        self._report(run)
+        return self.succeeded(run)
+
+    @staticmethod
+    def succeeded(run):
+        return run.succeeded

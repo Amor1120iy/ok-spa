@@ -1,0 +1,75 @@
+"""Redvine card-game automation, ported from silverpalace-auto (MIT)."""
+from __future__ import annotations
+
+from ok import Logger
+
+from src.cardgame.adapter import CardSession
+from src.cardgame.runner import CardGameExit, CardGameRunner
+from src.tasks.MyBaseTask import MyBaseTask
+from src.tasks.foreground import ForegroundGuard
+
+logger = Logger.get_logger(__name__)
+
+
+class AutoCardGameTask(ForegroundGuard, MyBaseTask):
+    """Play/advance the Redvine card campaign with optional in-game rewards."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = "Redvine Card Game"
+        self.description = (
+            "Automatically plays the Redvine card campaign: recognises your own hand, "
+            "chooses plays and discards, shops, retries losses and advances characters "
+            "and difficulties until all are cleared. Foreground only; Simplified Chinese "
+            "UI with a 16:9 game client. Reward claims spend 5 stamina each and are "
+            "opt-in. Refill or supplement prompts are always cancelled and stop the task; "
+            "never selects End of Redvine."
+        )
+        self.default_config.update({
+            "Claim Rewards": False,
+        })
+        self.config_description.update({
+            "Claim Rewards": (
+                "After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim spends "
+                "5 stamina (行程); disabled by default, so rewards are skipped and no stamina "
+                "is spent. Any refill, supplement or purchase prompt is always cancelled."
+            ),
+        })
+
+    def validate_config(self, key, value):
+        if key == "Claim Rewards" and not isinstance(value, bool):
+            return "Claim Rewards must be true or false."
+        return None
+
+    def run(self):
+        rewards = bool(self.config.get("Claim Rewards", False))
+        session = CardSession(self)
+        try:
+            status = CardGameRunner(session, rewards=rewards, mode="campaign").run()
+        except CardGameExit as exc:
+            message = str(exc)
+            self.info_set("Task Result", message)
+            self.log_warning(message, notify=True)
+            return False
+        except SystemExit as exc:
+            # recog.templates() uses SystemExit for missing/unreadable card files.
+            message = str(exc) or "Card Game template files are missing or unusable."
+            self.info_set("Task Result", message)
+            self.log_warning(message, notify=True)
+            return False
+        except Exception as exc:
+            logger.exception(exc)
+            message = (
+                f"Card Game stopped after an unexpected {type(exc).__name__}; "
+                "check the game screen before retrying."
+            )
+            self.info_set("Task Result", message)
+            self.log_warning(message, notify=True)
+            return False
+        if status == "all_cleared":
+            message = "Card Game campaign finished: all characters are cleared."
+        else:
+            message = f"Card Game run finished ({status})."
+        self.info_set("Task Result", message)
+        self.log_info(message, notify=True)
+        return True

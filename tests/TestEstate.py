@@ -1,0 +1,198 @@
+import unittest
+from dataclasses import replace
+
+from src.estate import (CITY, ESC, ESTATE, HOME, INCOME, MENU, EstateAction,
+                        EstateReading, EstateRun, EstateView, delta)
+
+
+def read(page, buttons=None, **values):
+    return EstateReading(EstateView(page=page, **values), buttons or {})
+
+
+READY = read(ESTATE, {INCOME: (370, 116)}, amount=(33, 0), rate=(1, 0),
+             balance=(90, 40), available=True)
+RECEIPT = read(ESTATE, amount=(0, 0), rate=(1, 0), balance=(123, 40), cooldown=298)
+
+
+class Driver:
+    def __init__(self, test, **options):
+        self.test = test
+        self.run = EstateRun(0.0, **options)
+        self.now = 0.0
+        self.actions = []
+
+    def tick(self, reading, step=0.1):
+        self.now += step
+        action = self.run.tick(reading, self.now)
+        if action is not None:
+            self.actions.append(action)
+        return action
+
+    def stable(self, reading):
+        self.tick(reading)
+        return self.tick(reading)
+
+    def go_to_estate(self, estate=READY):
+        self.assert_action(self.stable(read(HOME)), "key", ESC, HOME)
+        self.assert_action(self.stable(read(MENU, {"城中动向": (400, 587)})),
+                           "click", "城中动向", MENU)
+        self.assert_action(self.stable(read(CITY, {"地产": (500, 580)})),
+                           "click", "地产", CITY)
+        return self.stable(estate)
+
+    def return_main(self):
+        self.assert_action(self.stable(read(CITY)), "key", ESC, CITY)
+        self.assert_action(self.stable(read(MENU)), "key", ESC, MENU)
+        self.test.assertIsNone(self.stable(read(HOME)))
+        self.test.assertTrue(self.run.home)
+
+    def assert_action(self, action, kind, target, source):
+        self.test.assertIsNotNone(action)
+        self.test.assertEqual((action.kind, action.target, action.source), (kind, target, source))
+        return action
+
+
+class TestEstateRun(unittest.TestCase):
+    def test_delta_never_guesses_missing_values(self):
+        old = EstateView(ESTATE, balance=(90, None))
+        new = EstateView(ESTATE, balance=(123, 42))
+        self.assertEqual(delta(old, new), (None, None))
+
+    def test_full_exact_claim_is_verified_and_returns_home(self):
+        driver = Driver(self, read_only=False)
+
+        claim = driver.go_to_estate()
+        self.assertIsNotNone(claim)
+        self.assertEqual((claim.kind, claim.target, claim.point, claim.source),
+                         ("click", INCOME, (370, 116), ESTATE))
+        self.assertEqual(driver.run.before, READY.view)
+        self.assertEqual(driver.run.pending, INCOME)
+
+        # The action reset the stability session: the first frame after it is not enough.
+        self.assertIsNone(driver.tick(RECEIPT))
+        self.assertEqual(driver.run.pending, INCOME)
+        self.assertFalse(driver.run.confirmed)
+        self.assertEqual(driver.tick(RECEIPT).target, ESC)
+        self.assertIsNone(driver.run.pending)
+        self.assertTrue(driver.run.confirmed)
+        self.assertEqual(driver.run.outcome, "verified")
+        self.assertEqual(driver.run.after, RECEIPT.view)
+        self.assertEqual(sum(action.target == INCOME for action in driver.actions), 1)
+
+        driver.return_main()
+        self.assertTrue(driver.run.finished)
+        self.assertTrue(driver.run.succeeded)
+        self.assertIn("matching the preview", driver.run.report())
+        self.assertTrue(driver.run.report().endswith("Returned to the main screen."))
+
+    def test_stable_feed_requires_unchanged_frames_and_sane_cooldown(self):
+        driver = Driver(self, read_only=False, step_timeout=30.0)
+        driver.stable(read(HOME))
+        self.assertIsNone(driver.tick(read(MENU, {"城中动向": (400, 587)})))
+        self.assertEqual(driver.tick(read(MENU, {"城中动向": (400, 587)})).target, "城中动向")
+        driver.tick(read(CITY, {"地产": (500, 580)}))
+        self.assertEqual(driver.tick(read(CITY, {"地产": (500, 580)})).target, "地产")
+        driver.tick(READY)
+        self.assertIsNotNone(driver.tick(READY))
+
+    def test_skip_on_cooldown_leaves_without_claim_and_returns(self):
+        driver = Driver(self, read_only=False)
+        waiting = read(ESTATE, amount=(0, 0), rate=(1, 0), balance=(90, 40), cooldown=298)
+        action = driver.go_to_estate(waiting)
+        self.assertEqual((action.kind, action.target), ("key", ESC))
+        self.assertEqual(driver.run.outcome, "skipped")
+        self.assertFalse(any(a.target == INCOME for a in driver.actions))
+        driver.return_main()
+        self.assertTrue(driver.run.succeeded)
+        self.assertIn("cooldown 04:58; skipped", driver.run.report())
+
+    def test_read_only_previews_ready_income_without_claim(self):
+        driver = Driver(self, read_only=True)
+        action = driver.go_to_estate()
+        self.assertEqual((action.kind, action.target), ("key", ESC))
+        self.assertEqual(driver.run.outcome, "read_only")
+        self.assertFalse(any(a.target == INCOME for a in driver.actions))
+        self.assertIn("Nothing was submitted", driver.run.report())
+        driver.return_main()
+        self.assertTrue(driver.run.succeeded)
+
+    def test_incomplete_rate_is_not_a_claim_and_returns(self):
+        driver = Driver(self, read_only=False)
+        incomplete = read(ESTATE, {INCOME: (370, 116)}, amount=(33, 0),
+                          rate=(1, None), balance=(90, 40), available=True)
+        action = driver.go_to_estate(incomplete)
+        self.assertEqual((action.kind, action.target), ("key", ESC))
+        self.assertEqual(driver.run.outcome, "not_ready")
+        self.assertFalse(any(a.target == INCOME for a in driver.actions))
+        driver.return_main()
+
+    def test_conflicting_labels_stop_without_input(self):
+        driver = Driver(self, read_only=False)
+        conflict = read(ESTATE, {INCOME: (370, 116)}, amount=(33, 0), rate=(1, 0),
+                        balance=(90, 40), available=True, cooldown=20, conflict=True)
+        action = driver.go_to_estate(conflict)
+        self.assertIsNone(action)
+        self.assertTrue(driver.run.finished)
+        self.assertEqual(driver.run.outcome, "state_conflict")
+        self.assertFalse(any(a.target == INCOME for a in driver.actions))
+        self.assertFalse(driver.run.succeeded)
+
+    def test_unconfirmed_receipt_stops_and_never_retries_the_claim(self):
+        driver = Driver(self, read_only=False, step_timeout=10.0)
+        driver.go_to_estate()
+        # Balance never changes: the click receipt is unproven.
+        for _ in range(130):
+            driver.tick(READY)
+            if driver.run.finished:
+                break
+        self.assertTrue(driver.run.finished)
+        self.assertEqual(driver.run.outcome, "unconfirmed")
+        self.assertFalse(driver.run.succeeded)
+        self.assertEqual(sum(a.target == INCOME for a in driver.actions), 1)
+        self.assertEqual(driver.run.pending, INCOME)
+        self.assertFalse(driver.run.home)
+        self.assertIn("no retry was made", driver.run.report())
+
+    def test_exact_receipt_needs_zeroed_amount_and_cooldown(self):
+        driver = Driver(self, read_only=False, step_timeout=10.0)
+        driver.go_to_estate()
+        no_cooldown = read(ESTATE, amount=(0, 0), rate=(1, 0), balance=(123, 40),
+                           cooldown=None, available=False)
+        for _ in range(130):
+            driver.tick(no_cooldown)
+            if driver.run.finished:
+                break
+        self.assertEqual(driver.run.outcome, "unconfirmed")
+        self.assertEqual(sum(a.target == INCOME for a in driver.actions), 1)
+
+    def _run_one_extra(self, accept):
+        driver = Driver(self, read_only=False, accept_one_extra=accept)
+        ready = read(ESTATE, {INCOME: (370, 116)}, amount=(33, 5), rate=(1, 1),
+                     balance=(90, 40), available=True)
+        driver.go_to_estate(ready)
+        more = replace(RECEIPT, view=replace(RECEIPT.view, amount=(0, 0), rate=(1, 1),
+                                              balance=(124, 45), cooldown=297))
+        driver.tick(more)  # first frame after the action; the stability session was reset
+        self.assertFalse(driver.run.finished)
+        more = replace(more, view=replace(more.view, cooldown=296))
+        return driver, driver.tick(more)
+
+    def test_one_extra_column_is_rejected_by_default(self):
+        driver, action = self._run_one_extra(False)
+        self.assertIsNone(action)
+        self.assertTrue(driver.run.finished)
+        self.assertEqual(driver.run.outcome, "unconfirmed")
+        self.assertFalse(driver.run.confirmed)
+        self.assertIn("one extra", driver.run.report())
+        self.assertEqual(sum(a.target == INCOME for a in driver.actions), 1)
+
+    def test_one_extra_column_requires_explicit_opt_in(self):
+        driver, action = self._run_one_extra(True)
+        self.assertEqual((action.kind, action.target), ("key", ESC))
+        self.assertEqual(driver.run.outcome, "verified")
+        self.assertTrue(driver.run.confirmed)
+        self.assertIn("accepted by config", driver.run.report())
+
+
+if __name__ == "__main__":
+    unittest.main()

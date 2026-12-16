@@ -37,7 +37,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py tools\mcp_call.py call screenshot           # 保存当前游戏帧，返回绝对路径/尺寸
 '{"source": "(self.width, self.height)"}' | & $py tools\mcp_call.py call run_code -
 & $py tools\mcp_call.py wait <run_id>            # 轮询 get_run_status 到终态
-'{"task_ids": ["src.tasks.ScreenReadTask.ScreenReadTask"]}' | & $py tools\mcp_call.py call reload_tasks -
+'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | & $py tools\mcp_call.py call reload_tasks -
 ```
 
 - 参数传递：无参数工具可省略 JSON 或写 `{}`；带参数工具把 JSON 通过管道传给 `-`（stdin），或存成 UTF-8 文件后传 `@args.json`。Windows PowerShell 5.1 直接传内联 JSON 给原生 exe 会丢失双引号，客户端会给出明确报错提示。

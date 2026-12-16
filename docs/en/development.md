@@ -37,7 +37,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py tools\mcp_call.py call screenshot          # save the current game frame
 '{"source": "(self.width, self.height)"}' | & $py tools\mcp_call.py call run_code -
 & $py tools\mcp_call.py wait <run_id>            # poll get_run_status to a terminal state
-'{"task_ids": ["src.tasks.ScreenReadTask.ScreenReadTask"]}' | & $py tools\mcp_call.py call reload_tasks -
+'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | & $py tools\mcp_call.py call reload_tasks -
 ```
 
 - Arguments: tools without arguments may omit the JSON or pass `{}`; for tools with arguments pipe the JSON to `-` (stdin) or save it as a UTF-8 file and pass `@args.json`. Windows PowerShell 5.1 strips double quotes from inline JSON passed to native executables; the client prints an explicit hint if parsing fails.

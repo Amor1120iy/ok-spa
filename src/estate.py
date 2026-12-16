@@ -1,0 +1,330 @@
+"""Pure state and verification rules for the City Estate ordinary-income flow.
+
+The controller never holds a mouse or a keyboard. It reads immutable snapshots
+and returns one small action at a time; the task is responsible for confirming
+that fresh frame and performing that action.
+"""
+from dataclasses import dataclass, field
+
+HOME = "HOME"
+MENU = "MENU"
+CITY = "CITY"
+ESTATE = "ESTATE"
+UNKNOWN = "UNKNOWN"
+
+ESC = "Esc"
+INCOME = "当前可领取"
+
+EMPTY = (None, None)
+
+
+def pair(values):
+    return " / ".join("?" if value is None else f"{value:,}" for value in values)
+
+
+def clock(seconds):
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+def delta(before, after):
+    """Per-column balance change, or EMPTY when either reading is incomplete."""
+    if None in before.balance + after.balance:
+        return EMPTY
+    return tuple(b - a for a, b in zip(before.balance, after.balance))
+
+
+@dataclass(frozen=True)
+class EstateView:
+    """One page snapshot. Missing values stay None and are never guessed."""
+
+    page: str = UNKNOWN
+    amount: tuple = EMPTY
+    rate: tuple = EMPTY
+    balance: tuple = EMPTY
+    available: bool = False
+    cooldown: int | None = None
+    conflict: bool = False
+
+    @property
+    def ready(self):
+        return (self.available and self.cooldown is None and not self.conflict
+                and None not in self.amount + self.rate
+                and any(self.amount) and any(self.rate))
+
+    def describe(self):
+        return (f"ordinary income {pair(self.amount)}"
+                f" ({pair(self.rate)}/min), balance {pair(self.balance)}")
+
+
+@dataclass(frozen=True)
+class EstateReading:
+    """A page snapshot plus click points proven unique on that same frame."""
+
+    view: EstateView
+    buttons: dict = field(default_factory=dict)
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class EstateAction:
+    """An action whose target must be revalidated on a fresh frame before input."""
+
+    kind: str  # "key" or "click"
+    target: str
+    point: tuple | None = None
+    source: str = UNKNOWN
+
+
+class EstateSession:
+    """Only accept two unchanged frames (with a sane cooldown) as a stable view."""
+
+    def __init__(self):
+        self.last = None
+        self.last_time = None
+
+    def reset(self):
+        self.last = None
+        self.last_time = None
+
+    @staticmethod
+    def _identity(view):
+        return (view.amount, view.rate, view.balance, view.available,
+                view.cooldown is None, view.conflict)
+
+    def feed(self, view, now):
+        prev = self.last
+        elapsed = now - self.last_time if self.last_time is not None else 0.0
+        self.last = view
+        self.last_time = now
+        if view.page == UNKNOWN or prev is None or prev.page != view.page:
+            return False
+        if self._identity(prev) != self._identity(view):
+            return False
+        if prev.cooldown is not None and view.cooldown is not None:
+            change = prev.cooldown - view.cooldown
+            if change < 0 or change > elapsed + 1.5:
+                return False
+        return True
+
+
+class EstateRun:
+    """Single-pass ordinary-income controller.
+
+    There is no retry: after the income click the only accepted results are an
+    exact receipt or an explicit stop. Every action invalidates the stability
+    session so only frames captured after that action can drive the next step.
+    """
+
+    def __init__(self, now, *, navigate_timeout=30.0, step_timeout=10.0,
+                 read_only=False, accept_one_extra=False):
+        self.session = EstateSession()
+        self.navigate_timeout = float(navigate_timeout)
+        self.step_timeout = float(step_timeout)
+        self.read_only = read_only
+        self.accept_one_extra = accept_one_extra
+        self.expected = HOME
+        self.deadline = float(now) + self.navigate_timeout
+        self.returning = False
+        self.finished = False
+        self.home = False
+        self.pending = None
+        self.before = None
+        self.after = None
+        self.confirmed = False
+        self.outcome = None
+        self.notes = []
+
+    def _send(self, action):
+        self.session.reset()
+        return action
+
+    def _leave(self, now):
+        self.returning = True
+        self.expected = CITY
+        self.deadline = float(now) + self.step_timeout
+        return self._send(EstateAction("key", ESC, source=ESTATE))
+
+    def _finish(self, outcome, note=None):
+        self.finished = True
+        self.outcome = outcome
+        if note:
+            self.notes.append(note)
+        return None
+
+    def _finish_leave(self, outcome, note, now):
+        self.outcome = outcome
+        if note:
+            self.notes.append(note)
+        return self._leave(now)
+
+    def abort(self, outcome="aborted", note=None):
+        """Task-side pre-input check failed; no input was sent."""
+        self.pending = None
+        return self._finish(outcome, note)
+
+    def _click_or_stop(self, reading, label, expected, now):
+        point = reading.buttons.get(label)
+        if point is None:
+            return self._finish("no_button", f"'{label}' was not a unique target on the "
+                                 f"{reading.view.page} page; no click was sent.")
+        self.expected = expected
+        self.deadline = float(now) + self.step_timeout
+        return self._send(EstateAction("click", label, point, reading.view.page))
+
+    def _failure_view(self, view, now):
+        if view.conflict:
+            return self._finish("state_conflict",
+                                "The estate page showed conflicting claim labels; no click was sent.")
+        if view.cooldown is not None:
+            if self.read_only:
+                return self._finish_leave(
+                    "read_only", "Read-only preview: ordinary income is on cooldown "
+                    f"{clock(view.cooldown)}; {view.describe()}.", now)
+            outcome = "skipped"
+            note = f"Ordinary income is on cooldown {clock(view.cooldown)}; skipped without claiming."
+        elif not view.ready:
+            outcome = "not_ready"
+            note = "Ordinary income is not ready or its income/rate reading is incomplete; no claim."
+        elif None in view.balance:
+            outcome = "incomplete"
+            note = "The pre-claim balance was incomplete; no claim."
+        else:
+            return None
+        return self._finish_leave(outcome, note + " " + view.describe() + ".", now)
+
+    def tick(self, reading, now):
+        """Consume one fresh reading and return at most one action to perform."""
+        if self.finished:
+            return None
+        view = reading.view
+        prev = self.session.last
+        stable = self.session.feed(view, now)
+
+        if now >= self.deadline:
+            if self.pending:
+                return self._finish("unconfirmed",
+                                    "Receipt not confirmed before the timeout. Stopped; no retry was made.")
+            if self.returning:
+                text = ("Ordinary-income receipt was verified, but returning to the main screen "
+                        "was not confirmed." if self.confirmed
+                        else "Could not confirm return to the main screen.")
+                self.finished = True
+                self.notes.append(text)
+                return None
+            return self._finish("timeout", f"Timed out before confirming the {self.expected} page; stopped.")
+
+        if not stable:
+            return None
+
+        # A run may start while the main menu is already open.
+        if self.expected == HOME and not self.returning and view.page == MENU:
+            self.expected = MENU
+        if view.page != self.expected:
+            return None
+
+        if self.returning:
+            if view.page == HOME:
+                self.home = True
+                self.finished = True
+                if self.outcome is None:
+                    self.outcome = "returned"
+                return None
+            if view.page == CITY:
+                self.expected = MENU
+                self.deadline = float(now) + self.step_timeout
+                return self._send(EstateAction("key", ESC, source=CITY))
+            if view.page == MENU:
+                self.expected = HOME
+                self.deadline = float(now) + self.step_timeout
+                return self._send(EstateAction("key", ESC, source=MENU))
+            return None
+
+        if view.page == HOME:
+            self.expected = MENU
+            self.deadline = float(now) + self.step_timeout
+            return self._send(EstateAction("key", ESC, source=HOME))
+        if view.page == MENU:
+            return self._click_or_stop(reading, "城中动向", CITY, now)
+        if view.page == CITY:
+            return self._click_or_stop(reading, "地产", ESTATE, now)
+
+        if self.pending == INCOME:
+            return self._verify(reading, prev, now)
+
+        failure = self._failure_view(view, now)
+        if failure is not None:
+            return failure
+        if self.finished:
+            return None
+        if self.read_only:
+            return self._finish_leave(
+                "read_only", "Read-only preview: ordinary income is claimable; "
+                f"{view.describe()}. Nothing was submitted.", now)
+
+        point = reading.buttons.get(INCOME)
+        if point is None:
+            return self._finish("no_button", "'当前可领取' was not a unique target inside its button "
+                                "region; no click was sent.")
+        self.before = view
+        self.pending = INCOME
+        self.expected = ESTATE
+        self.deadline = float(now) + self.step_timeout
+        return self._send(EstateAction("click", INCOME, point, ESTATE))
+
+    def _verify(self, reading, prev, now):
+        view = reading.view
+        old = self.before
+        change = delta(old, view)
+        cd = view.cooldown
+        exact = (view.amount == (0, 0) and not view.available and not view.conflict
+                 and cd is not None and cd > 0 and view.rate == old.rate
+                 and change == old.amount)
+        if exact:
+            self.notes.append(
+                f"Ordinary income {pair(old.amount)} cleared; balance {pair(old.balance)} -> "
+                f"{pair(view.balance)}, matching the preview; cooldown {clock(cd)}.")
+            self.pending = None
+            self.after = view
+            self.confirmed = True
+            self.outcome = "verified"
+            return self._leave(now)
+
+        one_extra = (all(value and value > 0 for value in old.amount)
+                     and None not in change
+                     and view.amount == (0, 0) and not view.available and not view.conflict
+                     and view.rate == old.rate
+                     and cd is not None and cd > 0
+                     and prev is not None and prev.cooldown is not None and cd < prev.cooldown
+                     and sum(change) == sum(old.amount) + 1
+                     and all(d == a or (d == a + 1 and r > 0)
+                             for d, a, r in zip(change, old.amount, old.rate)))
+        if one_extra and self.accept_one_extra:
+            self.notes.append(
+                f"Ordinary income {pair(old.amount)} cleared; balance {pair(old.balance)} -> "
+                f"{pair(view.balance)} (change {pair(change)}): one column is +1, accepted by config; "
+                f"cooldown {clock(cd)}.")
+            self.pending = None
+            self.after = view
+            self.confirmed = True
+            self.outcome = "verified"
+            return self._leave(now)
+        if one_extra:
+            return self._finish(
+                "unconfirmed",
+                f"Receipt differs from the preview by one extra in one column ({pair(change)}). "
+                "It was not accepted as verified; stopped and no retry was made.")
+        return None
+
+    def report(self, scope="foreground game window"):
+        lines = ["City Estate · " + scope, *self.notes]
+        if self.home:
+            lines.append("Returned to the main screen.")
+        elif self.confirmed:
+            lines.append("Receipt verified; main screen return was not confirmed.")
+        else:
+            lines.append("Main screen return was not confirmed.")
+        return "\n".join(lines)
+
+    @property
+    def succeeded(self):
+        return self.outcome in ("verified", "read_only", "skipped", "not_ready")

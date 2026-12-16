@@ -1,44 +1,47 @@
 import time
 
-from ok import Logger, TriggerTask
+from ok import Logger
+from src.battle_vision import (
+    DEFAULT_PROMPT_REGION,
+    find_resolve_prompt,
+    prompt_region_from_config,
+)
+from src.combat_input import combat_input
+from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
-from src.tasks.diagnostics import read_text
 
 logger = Logger.get_logger(__name__)
 
 
-class AutoResolveTask(ForegroundGuard, TriggerTask):
-    """Trigger task: right-click when the slow-motion '化解' prompt appears."""
+class AutoResolveTask(ForegroundGuard, GameTriggerTask):
+    """Trigger task: right-click when the central 化解/prompt icon is visible."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "Auto Resolve"
         self.description = (
-            "Right-click automatically when the '化解' prompt appears during an enemy attack."
+            "Right-click automatically when the right-button + '化解' icon prompt appears. "
+            "The prompt is recognised by its icon inside the central region, not by OCR, "
+            "and the held light attack is chained back after the right-click."
         )
         self.trigger_branch = "Combat Assist"
-        # TriggerTask.should_trigger() uses this as the minimum interval between OCR checks.
-        # The slow-motion prompt lasts longer than this, so checks feel immediate without
-        # running OCR every scheduler tick.
-        self.trigger_interval = 0.2
+        self.trigger_interval = 0.12
         self._last_click_at = 0.0
         self.default_config.update({
             "_enabled": True,
-            "Prompt Text": ["化解", "Resolve"],
-            "Left": 0.2,
-            "Top": 0.25,
-            "Right": 0.8,
-            "Bottom": 0.8,
-            "OCR Threshold": 0.5,
+            "Left": DEFAULT_PROMPT_REGION[0],
+            "Top": DEFAULT_PROMPT_REGION[1],
+            "Right": DEFAULT_PROMPT_REGION[2],
+            "Bottom": DEFAULT_PROMPT_REGION[3],
+            "Match Threshold": 0.60,
             "Click Cooldown (s)": 0.8,
         })
         self.config_description.update({
-            "Prompt Text": "OCR text of the resolve prompt. Add or edit entries for other UI languages.",
-            "Left": "Relative X (0-1) of the OCR region's top-left corner.",
-            "Top": "Relative Y (0-1) of the OCR region's top-left corner.",
-            "Right": "Relative X (0-1) of the OCR region's bottom-right corner.",
-            "Bottom": "Relative Y (0-1) of the OCR region's bottom-right corner.",
-            "OCR Threshold": "Minimum OCR confidence (0-1) required to accept the prompt.",
+            "Left": "Relative X (0-1) of the prompt search region's top-left corner.",
+            "Top": "Relative Y (0-1) of the prompt search region's top-left corner.",
+            "Right": "Relative X (0-1) of the prompt search region's bottom-right corner.",
+            "Bottom": "Relative Y (0-1) of the prompt search region's bottom-right corner.",
+            "Match Threshold": "Minimum icon match score (0.3-0.99; default 0.60).",
             "Click Cooldown (s)": "Minimum seconds between two automatic right-clicks.",
         })
 
@@ -48,30 +51,24 @@ class AutoResolveTask(ForegroundGuard, TriggerTask):
                 return f"{key} must be a number between 0 and 1."
             if not 0 <= value <= 1:
                 return f"{key} must be between 0 and 1."
-            # Config 初始化已有用户配置时会先调用校验，此时 self.config 可能还没赋值
+            # 配置初始化已有用户配置时会先调用校验，此时 self.config 可能还没赋值
             current = self.config if getattr(self, "config", None) is not None else self.default_config
             if key in ("Left", "Right"):
-                left = value if key == "Left" else current.get("Left", 0.2)
-                right = value if key == "Right" else current.get("Right", 0.8)
+                left = value if key == "Left" else current.get("Left", DEFAULT_PROMPT_REGION[0])
+                right = value if key == "Right" else current.get("Right", DEFAULT_PROMPT_REGION[2])
                 if left >= right:
                     return "Left must be smaller than Right."
             if key in ("Top", "Bottom"):
-                top = value if key == "Top" else current.get("Top", 0.25)
-                bottom = value if key == "Bottom" else current.get("Bottom", 0.8)
+                top = value if key == "Top" else current.get("Top", DEFAULT_PROMPT_REGION[1])
+                bottom = value if key == "Bottom" else current.get("Bottom", DEFAULT_PROMPT_REGION[3])
                 if top >= bottom:
                     return "Top must be smaller than Bottom."
             return None
-        if key == "Prompt Text":
-            if not isinstance(value, list) or not value:
-                return "Prompt Text must be a non-empty list of strings."
-            if any(not isinstance(text, str) or not text.strip() for text in value):
-                return "Prompt Text entries must be non-empty strings."
-            return None
-        if key == "OCR Threshold":
+        if key == "Match Threshold":
             if isinstance(value, bool) or not isinstance(value, (int, float)):
-                return "OCR Threshold must be a number between 0 and 1."
-            if not 0 <= value <= 1:
-                return "OCR Threshold must be between 0 and 1."
+                return "Match Threshold must be a number between 0.3 and 0.99."
+            if not 0.3 <= value <= 0.99:
+                return "Match Threshold must be between 0.3 and 0.99."
             return None
         if key == "Click Cooldown (s)":
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -90,25 +87,24 @@ class AutoResolveTask(ForegroundGuard, TriggerTask):
         if not self._is_foreground():
             return False
 
-        left = float(self.config.get("Left", 0.2))
-        top = float(self.config.get("Top", 0.25))
-        right = float(self.config.get("Right", 0.8))
-        bottom = float(self.config.get("Bottom", 0.8))
-        threshold = float(self.config.get("OCR Threshold", 0.5))
-        matches = self.config.get("Prompt Text", ["化解", "Resolve"])
-
-        boxes = read_text(self, left, top, right, bottom, match=matches, threshold=threshold)  # 仅异常时留图。
-        if not boxes:
+        frame = getattr(self, "frame", None)
+        if frame is None:
+            return False
+        region = prompt_region_from_config(self.config)
+        threshold = float(self.config.get("Match Threshold", 0.60))
+        match = find_resolve_prompt(frame, threshold=threshold, region=region)
+        if match is None:
             return False
 
-        box = boxes[0]
-        logger.info(f"Resolve prompt detected: {box.name} conf={box.confidence:.2f} at {box}")
-        if not self._is_foreground():  # OCR 期间切到其他窗口则丢弃结果。
-            return False  # 不计入冷却。
-        # Click at the center of the recognized prompt text; the game listens for the right
-        # mouse button during the slow-motion window.
-        self.right_click(box.x + box.width / 2, box.y + box.height / 2, after_sleep=0.05)
-        self._last_click_at = time.monotonic()
-        self.info_set("Last Prompt", box.name)
-        self.log_info(f"Resolve prompt detected ({box.name}); right-clicked to counter.", notify=True)
+        logger.info(
+            f"Resolve prompt icon detected: conf={match.confidence:.2f} "
+            f"at ({match.x}, {match.y}) size={match.width}x{match.height}"
+        )
+        if not self._is_foreground():  # 检测期间切到其他窗口则丢弃结果，也不计入冷却。
+            return False
+        with combat_input.prompt_response():
+            self.right_click(match.center_x, match.center_y, after_sleep=0.05)
+            self._last_click_at = time.monotonic()
+            self.info_set("Last Prompt", "化解")
+            self.log_info("Resolve prompt icon detected; right-clicked to counter.", notify=True)
         return True

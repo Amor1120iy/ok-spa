@@ -269,16 +269,6 @@ msgstr "Tool Key"
 msgid "In Game Hotkey for Skills"
 msgstr "In-Game Hotkeys for Skills"
 
-msgid "Screen Text Scan"
-msgstr "Screen Text Scan"
-
-msgid ""
-"Capture the current frame, recognize text in a region, and log the text with"
-" positions."
-msgstr ""
-"Capture the current frame, recognize text in a region, and log the text with"
-" positions."
-
 msgid "Left"
 msgstr "Left"
 
@@ -290,33 +280,6 @@ msgstr "Right"
 
 msgid "Bottom"
 msgstr "Bottom"
-
-msgid "Save Screenshot"
-msgstr "Save Screenshot"
-
-msgid "Relative X (0-1) of the OCR region's top-left corner."
-msgstr "Relative X (0-1) of the OCR region's top-left corner."
-
-msgid "Relative Y (0-1) of the OCR region's top-left corner."
-msgstr "Relative Y (0-1) of the OCR region's top-left corner."
-
-msgid "Relative X (0-1) of the OCR region's bottom-right corner."
-msgstr "Relative X (0-1) of the OCR region's bottom-right corner."
-
-msgid "Relative Y (0-1) of the OCR region's bottom-right corner."
-msgstr "Relative Y (0-1) of the OCR region's bottom-right corner."
-
-msgid "Save the frame with OCR boxes to the screenshots folder."
-msgstr "Save the frame with OCR boxes to the screenshots folder."
-
-msgid "Recognized Count"
-msgstr "Recognized Count"
-
-msgid "Recognized Text"
-msgstr "Recognized Text"
-
-msgid "Recognized Lines"
-msgstr "Recognized Lines"
 
 msgid "Auto Resolve"
 msgstr "Auto Resolve"
@@ -388,3 +351,509 @@ msgid ""
 msgstr ""
 "The OCR texts of the dodge prompt. Add or edit entries for other UI "
 "languages."
+
+msgid "City Estate Income"
+msgstr "City Estate Income"
+
+msgid ""
+"From the main screen, open City Trends > Estate, check ordinary income once,"
+" optionally claim it, verify the receipt, and return to the main screen. "
+"This task requires the foreground game window at 16:9."
+msgstr ""
+"From the main screen, open City Trends > Estate, check ordinary income once,"
+" optionally claim it, verify the receipt, and return to the main screen. "
+"This task requires the foreground game window at 16:9."
+
+msgid "Read Only (No Claim)"
+msgstr "Read Only (No Claim)"
+
+msgid "Accept One Extra Column"
+msgstr "Accept One Extra Column"
+
+msgid "Navigation Timeout (s)"
+msgstr "Navigation Timeout (s)"
+
+msgid ""
+"Preview the estate income without clicking '当前可领取'. Keep this on until the "
+"reader has been checked on the live game."
+msgstr ""
+"Preview the estate income without clicking '当前可领取'. Keep this on until the "
+"reader has been checked on the live game."
+
+msgid ""
+"Accept a receipt where one balance column increases by one more than its "
+"preview. Only enable after checking the game rules."
+msgstr ""
+"Accept a receipt where one balance column increases by one more than its "
+"preview. Only enable after checking the game rules."
+
+msgid "Minimum OCR confidence (0-1) for estate text and numbers."
+msgstr "Minimum OCR confidence (0-1) for estate text and numbers."
+
+msgid "Seconds allowed for reaching the estate page at the start."
+msgstr "Seconds allowed for reaching the estate page at the start."
+
+msgid "Seconds allowed for each page transition or for the claim receipt."
+msgstr "Seconds allowed for each page transition or for the claim receipt."
+
+msgid "Auto Login"
+msgstr "Auto Login"
+
+msgid ""
+"Click the screen automatically when the game login screen is detected after "
+"launch."
+msgstr ""
+"Click the screen automatically when the game login screen is detected after "
+"launch."
+
+msgid "Match Threshold"
+msgstr "Match Threshold"
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the login "
+"screen."
+msgstr ""
+"Minimum template-matching confidence (0-1) required to accept the login "
+"screen."
+
+msgid "Minimum seconds between two automatic login clicks."
+msgstr "Minimum seconds between two automatic login clicks."
+
+msgid "Last Match"
+msgstr "Last Match"
+
+msgid "Step Timeout (s)"
+msgstr "Step Timeout (s)"
+
+msgid "Audio Warning"
+msgstr "Audio Warning"
+
+msgid ""
+"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
+"mode only: no keys or clicks are sent."
+msgstr ""
+"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
+"mode only: no keys or clicks are sent."
+
+msgid "Cooldown (s)"
+msgstr "Cooldown (s)"
+
+msgid "Process Name"
+msgstr "Process Name"
+
+msgid "Minimum audio match score (0-1). Default 0.8."
+msgstr "Minimum audio match score (0-1). Default 0.8."
+
+msgid "Minimum seconds between two logged warning detections."
+msgstr "Minimum seconds between two logged warning detections."
+
+msgid "Audio is captured only from this game process and its children."
+msgstr "Audio is captured only from this game process and its children."
+
+msgid "Last Warning"
+msgstr "Last Warning"
+
+msgid "Detections"
+msgstr "Detections"
+
+msgid "Auto Battle"
+msgstr "Auto Battle"
+
+msgid "Auto Lock"
+msgstr "Auto Lock"
+
+msgid ""
+"Automatically press Lock Button when a lockable target is detected. Off: "
+"attack only after you lock a target manually."
+msgstr ""
+"Automatically press Lock Button when a lockable target is detected. Off: "
+"attack only after you lock a target manually."
+
+msgid "Lock Button"
+msgstr "Lock Button"
+
+msgid ""
+"Mouse button used once to lock a newly found target (left/middle/right)."
+msgstr ""
+"Mouse button used once to lock a newly found target (left/middle/right)."
+
+msgid "Move Up Key"
+msgstr "Move Up Key"
+
+msgid "Keyboard key held to move forward (toward a marker above the centre)."
+msgstr "Keyboard key held to move forward (toward a marker above the centre)."
+
+msgid "Move Down Key"
+msgstr "Move Down Key"
+
+msgid "Keyboard key held to move backward (toward a marker below the centre)."
+msgstr ""
+"Keyboard key held to move backward (toward a marker below the centre)."
+
+msgid "Move Left Key"
+msgstr "Move Left Key"
+
+msgid "Keyboard key held to move left (toward a marker left of the centre)."
+msgstr "Keyboard key held to move left (toward a marker left of the centre)."
+
+msgid "Move Right Key"
+msgstr "Move Right Key"
+
+msgid "Keyboard key held to move right (toward a marker right of the centre)."
+msgstr ""
+"Keyboard key held to move right (toward a marker right of the centre)."
+
+msgid "Aim Dead Zone"
+msgstr "Aim Dead Zone"
+
+msgid "Lock Cooldown (s)"
+msgstr "Lock Cooldown (s)"
+
+msgid "Searching"
+msgstr "Searching"
+
+msgid "Approaching"
+msgstr "Approaching"
+
+msgid "Attacking"
+msgstr "Attacking"
+
+msgid "State"
+msgstr "State"
+
+msgid "Target"
+msgstr "Target"
+
+msgid ""
+"For the in-game simplified combat: press lock when the pending-target icon "
+"appears, and wait for the locked reticle to be confirmed before moving "
+"toward it and holding left click. Keep Auto Resolve and Auto Dodge on for "
+"prompts."
+msgstr ""
+"For the in-game simplified combat: press lock when the pending-target icon "
+"appears, and wait for the locked reticle to be confirmed before moving "
+"toward it and holding left click. Keep Auto Resolve and Auto Dodge on for "
+"prompts."
+
+msgid "Lock Threshold"
+msgstr "Lock Threshold"
+
+msgid ""
+"White-reticle shape score needed to confirm a lock (0.3-0.99; default 0.72)."
+msgstr ""
+"White-reticle shape score needed to confirm a lock (0.3-0.99; default 0.72)."
+
+msgid "Pending Threshold"
+msgstr "Pending Threshold"
+
+msgid ""
+"Tiny pending-target icon score needed to try the lock key (0.3-0.99; default"
+" 0.60)."
+msgstr ""
+"Tiny pending-target icon score needed to try the lock key (0.3-0.99; default"
+" 0.60)."
+
+msgid ""
+"Half-width around screen centre (0-0.45); inside it stop moving and hold "
+"attack."
+msgstr ""
+"Half-width around screen centre (0-0.45); inside it stop moving and hold "
+"attack."
+
+msgid ""
+"Seconds before retrying the lock key while the pending-target icon stays "
+"visible."
+msgstr ""
+"Seconds before retrying the lock key while the pending-target icon stays "
+"visible."
+
+msgid "Waiting for Game"
+msgstr "Waiting for Game"
+
+msgid "Waiting for Lock"
+msgstr "Waiting for Lock"
+
+msgid "Locking Target"
+msgstr "Locking Target"
+
+msgid ""
+"For in-game simplified combat: hold the left mouse button after a target is "
+"locked. With Auto Lock off, lock a target manually; with it on, press the "
+"lock button when a lockable target is detected, then attack once the lock is"
+" confirmed. Keep Auto Resolve and Auto Dodge enabled for prompt responses."
+msgstr ""
+"For in-game simplified combat: hold the left mouse button after a target is "
+"locked. With Auto Lock off, lock a target manually; with it on, press the "
+"lock button when a lockable target is detected, then attack once the lock is"
+" confirmed. Keep Auto Resolve and Auto Dodge enabled for prompt responses."
+
+msgid "Called by the coordinator right before a dodge / resolve action."
+msgstr "Called by the coordinator right before a dodge / resolve action."
+
+msgid "Press and hold left again as soon as the prompt action finishes."
+msgstr "Press and hold left again as soon as the prompt action finishes."
+
+msgid "Lock Cooldown must be between 0 and 60 seconds."
+msgstr "Lock Cooldown must be between 0 and 60 seconds."
+
+msgid "Auto Lock must be true or false."
+msgstr "Auto Lock must be true or false."
+
+msgid "Lock Button must be left, middle or right."
+msgstr "Lock Button must be left, middle or right."
+
+msgid ", "
+msgstr ", "
+
+msgid "Pending target at "
+msgstr "Pending target at "
+
+msgid "; pressed "
+msgstr "; pressed "
+
+msgid " to lock"
+msgstr " to lock"
+
+msgid " must be a number between 0.30 and 0.99."
+msgstr " must be a number between 0.30 and 0.99."
+
+msgid "failed to release attack button"
+msgstr "failed to release attack button"
+
+msgid "Trigger task: right-click when the central 化解/prompt icon is visible."
+msgstr "Trigger task: right-click when the central 化解/prompt icon is visible."
+
+msgid ""
+"Right-click automatically when the right-button + '化解' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the right-click."
+msgstr ""
+"Right-click automatically when the right-button + '化解' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the right-click."
+
+msgid "Relative X (0-1) of the prompt search region's top-left corner."
+msgstr "Relative X (0-1) of the prompt search region's top-left corner."
+
+msgid "Relative Y (0-1) of the prompt search region's top-left corner."
+msgstr "Relative Y (0-1) of the prompt search region's top-left corner."
+
+msgid "Relative X (0-1) of the prompt search region's bottom-right corner."
+msgstr "Relative X (0-1) of the prompt search region's bottom-right corner."
+
+msgid "Relative Y (0-1) of the prompt search region's bottom-right corner."
+msgstr "Relative Y (0-1) of the prompt search region's bottom-right corner."
+
+msgid "Minimum icon match score (0.3-0.99; default 0.60)."
+msgstr "Minimum icon match score (0.3-0.99; default 0.60)."
+
+msgid "Match Threshold must be a number between 0.3 and 0.99."
+msgstr "Match Threshold must be a number between 0.3 and 0.99."
+
+msgid "Match Threshold must be between 0.3 and 0.99."
+msgstr "Match Threshold must be between 0.3 and 0.99."
+
+msgid "Click Cooldown must be a number between 0 and 10 seconds."
+msgstr "Click Cooldown must be a number between 0 and 10 seconds."
+
+msgid "Click Cooldown must be between 0 and 10 seconds."
+msgstr "Click Cooldown must be between 0 and 10 seconds."
+
+msgid "Resolve prompt icon detected: conf="
+msgstr "Resolve prompt icon detected: conf="
+
+msgid " at ("
+msgstr " at ("
+
+msgid ") size="
+msgstr ") size="
+
+msgid "Resolve prompt icon detected; right-clicked to counter."
+msgstr "Resolve prompt icon detected; right-clicked to counter."
+
+msgid " must be a number between 0 and 1."
+msgstr " must be a number between 0 and 1."
+
+msgid " must be between 0 and 1."
+msgstr " must be between 0 and 1."
+
+msgid "Left must be smaller than Right."
+msgstr "Left must be smaller than Right."
+
+msgid "Top must be smaller than Bottom."
+msgstr "Top must be smaller than Bottom."
+
+msgid "Trigger task: press Shift when the central Shift + 闪避 icon is visible."
+msgstr ""
+"Trigger task: press Shift when the central Shift + 闪避 icon is visible."
+
+msgid ""
+"Press Shift automatically when the Shift keycap + '闪避' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the dodge key press."
+msgstr ""
+"Press Shift automatically when the Shift keycap + '闪避' icon prompt appears. "
+"The prompt is recognised by its icon inside the central region, not by OCR, "
+"and the held light attack is chained back after the dodge key press."
+
+msgid "Press Cooldown must be a number between 0 and 10 seconds."
+msgstr "Press Cooldown must be a number between 0 and 10 seconds."
+
+msgid "Press Cooldown must be between 0 and 10 seconds."
+msgstr "Press Cooldown must be between 0 and 10 seconds."
+
+msgid "Key Hold must be a number between 0 and 1 seconds."
+msgstr "Key Hold must be a number between 0 and 1 seconds."
+
+msgid "Key Hold must be between 0 and 1 seconds."
+msgstr "Key Hold must be between 0 and 1 seconds."
+
+msgid "Dodge Key must be a non-empty key name."
+msgstr "Dodge Key must be a non-empty key name."
+
+msgid ""
+"Dodge Key must be a single character or a supported key name (e.g. shift)."
+msgstr ""
+"Dodge Key must be a single character or a supported key name (e.g. shift)."
+
+msgid "Dodge prompt icon detected: conf="
+msgstr "Dodge prompt icon detected: conf="
+
+msgid "Dodge prompt icon detected; pressed "
+msgstr "Dodge prompt icon detected; pressed "
+
+msgid " to dodge."
+msgstr " to dodge."
+
+msgid "Coffee Workshop"
+msgstr "Coffee Workshop"
+
+msgid ""
+"Automatically serves customers in Coffee Workshop (Simplified Chinese UI, "
+"16:9 at 1920x1080 reference). Daily finishes every unstarred Daily Service "
+"level; Fast repeats the quick Daily clear; Peak repeats the full Peak "
+"Service shift. Never buys or refills stamina: an insufficient-stamina prompt"
+" is cancelled and the task stops."
+msgstr ""
+"Automatically serves customers in Coffee Workshop (Simplified Chinese UI, "
+"16:9 at 1920x1080 reference). Daily finishes every unstarred Daily Service "
+"level; Fast repeats the quick Daily clear; Peak repeats the full Peak "
+"Service shift. Never buys or refills stamina: an insufficient-stamina prompt"
+" is cancelled and the task stops."
+
+msgid "Mode"
+msgstr "Mode"
+
+msgid "Daily"
+msgstr "Daily"
+
+msgid ""
+"Coffee Workshop mode: Daily = finish unstarred Daily Service levels; Fast = "
+"quick clear of Daily Service; Peak = complete Peak Service shifts."
+msgstr ""
+"Coffee Workshop mode: Daily = finish unstarred Daily Service levels; Fast = "
+"quick clear of Daily Service; Peak = complete Peak Service shifts."
+
+msgid "Fast"
+msgstr "Fast"
+
+msgid "Peak"
+msgstr "Peak"
+
+msgid "Redvine Card Game"
+msgstr "Redvine Card Game"
+
+msgid ""
+"Automatically plays the Redvine card campaign: recognises your own hand, "
+"chooses plays and discards, shops, retries losses and advances characters "
+"and difficulties until all are cleared. Foreground only; Simplified Chinese "
+"UI with a 16:9 game client. Reward claims spend 5 stamina each and are opt-"
+"in. Refill or supplement prompts are always cancelled and stop the task; "
+"never selects End of Redvine."
+msgstr ""
+"Automatically plays the Redvine card campaign: recognises your own hand, "
+"chooses plays and discards, shops, retries losses and advances characters "
+"and difficulties until all are cleared. Foreground only; Simplified Chinese "
+"UI with a 16:9 game client. Reward claims spend 5 stamina each and are opt-"
+"in. Refill or supplement prompts are always cancelled and stop the task; "
+"never selects End of Redvine."
+
+msgid "Claim Rewards"
+msgstr "Claim Rewards"
+
+msgid ""
+"After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim spends 5 stamina"
+" (行程); disabled by default, so rewards are skipped and no stamina is spent. "
+"Any refill, supplement or purchase prompt is always cancelled."
+msgstr ""
+"After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim spends 5 stamina"
+" (行程); disabled by default, so rewards are skipped and no stamina is spent. "
+"Any refill, supplement or purchase prompt is always cancelled."
+
+msgid "Mode must be Daily, Fast, or Peak."
+msgstr "Mode must be Daily, Fast, or Peak."
+
+msgid "Claim Rewards must be true or false."
+msgstr "Claim Rewards must be true or false."
+
+msgid "Coffee Workshop run finished."
+msgstr "Coffee Workshop run finished."
+
+msgid "Card Game campaign finished: all characters are cleared."
+msgstr "Card Game campaign finished: all characters are cleared."
+
+msgid "Card Game template files are missing or unusable."
+msgstr "Card Game template files are missing or unusable."
+
+msgid "Lock Loss Grace (s)"
+msgstr "Lock Loss Grace (s)"
+
+msgid ""
+"Seconds to keep holding left when the locked reticle briefly disappears "
+"during combos or prompt animations (0-10; default 1.5)."
+msgstr ""
+"Seconds to keep holding left when the locked reticle briefly disappears "
+"during combos or prompt animations (0-10; default 1.5)."
+
+msgid "Lock Loss Grace must be between 0 and 10 seconds."
+msgstr "Lock Loss Grace must be between 0 and 10 seconds."
+
+msgid "Auto Skip Story"
+msgstr "Auto Skip Story"
+
+msgid ""
+"Automatically click the story Skip button when its icon is detected. Only "
+"clicks while the game window is foreground."
+msgstr ""
+"Automatically click the story Skip button when its icon is detected. Only "
+"clicks while the game window is foreground."
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the story Skip "
+"button."
+msgstr ""
+"Minimum template-matching confidence (0-1) required to accept the story Skip "
+"button."
+
+msgid "Minimum seconds between two automatic story Skip clicks."
+msgstr "Minimum seconds between two automatic story Skip clicks."
+
+msgid "Auto Collect Clues"
+msgstr "Auto Collect Clues"
+
+msgid ""
+"Automatically click visible clue markers only while the clue-collection "
+"screen is detected and the game window is foreground."
+msgstr ""
+"Automatically click visible clue markers only while the clue-collection "
+"screen is detected and the game window is foreground."
+
+msgid ""
+"Minimum template-matching confidence (0-1) required to accept the clue-"
+"collection screen and clue markers."
+msgstr ""
+"Minimum template-matching confidence (0-1) required to accept the clue-"
+"collection screen and clue markers."
+
+msgid "Minimum seconds between two automatic clue clicks."
+msgstr "Minimum seconds between two automatic clue clicks."

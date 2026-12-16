@@ -26,9 +26,9 @@ Notes:
 ```
 
 - `src/config.py` already presets the game executable `SilverPalaceClient-Win64-Shipping.exe`, so the app finds its window automatically; clear the `exe` list in settings to pick a window manually.
-- Start **Screen Text Scan** from the task list to inspect recognized text for the current frame.
+- Start **City Estate Income** from the task list to preview the current estate income (read-only by default, no claim); **Coffee Workshop** offers Daily, Fast and Peak modes (start it after entering the in-game workshop; see [Coffee Workshop](coffee.md)); **Redvine Card Game** starts on the card-game screen (skips rewards by default; see [Redvine Card Game](cardgame.md)). These foreground tasks occupy the real mouse and must not be started together.
 - Task screenshots go to `screenshots/` (cleared on each launch); debug logs are written to `logs/ok-script.log`. Connection recovery events go to `logs/ok-spa-events.jsonl`; OCR failure frames go to `logs/ocr-failures/`, capped at 20 images with a one-minute rate limit.
-- Create Desktop/Start Menu shortcuts with `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1`. They target the base Python runtime's `pythonw.exe` and load the venv packages through `tools\run_ok_spa.pyw`, instead of running `.venv\Scripts\pythonw.exe` directly: workspace files carry a Low integrity label, which would start the app at Low integrity and make WGC fail with `E_ACCESSDENIED` while real mouse input is blocked by the system.
+- Create Desktop/Start Menu shortcuts manually with `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1`. They target the base Python runtime's `pythonw.exe` and load the venv packages through `tools\run_ok_spa.pyw`, instead of running `.venv\Scripts\pythonw.exe` directly: workspace files carry a Low integrity label, which would start the app at Low integrity and make WGC fail with `E_ACCESSDENIED` while real mouse input is blocked by the system. The app never creates or updates shortcuts automatically on launch (ok-script's two shortcut switches are forced off on every start).
 
 ## 4. Run Tests
 

@@ -5,7 +5,7 @@ Usage (run with the project's .venv interpreter):
     python tools/mcp_call.py skills [skill_id]
     python tools/mcp_call.py tasks
     python tools/mcp_call.py call <tool_name> ['{"arg": "value"}']
-    powershell> '{"task_ids": ["src.tasks.ScreenReadTask.ScreenReadTask"]}' | python tools/mcp_call.py call reload_tasks -
+    powershell> '{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | python tools/mcp_call.py call reload_tasks -
     python tools/mcp_call.py call run_code @args.json
     python tools/mcp_call.py wait <run_id> [--timeout 60]
     python tools/mcp_call.py servers
