@@ -1,6 +1,6 @@
 <img src="icons/icon.png" width="148" alt="ok-spa icon">
 
-# ok-spa
+# ok-spa — Silver Palace Automation Assistant (SilverPalace)
 
 [中文](README.md)
 

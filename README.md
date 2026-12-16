@@ -1,6 +1,6 @@
 <img src="icons/icon.png" width="148" alt="ok-spa 图标">
 
-# ok-spa
+# ok-spa｜白银之城自动化助手（SilverPalace）
 
 [English](README_en.md)
 
