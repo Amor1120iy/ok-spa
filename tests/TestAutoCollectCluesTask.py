@@ -17,6 +17,15 @@ from src.tasks.AutoCollectCluesTask import (
 
 
 class TestAutoCollectCluesTask(unittest.TestCase):
+    CLUE_SOURCE_IMAGE = "clue_collection_16x10.png"
+    NEGATIVE_IMAGES = (
+        "login_screen.png",
+        "auto_battle_pending.png",
+        "auto_battle_locked.png",
+        "auto_resolve_prompt.png",
+        "auto_dodge_prompt.png",
+        "skip_story_screen.png",
+    )
     NATIVE_GEOMETRY = {
         CLUE_INTERFACE_TEMPLATE: (1742, 172, 218, 66),
         CLUE_TEMPLATES[0]: (668, 1012, 108, 94),
@@ -311,7 +320,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
 
     def test_exported_templates_match_template_six_only(self):
         root, feature_set = self.make_feature_set()
-        frame = cv2.imread(str(root / "ok_templates" / "6.png"))
+        frame = cv2.imread(str(root / "tests" / "images" / self.CLUE_SOURCE_IMAGE))
         self.assertIsNotNone(frame)
 
         for name, geometry in self.NATIVE_GEOMETRY.items():
@@ -377,8 +386,8 @@ class TestAutoCollectCluesTask(unittest.TestCase):
             )
 
         # 其余标注截图都是负例：既没有「线索收集界面」，也不能命中任何线索模板。
-        for index in range(6):
-            negative = cv2.imread(str(root / "ok_templates" / f"{index}.png"))
+        for filename in self.NEGATIVE_IMAGES:
+            negative = cv2.imread(str(root / "tests" / "images" / filename))
             self.assertIsNotNone(negative)
             for name in self.NATIVE_GEOMETRY:
                 boxes = feature_set.find_feature(
@@ -391,12 +400,12 @@ class TestAutoCollectCluesTask(unittest.TestCase):
                     to_y=1,
                     limit=1,
                 )
-                self.assertEqual(boxes, [], f"{index}.png unexpectedly matched {name}")
+                self.assertEqual(boxes, [], f"{filename} unexpectedly matched {name}")
 
     def test_real_frame_supports_one_or_five_visible_clues(self):
         root, feature_set = self.make_feature_set()
-        source = cv2.imread(str(root / "ok_templates" / "6.png"))
-        background = cv2.imread(str(root / "ok_templates" / "5.png"))
+        source = cv2.imread(str(root / "tests" / "images" / self.CLUE_SOURCE_IMAGE))
+        background = cv2.imread(str(root / "tests" / "images" / "skip_story_screen.png"))
         self.assertIsNotNone(source)
         self.assertIsNotNone(background)
         self.assertEqual(background.shape[:2], (1440, 2304))
