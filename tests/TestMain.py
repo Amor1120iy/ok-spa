@@ -440,6 +440,8 @@ class TestOkSpaTasks(TaskTestCase):
         with patch.object(task, "_is_foreground", return_value=True), \
                 patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
                              return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      return_value=object()), \
                 patch("src.tasks.AutoBattleTask.find_locked_marker",
                       return_value=None) as locked, \
                 patch("src.tasks.AutoBattleTask.find_pending_marker",
@@ -501,6 +503,8 @@ class TestOkSpaTasks(TaskTestCase):
         with patch.object(task, "_is_foreground", return_value=True), \
                 patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
                              return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      return_value=object()), \
                 patch("src.tasks.AutoBattleTask.find_locked_marker",
                       return_value=None), \
                 patch("src.tasks.AutoBattleTask.find_pending_marker",
@@ -524,6 +528,8 @@ class TestOkSpaTasks(TaskTestCase):
         with patch.object(task, "_is_foreground", return_value=True), \
                 patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
                              return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      return_value=object()), \
                 patch("src.tasks.AutoBattleTask.find_locked_marker",
                       return_value=locked), \
                 patch("src.tasks.AutoBattleTask.find_pending_marker") as pending, \
@@ -549,6 +555,8 @@ class TestOkSpaTasks(TaskTestCase):
                              return_value=frame), \
                 patch("src.tasks.AutoBattleTask.time",
                       SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      return_value=object()), \
                 patch("src.tasks.AutoBattleTask.find_locked_marker",
                       side_effect=lambda *args, **kwargs: reticle[0]), \
                 patch("src.tasks.AutoBattleTask.find_pending_marker") as pending, \
@@ -585,6 +593,93 @@ class TestOkSpaTasks(TaskTestCase):
             mouse_up.assert_called_once_with(key="left")
             self.assertFalse(task._holding_attack)
             self.assertEqual(task.info_get("State"), "Waiting for Lock")
+
+    def test_auto_battle_requires_combat_hud_even_when_reticle_matches(self):
+        task = self.battle_task
+        task.config["Auto Lock"] = True
+        task._holding_attack = True
+        frame = np.zeros((1440, 2304, 3), dtype=np.uint8)
+        with patch.object(task, "_is_foreground", return_value=True), \
+                patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
+                             return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud", return_value=None) as hud, \
+                patch("src.tasks.AutoBattleTask.find_locked_marker") as locked, \
+                patch("src.tasks.AutoBattleTask.find_pending_marker") as pending, \
+                patch.object(task, "click") as click, \
+                patch.object(task, "mouse_down") as mouse_down, \
+                patch.object(task, "mouse_up") as mouse_up:
+            self.assertFalse(task.run())
+            self.assertFalse(task._holding_attack)
+            hud.assert_called_once()
+            locked.assert_not_called()
+            pending.assert_not_called()
+            click.assert_not_called()
+            mouse_down.assert_not_called()
+            mouse_up.assert_called_once_with(key="left")
+            self.assertEqual(task.info_get("State"), "Waiting for Combat HUD")
+            # Once the stale hold is released, further out-of-combat frames
+            # must not produce another release call or any new input.
+            self.assertFalse(task.run())
+            mouse_up.assert_called_once_with(key="left")
+            click.assert_not_called()
+            mouse_down.assert_not_called()
+
+    def test_auto_battle_releases_at_once_when_combat_hud_disappears_and_blocks_grace(self):
+        task = self.battle_task
+        locked = SimpleNamespace(center_x=0.36, center_y=0.5)
+        frame = np.zeros((1440, 2304, 3), dtype=np.uint8)
+        clock = [100.0]
+        with patch.object(task, "_is_foreground", return_value=True), \
+                patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
+                             return_value=frame), \
+                patch("src.tasks.AutoBattleTask.time",
+                      SimpleNamespace(monotonic=lambda: clock[0])), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      side_effect=[object(), None, object()]) as hud, \
+                patch("src.tasks.AutoBattleTask.find_locked_marker",
+                      side_effect=[locked, None]) as find_locked, \
+                patch("src.tasks.AutoBattleTask.find_pending_marker") as pending, \
+                patch.object(task, "click") as click, \
+                patch.object(task, "mouse_down") as mouse_down, \
+                patch.object(task, "mouse_up") as mouse_up:
+            self.assertTrue(task.run())
+            self.assertTrue(task._holding_attack)
+            self.assertEqual(task.info_get("State"), "Attacking")
+            # The HUD vanishes while walking / in a cutscene.  This must win
+            # over the 1.5 s reticle-loss grace window and release immediately.
+            clock[0] = 100.1
+            self.assertFalse(task.run())
+            self.assertFalse(task._holding_attack)
+            self.assertEqual(hud.call_count, 2)
+            find_locked.assert_called_once()
+            pending.assert_not_called()
+            click.assert_not_called()
+            mouse_down.assert_called_once_with(key="left")
+            mouse_up.assert_called_once_with(key="left")
+            self.assertEqual(task.info_get("State"), "Waiting for Combat HUD")
+            # Back in the HUD, but still inside the old grace period: with no
+            # reticle hit there is no stale hold to keep alive.
+            clock[0] = 100.2
+            self.assertFalse(task.run())
+            self.assertEqual(find_locked.call_count, 2)
+            mouse_down.assert_called_once_with(key="left")
+            mouse_up.assert_called_once_with(key="left")
+            self.assertFalse(task._holding_attack)
+            self.assertEqual(task.info_get("State"), "Waiting for Lock")
+
+    def test_auto_battle_prompt_resume_is_blocked_without_combat_hud(self):
+        task = self.battle_task
+        task._holding_attack = True
+        with patch.object(task, "_is_foreground", return_value=True), \
+                patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
+                             return_value=np.zeros((1440, 2304, 3), dtype=np.uint8)), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud", return_value=None), \
+                patch.object(task, "mouse_down") as mouse_down, \
+                patch.object(task, "mouse_up") as mouse_up:
+            self.assertFalse(task.resume_attack_after_prompt())
+            mouse_down.assert_not_called()
+            mouse_up.assert_called_once_with(key="left")
+            self.assertFalse(task._holding_attack)
 
     def test_auto_battle_does_not_attack_without_frame_and_releases_stale_hold(self):
         task = self.battle_task
@@ -700,6 +795,8 @@ class TestOkSpaTasks(TaskTestCase):
                       SimpleNamespace(monotonic=lambda: clock[0])), \
                 patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
                              return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud",
+                      return_value=object()), \
                 patch("src.tasks.AutoBattleTask.find_locked_marker", return_value=None), \
                 patch("src.tasks.AutoBattleTask.find_pending_marker") as pending, \
                 patch.object(task, "mouse_up") as mouse_up, \

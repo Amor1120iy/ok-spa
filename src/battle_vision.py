@@ -56,6 +56,26 @@ _VISION_TEMPLATE_PATHS = {
         ),
     },
 }
+# Fixed HUD anchors used only to prove that the game is actually showing its
+# simplified-combat interface.  The right-hand legend is static across the
+# real combat captures; the left part of the bottom player status strip is
+# static while its numeric HP value changes.  The UID/ping line is deliberately
+# excluded: it is also visible in exploration and story screens.
+_COMBAT_HUD_ANCHORS = {
+    _PROFILE_16X9: (
+        ("legend", _BATTLE_ASSETS / "hud_16x9_legend_2304x1296.png", 2088, 581),
+        ("status", _BATTLE_ASSETS / "hud_16x9_status_2304x1296.png", 948, 1164),
+    ),
+    _PROFILE_16X10: (
+        ("legend", _BATTLE_ASSETS / "hud_16x10_legend_2304x1440.png", 2090, 775),
+    ),
+}
+_HUD_CONTRAST_SIGMA = 2.0
+_HUD_SEARCH_MARGIN = 12
+_DEFAULT_HUD_THRESHOLD = 0.65
+_LOCK_SHAPE_SIGMA = 2.0
+_LOCK_SHAPE_MARGIN = 8
+_LOCK_SHAPE_THRESHOLD = 0.60
 _TEMPLATE_WHITE_LEVEL = 230
 _FRAME_WHITE_LEVEL = 210
 _FRAME_WHITE_LEVEL_16X9 = 225
@@ -160,6 +180,16 @@ class PromptMatch:
         return (self.y + self.height / 2) / self.frame_height
 
 
+@dataclass(frozen=True)
+class CombatHudMatch:
+    """Evidence that the simplified-combat HUD is visible in this frame."""
+
+    confidence: float
+    scores: tuple
+    frame_width: int
+    frame_height: int
+
+
 def _prepare_frame(frame):
     """Return a BGR frame normalized to the template's 2304px width."""
     if frame is None:
@@ -190,6 +220,26 @@ def _locked_template_mask(path):
     if template is None:
         raise FileNotFoundError(f"locked reticle template is missing: {path}")
     return (template.max(axis=2) > _TEMPLATE_WHITE_LEVEL).astype(np.float32)
+
+
+@lru_cache(maxsize=None)
+def _locked_shape_template(path):
+    """Return the grayscale high-pass shape of a locked-reticle template."""
+    template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if template is None:
+        raise FileNotFoundError(f"locked reticle template is missing: {path}")
+    gray = template.astype(np.float32)
+    return gray - cv2.GaussianBlur(gray, (0, 0), _LOCK_SHAPE_SIGMA)
+
+
+@lru_cache(maxsize=None)
+def _hud_anchor_template(path):
+    """Return a cached high-pass template for one fixed HUD anchor."""
+    patch = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if patch is None:
+        raise FileNotFoundError(f"combat HUD anchor template is missing: {path}")
+    gray = patch.astype(np.float32)
+    return gray - cv2.GaussianBlur(gray, (0, 0), _HUD_CONTRAST_SIGMA)
 
 
 def _to_marker(location, marker_width, marker_height, confidence, area, original_size, canvas_size):
@@ -223,6 +273,7 @@ def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
     profile = _vision_profile(array)
     white_level = _FRAME_WHITE_LEVEL_16X9 if profile == _PROFILE_16X9 else _FRAME_WHITE_LEVEL
     bright = (canvas.max(axis=2) > white_level).astype(np.float32)
+    high_pass = None
     marker = None
     for path in _template_paths(profile, "locked"):
         template = _locked_template_mask(path)
@@ -248,6 +299,29 @@ def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
         # similar outline (the old 16:10 calibration is left unchanged).
         if profile == _PROFILE_16X9 and int(patch.max()) < _LOCK_PURE_WHITE_LEVEL:
             continue
+        # Bright-pixel precision/recall alone can mistake a bright walk-by
+        # object or an unrelated white HUD shape for the reticle.  Confirm the
+        # same candidate with a grayscale high-pass correlation (the same
+        # lighting-robust signal used by the pending-dot and prompt detectors).
+        # Search only a small neighbourhood around the binary hit so a
+        # different bright object elsewhere in the frame cannot satisfy it.
+        if high_pass is None:
+            gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _LOCK_SHAPE_SIGMA)
+        shape = _locked_shape_template(path)
+        shape_height, shape_width = shape.shape[:2]
+        x0 = max(0, location_x - _LOCK_SHAPE_MARGIN)
+        y0 = max(0, location_y - _LOCK_SHAPE_MARGIN)
+        x1 = min(canvas.shape[1], location_x + template.shape[1] + _LOCK_SHAPE_MARGIN)
+        y1 = min(canvas.shape[0], location_y + template.shape[0] + _LOCK_SHAPE_MARGIN)
+        if x1 - x0 < shape_width or y1 - y0 < shape_height:
+            continue
+        response = cv2.matchTemplate(
+            high_pass[y0:y1, x0:x1], shape, cv2.TM_CCOEFF_NORMED
+        )
+        _, shape_score, _, _ = cv2.minMaxLoc(response)
+        if float(shape_score) < _LOCK_SHAPE_THRESHOLD:
+            continue
         candidate = _to_marker(
             location, template.shape[1], template.shape[0], best, float(template.sum()),
             original_size, (canvas.shape[1], canvas.shape[0]),
@@ -255,6 +329,57 @@ def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
         if marker is None or candidate.confidence > marker.confidence:
             marker = candidate
     return marker
+
+
+def find_combat_hud(frame, threshold=_DEFAULT_HUD_THRESHOLD):
+    """Return combat-HUD evidence, or ``None`` outside simplified combat.
+
+    The fixed right-hand combat legend (and, for 16:9, the static left part of
+    the bottom player status strip) must both match at their calibrated
+    positions.  These anchors are absent from exploration, story, login and
+    menu captures, so the auto-battle hold can fail closed instead of reacting
+    to a reticle-like bright object while the player is simply walking around.
+    """
+    array = np.asarray(frame) if frame is not None else None
+    if array is None or array.ndim < 2 or array.shape[0] < 2 or array.shape[1] < 2:
+        return None
+    original_size = (int(array.shape[1]), int(array.shape[0]))
+    canvas = _prepare_frame(frame)
+    if canvas is None:
+        return None
+    profile = _vision_profile(array)
+    anchors = _COMBAT_HUD_ANCHORS.get(profile, ())
+    if not anchors:
+        return None
+    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _HUD_CONTRAST_SIGMA)
+    canvas_height, canvas_width = high_pass.shape[:2]
+    scores = []
+    weakest = 1.0
+    for name, path, expected_x, expected_y in anchors:
+        template = _hud_anchor_template(path)
+        template_height, template_width = template.shape[:2]
+        x0 = max(0, expected_x - _HUD_SEARCH_MARGIN)
+        y0 = max(0, expected_y - _HUD_SEARCH_MARGIN)
+        x1 = min(canvas_width, expected_x + template_width + _HUD_SEARCH_MARGIN)
+        y1 = min(canvas_height, expected_y + template_height + _HUD_SEARCH_MARGIN)
+        if x1 - x0 < template_width or y1 - y0 < template_height:
+            return None
+        response = cv2.matchTemplate(
+            high_pass[y0:y1, x0:x1], template, cv2.TM_CCOEFF_NORMED
+        )
+        _, score, _, _ = cv2.minMaxLoc(response)
+        score = float(score)
+        scores.append((name, score))
+        if score < float(threshold):
+            return None
+        weakest = min(weakest, score)
+    return CombatHudMatch(
+        confidence=weakest,
+        scores=tuple(scores),
+        frame_width=original_size[0],
+        frame_height=original_size[1],
+    )
 
 
 @lru_cache(maxsize=None)

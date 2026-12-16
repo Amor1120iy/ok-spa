@@ -7,6 +7,7 @@ import numpy as np
 from src.battle_vision import (
     DEFAULT_PROMPT_REGION,
     LEGACY_PROMPT_REGION,
+    find_combat_hud,
     find_dodge_prompt,
     find_locked_marker,
     find_pending_marker,
@@ -212,6 +213,79 @@ class TestBattleVision(unittest.TestCase):
                         self.assertEqual((found.x, found.y, found.width, found.height), expected_box)
                     else:
                         self.assertIsNone(found)
+
+    def test_combat_hud_is_present_in_every_native_combat_capture_only(self):
+        combat = (
+            "combat_16x9_locked_a.png",
+            "combat_16x9_locked_b.png",
+            "combat_16x9_pending_resolve.png",
+            "combat_16x9_resolve_a.png",
+            "combat_16x9_dodge_a.png",
+            "combat_16x9_dodge_b.png",
+        )
+        for name in combat:
+            with self.subTest(name=name):
+                hud = find_combat_hud(_read(name))
+                self.assertIsNotNone(hud)
+                self.assertGreater(hud.confidence, 0.90)
+                self.assertEqual((hud.frame_width, hud.frame_height), (1920, 1080))
+                self.assertEqual({anchor for anchor, _ in hud.scores}, {"legend", "status"})
+        for name in ("exploration_hud_16x9.png", "skip_story_screen_16x9.png"):
+            with self.subTest(name=name):
+                self.assertIsNone(find_combat_hud(_read(name)))
+
+    def test_combat_hud_survives_720p_downscale_and_legacy_16x10(self):
+        for name in (
+            "combat_16x9_locked_a.png",
+            "combat_16x9_locked_b.png",
+            "combat_16x9_pending_resolve.png",
+            "combat_16x9_resolve_a.png",
+            "combat_16x9_dodge_a.png",
+            "combat_16x9_dodge_b.png",
+        ):
+            frame = cv2.resize(_read(name), (1280, 720), interpolation=cv2.INTER_AREA)
+            with self.subTest(name=name, size="720p"):
+                hud = find_combat_hud(frame)
+                self.assertIsNotNone(hud)
+                self.assertGreater(hud.confidence, 0.70)
+                self.assertEqual((hud.frame_width, hud.frame_height), (1280, 720))
+
+        for name in (
+            "auto_battle_locked.png",
+            "auto_battle_pending.png",
+            "auto_battle_pending_dot.png",
+            "auto_resolve_prompt.png",
+            "auto_dodge_prompt.png",
+        ):
+            with self.subTest(name=name, size="legacy2304x1440"):
+                hud = find_combat_hud(_read(name))
+                self.assertIsNotNone(hud)
+                self.assertGreater(hud.confidence, 0.90)
+                self.assertEqual({anchor for anchor, _ in hud.scores}, {"legend"})
+            legacy_small = cv2.resize(_read(name), (1280, 800), interpolation=cv2.INTER_AREA)
+            with self.subTest(name=name, size="legacy1280x800"):
+                hud = find_combat_hud(legacy_small)
+                self.assertIsNotNone(hud)
+                self.assertGreater(hud.confidence, 0.75)
+
+        self.assertIsNone(find_combat_hud(None))
+        self.assertIsNone(find_combat_hud(np.zeros((1440, 2304, 3), dtype=np.uint8)))
+        self.assertIsNone(find_combat_hud(np.zeros((0, 0, 3), dtype=np.uint8)))
+
+    def test_locked_marker_rejects_walk_by_false_positives_from_recorded_video(self):
+        # These three frames were recorded while walking, not fighting.  The
+        # old bright-pixel-only reticle detector reported F1 scores of roughly
+        # 0.72-0.77 on them; the grayscale high-pass confirmation rejects them.
+        for name in (
+            "combat_16x9_walk_false_positive_a.jpg",
+            "combat_16x9_walk_false_positive_b.jpg",
+            "combat_16x9_walk_false_positive_c.jpg",
+        ):
+            with self.subTest(name=name):
+                frame = _read(name)
+                self.assertEqual(frame.shape[:2], (1080, 1920))
+                self.assertIsNone(find_locked_marker(frame))
+                self.assertIsNone(find_combat_hud(frame))
 
     def test_detection_survives_downscaled_sixteen_by_ten_frames(self):
         pending = cv2.resize(_read("auto_battle_pending.png"), (1280, 800), interpolation=cv2.INTER_AREA)

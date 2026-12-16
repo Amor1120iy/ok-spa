@@ -1,7 +1,7 @@
 import time
 
 from ok import Logger, communicate
-from src.battle_vision import find_locked_marker, find_pending_marker
+from src.battle_vision import find_combat_hud, find_locked_marker, find_pending_marker
 from src.combat_input import combat_input
 from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
@@ -18,7 +18,9 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
     The in-game simplified combat handles combos, so no movement keys are sent.
     Dodge and resolve responses briefly interrupt the hold and chain it back;
     after that the hold survives short reticle dropouts while combos or prompt
-    animations are playing.
+    animations are playing.  Both holding and automatic locking require the
+    fixed simplified-combat HUD to be visible, so a reticle-like bright shape
+    in exploration or story scenes cannot start an attack.
     """
 
     def __init__(self, *args, **kwargs):
@@ -127,6 +129,10 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
         if combat_input.is_prompt_response_active() or not self.enabled or not self._is_foreground():
             self._release_attack()
             return False
+        frame = getattr(self, "frame", None)
+        if frame is None or find_combat_hud(frame) is None:
+            self._release_attack()
+            return False
         self._hold_attack()
         if self._holding_attack:
             # Give the reticle a fresh grace window: it is often hidden while
@@ -150,6 +156,15 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
         if frame is None:
             self._release_attack()
             self.info_set("State", "Waiting for Lock")
+            return False
+        # A locked-reticle template score alone is not proof of combat: a
+        # bright object or HUD fragment while walking can resemble the white
+        # reticle.  Fail closed unless the fixed simplified-combat HUD is
+        # visible.  This also cancels an existing hold immediately, before
+        # the reticle-loss grace window or automatic lock is considered.
+        if find_combat_hud(frame) is None:
+            self._release_attack()
+            self.info_set("State", "Waiting for Combat HUD")
             return False
 
         config = self.config
