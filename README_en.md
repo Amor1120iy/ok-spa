@@ -8,6 +8,10 @@ Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
 **[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
 
+> 🤝 **[Looking for co-maintainers](https://github.com/yiboTvT/ok-spa/issues/1)**
+>
+> Help keep ok-spa working across game updates. You can improve Python tasks, refine image recognition, or troubleshoot Windows issues. Start with a small fix or take on a module. Tell us what you’d like to tackle in the issue above.
+
 Extract the entire Global full ZIP and run the launcher. Toggle Auto Resolve and Auto Dodge under **Tasks → Triggers → Combat Assist**.
 
 Press **F9** by default to start, pause or resume. **Ctrl+Alt+F8** stops scheduling and clears one-time tasks while preserving trigger switches. Combat Assist skips input when the game loses focus.
