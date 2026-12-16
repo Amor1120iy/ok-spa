@@ -583,11 +583,11 @@ def install_game_launch(controller):
             if not taskless_start and is_game_running():
                 restore_game_window()
             return original_start_device(initial_refresh_done=initial_refresh_done)
-        if taskless_start:
-            # No game, no launch: a task-less switch cannot own the foreground.
-            logger.info('task-less start skipped quick launch because the game is not connected')
-            return False
         try:
+            # The top-right run switch calls start() without a task. When the
+            # game is not connected, pressing that switch is an explicit request
+            # to launch it; do not skip the quick launcher just because no
+            # one-time task was selected.
             if is_game_running():
                 # The game can lose its window handle when minimized; never start
                 # a duplicate while it lives.  If the old process is shutting down

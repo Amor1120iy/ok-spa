@@ -77,6 +77,10 @@ $py = '.\.venv\Scripts\python.exe'
 - 发布步骤：先确保 main 分支测试通过并提交全部改动，然后 `git tag v0.2.0` 并推送 tag；也可在 GitHub 仓库用 Release/Tag 发布，工作流负责构建。版本号来自 tag，不需要手改 `src/config.py` 的 `dev`。
 - 本地无法直接打包：`pyappify` 依赖包是运行时组件（`pyappify.exe` 只是占位入口，没有 `python -m pyappify` CLI），真正的构建由 CI 里的 `ok-oldking/pyappify-action@master` 完成。本地只能校验 YAML 语法（`python -c "import yaml; yaml.safe_load(open('pyappify.yml', encoding='utf-8'))"`），产物与更新索引以 tag 触发的工作流为准。
 
+## 应用更新镜像站
+
+`src/update_mirror.py` 在启动时（`main.py` 调用 `install_update_mirror()` 与 `install_update_mirror_ui()`）改写 pyappify 1.0.28 的下载入口：`package_update._open` 统一负责版本索引 JSON 与增量/全量包下载，`package_range.RemoteFile._open` 负责分段读取全量包，两者都会把 `github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` 的 HTTPS 地址改成镜像地址。镜像输入框由 `install_update_mirror_ui()` 包装 `ok.ui.qt.about.UpdateCard.UpdateCard.__init__` 插入 App update 卡片（版本控件与更新日志之间），不是设置页条目；输入值单独存在 `configs/update_mirror.json`（`Config('update_mirror', {'mirror': ''})`），默认空 = 直连，输入停止 400ms 或失焦/回车即保存；环境变量 `OK_SPA_UPDATE_MIRROR` 优先（`direct`/`off` 表示关闭）。`api.github.com` 与 MirrorChyan 链接不改写。升级 `pyappify` 后若上述内部函数改名或签名变化，需要同步调整包装层并重跑 `tests/TestUpdateMirror.py`。
+
 ## Mirror酱（可选，当前未开通）
 
 Mirror酱需要先在 [MirrorChyan](https://mirrorchyan.com/) 注册项目，获得 resource ID（RID）与上传 token。本项目尚未开通，因此：

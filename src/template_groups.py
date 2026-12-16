@@ -18,7 +18,16 @@ MAX_GROUP_NAME_LENGTH = 40
 
 
 class TemplateGroupError(ValueError):
-    """Raised when a group operation would create an invalid or duplicate group."""
+    """Raised when a group operation would create an invalid or duplicate group.
+
+    ``code`` and ``params`` let the UI show a localized message without parsing
+    the English diagnostic kept in ``str(error)`` for logs and callers.
+    """
+
+    def __init__(self, message: str, code: str = "invalid", *params: object):
+        super().__init__(message)
+        self.code = code
+        self.params = params
 
 
 def groups_path_for_coco(coco_path: str | os.PathLike[str]) -> Path:
@@ -35,14 +44,18 @@ def _key(value: str | os.PathLike[str]) -> str:
 
 def validate_group_name(name: str) -> str:
     if not isinstance(name, str):
-        raise TemplateGroupError("Group name must be text.")
+        raise TemplateGroupError("Group name must be text.", "name_not_text")
     name = name.strip()
     if not name:
-        raise TemplateGroupError("Group name cannot be empty.")
+        raise TemplateGroupError("Group name cannot be empty.", "empty_name")
     if len(name) > MAX_GROUP_NAME_LENGTH:
-        raise TemplateGroupError(f"Group name cannot exceed {MAX_GROUP_NAME_LENGTH} characters.")
+        raise TemplateGroupError(
+            f"Group name cannot exceed {MAX_GROUP_NAME_LENGTH} characters.",
+            "name_too_long",
+            MAX_GROUP_NAME_LENGTH,
+        )
     if any(ord(char) < 32 for char in name):
-        raise TemplateGroupError("Group name cannot contain control characters.")
+        raise TemplateGroupError("Group name cannot contain control characters.", "control_chars")
     return name
 
 
@@ -131,14 +144,14 @@ class TemplateGroupBook:
     def _existing(self, group: str) -> str:
         name = self._find_name(group.strip()) if isinstance(group, str) else None
         if name is None:
-            raise TemplateGroupError(f"Unknown group: {group!r}")
+            raise TemplateGroupError(f"Unknown group: {group!r}", "unknown_group", group)
         return name
 
     def create_group(self, name: str) -> str:
         clean = validate_group_name(name)
         existing = self._find_name(clean)
         if existing is not None:
-            raise TemplateGroupError(f"Group already exists: {existing}")
+            raise TemplateGroupError(f"Group already exists: {existing}", "duplicate_group", existing)
         self._groups[clean] = []
         self.save()
         return clean
@@ -148,7 +161,7 @@ class TemplateGroupBook:
         clean = validate_group_name(new_name)
         existing = self._find_name(clean)
         if existing is not None and existing != old:
-            raise TemplateGroupError(f"Group already exists: {existing}")
+            raise TemplateGroupError(f"Group already exists: {existing}", "duplicate_group", existing)
         if existing == old and clean == old:
             return old
         replacement: dict[str, list[str]] = {}
@@ -166,7 +179,7 @@ class TemplateGroupBook:
     def assign(self, image: str | os.PathLike[str], group: str | None) -> None:
         image_name = _display_name(image)
         if not image_name:
-            raise TemplateGroupError("Image name cannot be empty.")
+            raise TemplateGroupError("Image name cannot be empty.", "empty_image_name")
         target = None if group is None else self._existing(group)
         key = image_name.casefold()
         changed = False

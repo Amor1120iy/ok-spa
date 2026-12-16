@@ -11,8 +11,10 @@ import importlib
 import os
 from typing import Callable
 
+from PySide6.QtCore import QCoreApplication, QLocale, QTranslator
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit
 
+from ok.ui.qt.common.config import cfg
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog, confirm
 from ok.ui.qt.kit.feedback import show_toast
@@ -26,6 +28,104 @@ from src.template_groups import (
     groups_path_for_coco,
     validate_group_name,
 )
+
+# ok-script's bundled Qt translations only cover its own sources, so the strings
+# added by this module need their own catalog.  Simplified Chinese is the
+# project's primary UI language; every other language falls back to the source
+# English text.
+_ZH_CN = {
+    "Template group name": "分组名称",
+    "For example: 16:9 combat": "例如：16:9 战斗",
+    "Move to group": "移动到分组",
+    "Choose where the selected template should appear.": "选择所选模板要显示在哪个分组中。",
+    "Move": "移动",
+    "Ungrouped": "未分组",
+    "Group": "分组",
+    "Filter templates by group": "按分组筛选模板",
+    "New Group": "新建分组",
+    "Rename": "重命名",
+    "Delete Group": "删除分组",
+    "Assign Selected": "移动所选",
+    "Move the selected template to a group": "将所选模板移动到分组",
+    "All groups": "全部分组",
+    "No templates in this group": "该分组暂无模板",
+    "No templates yet": "暂无模板",
+    "Create": "创建",
+    "A group named '{}' already exists.": "名为“{}”的分组已存在。",
+    "Group created: {}": "已创建分组：{}",
+    "Rename Group": "重命名分组",
+    "Delete": "删除",
+    "Delete the group '{}'? Its templates stay in the library as ungrouped.": "删除分组“{}”？其中的模板会保留在模板库中，并变为未分组。",
+    "Moved to {}": "已移动到“{}”",
+    "Group update failed: {}": "分组更新失败：{}",
+    # English templates for TemplateGroupError.code, translated before formatting.
+    "Group name must be text.": "分组名称必须是文本。",
+    "Group name cannot be empty.": "分组名称不能为空。",
+    "Group name cannot exceed {} characters.": "分组名称不能超过 {} 个字符。",
+    "Group name cannot contain control characters.": "分组名称不能包含控制字符。",
+    "Unknown group: {}": "未知分组：{}",
+    "Group already exists: {}": "分组已存在：{}",
+    "Image name cannot be empty.": "图片名称不能为空。",
+}
+
+_GROUP_ERROR_TEMPLATES = {
+    "name_not_text": "Group name must be text.",
+    "empty_name": "Group name cannot be empty.",
+    "name_too_long": "Group name cannot exceed {} characters.",
+    "control_chars": "Group name cannot contain control characters.",
+    "unknown_group": "Unknown group: {}",
+    "duplicate_group": "Group already exists: {}",
+    "empty_image_name": "Image name cannot be empty.",
+}
+
+_GROUP_UI_CONTEXTS = frozenset({"GroupedTemplateTab", "_GroupNameDialog", "_MoveToGroupDialog"})
+
+
+def _uses_simplified_chinese(locale: QLocale) -> bool:
+    return locale.language() == QLocale.Language.Chinese and locale.script() in (
+        QLocale.Script.SimplifiedHanScript,
+        QLocale.Script.AnyScript,
+    )
+
+
+class _GroupUiTranslator(QTranslator):
+    """Translate this module's Qt strings when the UI is Simplified Chinese."""
+
+    def translate(self, context, sourceText, disambiguation=None, n=-1):
+        if context not in _GROUP_UI_CONTEXTS or not _uses_simplified_chinese(cfg.language.value):
+            return None
+        return _ZH_CN.get(sourceText)
+
+    def isEmpty(self) -> bool:
+        return False
+
+
+_ui_translator: _GroupUiTranslator | None = None
+
+
+def _ensure_ui_translator() -> _GroupUiTranslator | None:
+    """Install the project translator once, as soon as a QApplication exists."""
+    global _ui_translator
+    if _ui_translator is not None:
+        return _ui_translator
+    app = QCoreApplication.instance()
+    if app is None:
+        return None
+    translator = _GroupUiTranslator(app)
+    app.installTranslator(translator)
+    _ui_translator = translator
+    return translator
+
+
+def _group_error_text(translate, error: Exception) -> str:
+    if isinstance(error, TemplateGroupError):
+        template = _GROUP_ERROR_TEMPLATES.get(error.code)
+        if template is not None:
+            try:
+                return translate(template).format(*error.params)
+            except (IndexError, KeyError, ValueError):
+                pass
+    return str(error)
 
 
 class _GroupNameDialog(Dialog):
@@ -54,7 +154,7 @@ class _GroupNameDialog(Dialog):
         try:
             name = validate_group_name(self.edit.text())
         except TemplateGroupError as error:
-            self.error_label.setText(str(error))
+            self.error_label.setText(_group_error_text(self.tr, error))
             self.error_label.setVisible(True)
             return False
         reason = self._reject_reason(name) if self._reject_reason else None
@@ -91,6 +191,7 @@ class GroupedTemplateTab(TemplateTab):
     """TemplateTab with a sidecar group index, group filters and assignments."""
 
     def __init__(self, *args, **kwargs):
+        _ensure_ui_translator()
         self._group_book = TemplateGroupBook(groups_path_for_coco(self._coco_path()))
         self._group_filter: str | None = None
         self._group_bar_ready = False
@@ -292,7 +393,7 @@ class GroupedTemplateTab(TemplateTab):
     def _alert_error(self, error: Exception):
         from ok.ui.qt.util.Alert import alert_error
 
-        alert_error(self.tr("Group update failed: {}").format(error))
+        alert_error(self.tr("Group update failed: {}").format(_group_error_text(self.tr, error)))
 
     # -- lifecycle hooks -------------------------------------------------
     def _on_load_finished(self, items, seq):
@@ -323,6 +424,7 @@ class GroupedTemplateTab(TemplateTab):
 
 def install_template_groups():
     """Install the grouped tab before ok-script lazily imports TemplateTab."""
+    _ensure_ui_translator()
     module = importlib.import_module("ok.ui.qt.tasks.TemplateTab")
     module.TemplateTab = GroupedTemplateTab
     return GroupedTemplateTab

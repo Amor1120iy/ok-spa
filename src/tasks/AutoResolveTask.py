@@ -7,6 +7,8 @@ from src.battle_vision import (
     prompt_region_from_config,
 )
 from src.combat_input import combat_input
+from src.diagnostic_log import record_diagnostic
+from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -81,30 +83,53 @@ class AutoResolveTask(ForegroundGuard, GameTriggerTask):
     def run(self):
         # Avoid repeated right-clicks while the prompt is still fading out after a successful click.
         cooldown = float(self.config.get("Click Cooldown (s)", 0.8))
-        if time.monotonic() - self._last_click_at < cooldown:
+        now = time.monotonic()
+        if now - self._last_click_at < cooldown:
+            record_poll(
+                self, "cooldown",
+                remaining=round(cooldown - (now - self._last_click_at), 3),
+            )
             return False
         # Foreground-only input: skip when the game is not the active window.
         if not self._is_foreground():
+            record_poll(self, "not_foreground")
             return False
 
         frame = getattr(self, "frame", None)
         if frame is None:
+            record_poll(self, "no_frame")
             return False
         region = prompt_region_from_config(self.config)
         threshold = float(self.config.get("Match Threshold", 0.60))
         match = find_resolve_prompt(frame, threshold=threshold, region=region)
         if match is None:
+            record_poll(
+                self, "no_prompt", interval=1.0,
+                threshold=threshold, region=region,
+            )
             return False
 
+        record_diagnostic(
+            self, "match", prompt="resolve",
+            threshold=threshold, region=region, box=describe_box(match),
+        )
         logger.info(
             f"Resolve prompt icon detected: conf={match.confidence:.2f} "
             f"at ({match.x}, {match.y}) size={match.width}x{match.height}"
         )
         if not self._is_foreground():  # 检测期间切到其他窗口则丢弃结果，也不计入冷却。
+            record_poll(
+                self, "focus_lost_after_match", prompt="resolve",
+                box=describe_box(match),
+            )
             return False
         with combat_input.prompt_response():
             self.right_click(match.center_x, match.center_y, after_sleep=0.05)
             self._last_click_at = time.monotonic()
             self.info_set("Last Prompt", "化解")
             self.log_info("Resolve prompt icon detected; right-clicked to counter.", notify=True)
+        record_diagnostic(
+            self, "acted", prompt="resolve", action="right_click",
+            box=describe_box(match), after_sleep=0.05,
+        )
         return True

@@ -8,7 +8,7 @@
 
 ok-spa 是面向《白银之城》桌面的自动化助手项目，基于 [ok-script-app](https://github.com/ok-oldking/ok-script-app) 官方模板初始化，使用 [ok-script](https://github.com/ok-oldking/ok-script) 3.0.23 与 Qt 桌面界面。
 
-项目目前处于起步阶段：已具备基础框架并实现了「城市地产收益」「咖啡工坊」「红藤卡牌」「自动登录」「自动跳过剧情」「自动收集线索」「自动战斗」「自动化解」「自动闪避」「声音预警」十个任务。
+项目目前处于起步阶段：已具备基础框架并实现了「城市地产收益」「咖啡工坊」「红藤卡牌」「自动登录」「自动跳过剧情」「自动收集线索」「自动战斗」「自动化解」「自动闪避」九个任务。
 
 ## 当前进度
 
@@ -20,14 +20,13 @@ ok-spa 是面向《白银之城》桌面的自动化助手项目，基于 [ok-sc
 - 已注册触发任务 `AutoLoginTask`（自动登录）：游戏启动后轮询画面，用模板匹配识别登录界面标题（模板 `assets/templates/login_title_1920x1080_735_428.png`），在游戏前台且冷却结束时点击屏幕底部「CLICK TO START」提示进入游戏（默认启用，顶层触发任务）。
 - 已注册触发任务 `AutoSkipStoryTask`（自动跳过剧情）：常驻轮询画面，用模板匹配识别剧情右上角的跳过按钮（模板 `assets/templates/skip_button_2304x1440_2158_56.png`），在游戏前台且冷却结束时点击按钮中心跳过剧情；默认启用、位于触发任务列表顶层，可配置匹配阈值与点击冷却。
 - 已注册触发任务 `AutoCollectCluesTask`（自动收集线索）：每帧先匹配独立的 `线索收集界面` 模板，确认命中后才在同一帧全屏寻找全部可见线索。`线索`、`线索1`、`线索2` 是同一类线索图标的三个外观样本，每次实际可能有 1～5 个或更多；任务会合并多个样本对同一图标的重复命中，不限制可见线索数量。游戏在前台、界面匹配且至少一个线索可见时才点击，每次冷却后优先选择尚未处理或已超时的可见线索。没有界面标记的普通场景不点击；默认启用、位于触发任务列表顶层，可配置匹配阈值与点击冷却。
-- 已注册默认关闭的触发任务 `AudioWarningTask`（声音预警）：用 WASAPI 进程回环只采集游戏进程声音，与 25 段黄色攻击预警录音做移位容错相关匹配；命中只写日志与状态，不发任何键鼠。参考 ok-nte（GPL-3.0）适配采集与匹配，详见[任务](tasks.md)。
 - 已注册一次性任务 `AutoEstateTask`（城市地产收益）。该任务默认只读预览，按 1920×1080 的 16:9 基准识别，非 16:9 不输入，领取前写入守卫文件，详见[城市地产收益](estate.md)。
 - 已注册一次性任务 `AutoCoffeeTask`（咖啡工坊），支持 `Daily` / `Fast` / `Peak` 三种模式，仅支持简体中文与 16:9 前台；不会购买或补充体力，详见[咖啡工坊](coffee.md)。
 - 已注册一次性任务 `AutoCardGameTask`（红藤卡牌），识别己方手牌并按策略推关，`Claim Rewards` 默认关闭，绝不选择「红藤尽头」，详见[红藤卡牌](cardgame.md)。
-- 自动战斗、自动化解、自动闪避与声音预警归入「任务 → 触发任务 → 辅助战斗」的折叠分支，四个任务可以分别启用或关闭；自动登录、自动跳过剧情与自动收集线索位于触发任务列表顶层。
+- 自动战斗、自动化解、自动闪避归入「任务 → 触发任务 → 辅助战斗」的折叠分支，三个任务可以分别启用或关闭；自动登录、自动跳过剧情与自动收集线索位于触发任务列表顶层。
 - 开发期使用 ok-script 内置 MCP：GUI 默认监听 `127.0.0.1:8765`，约定与命令见 [开发与发布](development.md) 和仓库根目录 `AGENTS.md`；玩家运行任务不依赖 MCP。
 - 单元测试覆盖默认配置、区域/参数校验，以及 `tests/images/main.png`（真实 OCR 识别「商城」）、`tests/images/resolve_prompt.png`（命中「化解」并触发右键）、`tests/images/dodge_prompt.png`（命中「闪避」并按下 Shift）、`tests/images/login_screen.png`（模板匹配命中登录界面标题）与 `tests/images/skip_story_screen.png`（模板匹配命中剧情跳过按钮，缩至 1280×800 仍命中）。`tests/TestAutoCollectCluesTask.py` 另验证界面标记门控、单个与五个可见线索的逐个点击、跨模板重复命中去重、已点图标停留时先点其它线索、离开界面后的记忆重置、无可见线索不点击、失焦保护，以及 `ok_templates/6.png` 在原始与 1280×800 尺寸均识别出三个独立线索、合成的一/五个真实图标画面计数正确、`0.png` 至 `5.png` 六张负例全部拒绝。
-- 尚未接入完整的日常、地牢等真实游戏流程；模板匹配已用于自动登录、自动跳过剧情与自动收集线索（均为标注或真实截图离线验证，真机触发点击待实测），地产、咖啡工坊与红藤卡牌仍需当前版本的真机验证，声音预警仅在四段录制上离线验证且仍是只记录不输入的影子模式。已确认 PC 客户端进程 `SilverPalaceClient-Win64-Shipping.exe`、窗口类 `UnrealWindow`、客户区 `2304x1440`。项目名已确定为 `ok-spa`，应用图标使用项目提供的成品图。
+- 尚未接入完整的日常、地牢等真实游戏流程；模板匹配已用于自动登录、自动跳过剧情与自动收集线索（均为标注或真实截图离线验证，真机触发点击待实测），地产、咖啡工坊与红藤卡牌仍需当前版本的真机验证。已确认 PC 客户端进程 `SilverPalaceClient-Win64-Shipping.exe`、窗口类 `UnrealWindow`、客户区 `2304x1440`。项目名已确定为 `ok-spa`，应用图标使用项目提供的成品图。
 
 ## 目录结构
 
@@ -43,7 +42,6 @@ src/tasks/AutoDodgeTask.py   触发任务：自动闪避
 src/tasks/AutoLoginTask.py   触发任务：自动登录
 src/tasks/AutoSkipStoryTask.py 触发任务：自动跳过剧情
 src/tasks/AutoCollectCluesTask.py 触发任务：自动收集线索
-src/tasks/AudioWarningTask.py 触发任务：声音预警（影子模式）
 src/tasks/AutoEstateTask.py  一次性任务：城市地产收益
 src/tasks/AutoCoffeeTask.py  一次性任务：咖啡工坊
 src/tasks/AutoCardGameTask.py 一次性任务：红藤卡牌
@@ -52,9 +50,6 @@ src/cardgame/              红藤卡牌识别、策略、状态机与适配
 assets/templates/           模板匹配资源（自动登录、剧情跳过、线索收集界面与线索图标模板）
 assets/coffee/              咖啡工坊界面识别素材
 assets/cardgame/            红藤卡牌牌面字形模板
-assets/audio/               黄色攻击预警音频模板
-src/audio_warning.py        声音预警匹配器与监听线程
-src/audio_capture/          进程音频回环采集（适配自 ok-nte）
 src/estate.py / estate_reader.py / estate_guard.py  地产收益的状态机、OCR 读取与领取守卫
 tests/TestMain.py          单元测试（含 tests/images/ 测试图）
 i18n/                      中英文任务与配置翻译（.po 源文件 + .mo 编译产物）

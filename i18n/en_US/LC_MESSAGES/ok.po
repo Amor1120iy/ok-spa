@@ -425,37 +425,6 @@ msgstr "Last Match"
 msgid "Step Timeout (s)"
 msgstr "Step Timeout (s)"
 
-msgid "Audio Warning"
-msgstr "Audio Warning"
-
-msgid ""
-"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
-"mode only: no keys or clicks are sent."
-msgstr ""
-"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
-"mode only: no keys or clicks are sent."
-
-msgid "Cooldown (s)"
-msgstr "Cooldown (s)"
-
-msgid "Process Name"
-msgstr "Process Name"
-
-msgid "Minimum audio match score (0-1). Default 0.8."
-msgstr "Minimum audio match score (0-1). Default 0.8."
-
-msgid "Minimum seconds between two logged warning detections."
-msgstr "Minimum seconds between two logged warning detections."
-
-msgid "Audio is captured only from this game process and its children."
-msgstr "Audio is captured only from this game process and its children."
-
-msgid "Last Warning"
-msgstr "Last Warning"
-
-msgid "Detections"
-msgstr "Detections"
-
 msgid "Auto Battle"
 msgstr "Auto Battle"
 
@@ -829,11 +798,11 @@ msgstr ""
 "clicks while the game window is foreground."
 
 msgid ""
-"Minimum template-matching confidence (0-1) required to accept the story Skip "
-"button."
+"Minimum template-matching confidence (0-1) required to accept the story Skip"
+" button."
 msgstr ""
-"Minimum template-matching confidence (0-1) required to accept the story Skip "
-"button."
+"Minimum template-matching confidence (0-1) required to accept the story Skip"
+" button."
 
 msgid "Minimum seconds between two automatic story Skip clicks."
 msgstr "Minimum seconds between two automatic story Skip clicks."
@@ -857,3 +826,17 @@ msgstr ""
 
 msgid "Minimum seconds between two automatic clue clicks."
 msgstr "Minimum seconds between two automatic clue clicks."
+
+msgid "Daily Automation"
+msgstr "Daily Automation"
+
+msgid ""
+"One-click daily routine. Currently runs the fully navigable City Estate "
+"ordinary-income module, shares its fail-closed claim guard, and succeeds "
+"only after returning to the main screen with no unresolved claim. "
+"Foreground, Simplified Chinese UI and 16:9 only."
+msgstr ""
+"One-click daily routine. Currently runs the fully navigable City Estate "
+"ordinary-income module, shares its fail-closed claim guard, and succeeds "
+"only after returning to the main screen with no unresolved claim. "
+"Foreground, Simplified Chinese UI and 16:9 only."

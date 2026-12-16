@@ -18,6 +18,7 @@ data/
 ok_tasks/
 *$py.class
 configs/
+reports/
 paddle_model/
 ok/
 *.dat

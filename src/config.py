@@ -99,6 +99,7 @@ config = {
     # 'mirrorchyan_rid': 'ok-spa',
     'my_app': ['src.globals', 'Globals'],
     'onetime_tasks': [
+        ['src.tasks.AutoDailyTask', 'AutoDailyTask'],
         ['src.tasks.AutoEstateTask', 'AutoEstateTask'],
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
@@ -110,6 +111,5 @@ config = {
         ['src.tasks.AutoResolveTask', 'AutoResolveTask'],  # 常驻触发任务：出现「化解」提示时自动右键
         ['src.tasks.AutoDodgeTask', 'AutoDodgeTask'],  # 常驻触发任务：出现「闪避」提示时自动按 Shift
         ['src.tasks.AutoBattleTask', 'AutoBattleTask'],  # 常驻触发任务：锁敌、靠近并长按左键；提示仍由化解/闪避处理
-        ['src.tasks.AudioWarningTask', 'AudioWarningTask'],  # 常驻触发任务：监听黄色攻击预警音（影子模式，不发键鼠）
     ],
 }

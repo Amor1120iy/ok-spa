@@ -406,35 +406,6 @@ msgstr "最近匹配"
 msgid "Step Timeout (s)"
 msgstr "每次翻页、返回或领取回执的时限。"
 
-msgid "Audio Warning"
-msgstr "声音预警"
-
-msgid ""
-"Listens to game audio for the yellow attack warning cue and logs it. Shadow "
-"mode only: no keys or clicks are sent."
-msgstr "监听游戏音频中的黄色攻击预警音并记录。影子模式：不会发送任何按键或点击。"
-
-msgid "Cooldown (s)"
-msgstr "冷却时间（秒）"
-
-msgid "Process Name"
-msgstr "进程名"
-
-msgid "Minimum audio match score (0-1). Default 0.8."
-msgstr "判定为预警音所需的最低音频匹配分（0-1），默认 0.8。"
-
-msgid "Minimum seconds between two logged warning detections."
-msgstr "两次记录预警之间的最小间隔秒数。"
-
-msgid "Audio is captured only from this game process and its children."
-msgstr "只采集这个游戏进程及其子进程的声音。"
-
-msgid "Last Warning"
-msgstr "最近预警"
-
-msgid "Detections"
-msgstr "检出次数"
-
 msgid "Auto Battle"
 msgstr "自动战斗"
 
@@ -769,8 +740,8 @@ msgid ""
 msgstr "识别到剧情跳过按钮时自动点击，仅在游戏窗口处于前台时生效。"
 
 msgid ""
-"Minimum template-matching confidence (0-1) required to accept the story Skip "
-"button."
+"Minimum template-matching confidence (0-1) required to accept the story Skip"
+" button."
 msgstr "判定为剧情跳过按钮所需的最低模板匹配置信度（0-1）。"
 
 msgid "Minimum seconds between two automatic story Skip clicks."
@@ -791,3 +762,15 @@ msgstr "判定为线索收集界面和线索标记所需的最低模板匹配置
 
 msgid "Minimum seconds between two automatic clue clicks."
 msgstr "两次自动点击线索之间的最小间隔（秒）。"
+
+msgid "Daily Automation"
+msgstr "一键日常"
+
+msgid ""
+"One-click daily routine. Currently runs the fully navigable City Estate "
+"ordinary-income module, shares its fail-closed claim guard, and succeeds "
+"only after returning to the main screen with no unresolved claim. "
+"Foreground, Simplified Chinese UI and 16:9 only."
+msgstr ""
+"一键执行日常流程。目前运行可完整自动导航的城市地产普通收益模块，共用其失败即锁定的领取守卫，并且只有返回主界面且没有未确认领取时才视为成功。仅支持前台、简体中文界面与"
+" 16:9。"

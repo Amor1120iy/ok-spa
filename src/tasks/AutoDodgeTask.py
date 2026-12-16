@@ -8,6 +8,8 @@ from src.battle_vision import (
     prompt_region_from_config,
 )
 from src.combat_input import combat_input
+from src.diagnostic_log import record_diagnostic
+from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -98,26 +100,45 @@ class AutoDodgeTask(ForegroundGuard, GameTriggerTask):
     def run(self):
         # Avoid repeated Shift presses while the prompt is still fading out after a dodge.
         cooldown = float(self.config.get("Press Cooldown (s)", 0.8))
-        if time.monotonic() - self._last_press_at < cooldown:
+        now = time.monotonic()
+        if now - self._last_press_at < cooldown:
+            record_poll(
+                self, "cooldown",
+                remaining=round(cooldown - (now - self._last_press_at), 3),
+            )
             return False
         # Foreground-only input: skip when the game is not the active window.
         if not self._is_foreground():
+            record_poll(self, "not_foreground")
             return False
 
         frame = getattr(self, "frame", None)
         if frame is None:
+            record_poll(self, "no_frame")
             return False
         region = prompt_region_from_config(self.config)
         threshold = float(self.config.get("Match Threshold", 0.60))
         match = find_dodge_prompt(frame, threshold=threshold, region=region)
         if match is None:
+            record_poll(
+                self, "no_prompt", interval=1.0,
+                threshold=threshold, region=region,
+            )
             return False
 
+        record_diagnostic(
+            self, "match", prompt="dodge",
+            threshold=threshold, region=region, box=describe_box(match),
+        )
         logger.info(
             f"Dodge prompt icon detected: conf={match.confidence:.2f} "
             f"at ({match.x}, {match.y}) size={match.width}x{match.height}"
         )
         if not self._is_foreground():  # 检测期间切到其他窗口则丢弃结果，也不计入冷却。
+            record_poll(
+                self, "focus_lost_after_match", prompt="dodge",
+                box=describe_box(match),
+            )
             return False
         key = str(self.config.get("Dodge Key", "shift")).strip()
         hold = float(self.config.get("Key Hold (s)", 0.05))
@@ -126,4 +147,8 @@ class AutoDodgeTask(ForegroundGuard, GameTriggerTask):
             self._last_press_at = time.monotonic()
             self.info_set("Last Prompt", "闪避")
             self.log_info(f"Dodge prompt icon detected; pressed {key} to dodge.", notify=True)
+        record_diagnostic(
+            self, "acted", prompt="dodge", action="send_key",
+            key=key, hold=hold, box=describe_box(match), after_sleep=0.05,
+        )
         return True

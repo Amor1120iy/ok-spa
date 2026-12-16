@@ -247,10 +247,11 @@ class TestQuickLaunch(unittest.TestCase):
         running.assert_not_called()
         original.assert_called_once_with(initial_refresh_done=True)
 
-    @patch.object(ql, 'restore_game_window', return_value=12345)
+    @patch.object(ql, 'communicate')
     @patch.object(ql, 'launch_game')
-    @patch.object(ql, 'is_game_running', return_value=True)
-    def test_taskless_disconnected_start_does_not_launch_or_focus(self, running, launch, restore):
+    @patch.object(ql, 'resolve_game_exe', return_value='X:/Shipping.exe')
+    @patch.object(ql, 'is_game_running', return_value=False)
+    def test_taskless_run_switch_launches_missing_game(self, running, resolve, launch, communicate):
         controller = self._controller()
         controller.starting = True
         controller._active_task = None
@@ -258,12 +259,12 @@ class TestQuickLaunch(unittest.TestCase):
         with patch.object(__import__('ok').og, 'device_manager', SimpleNamespace(
                     get_preferred_device=lambda: {'device': 'windows', 'connected': False},
                     uses_child_session=lambda: False)):
-            self.assertFalse(controller.start_device(initial_refresh_done=True))
-        restore.assert_not_called()
-        running.assert_not_called()
-        launch.assert_not_called()
-        controller._wait_until_started_window_stable.assert_not_called()
-        controller._wait_until_device_ready.assert_not_called()
+            self.assertTrue(controller.start_device(initial_refresh_done=True))
+        running.assert_called_once()
+        resolve.assert_called_once()
+        launch.assert_called_once_with('X:/Shipping.exe', None)
+        controller._wait_until_started_window_stable.assert_called_once()
+        controller._wait_until_device_ready.assert_called_once()
 
     @patch.object(ql, 'communicate')
     @patch.object(ql, 'launch_game')

@@ -2,6 +2,8 @@ import math
 import time
 
 from ok import Logger
+from src.diagnostic_log import record_diagnostic
+from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -137,14 +139,21 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
     def run(self):
         # 点击后线索可能还在淡出或等待响应，冷却期内不重复点击。
         cooldown = float(self.config.get("Click Cooldown (s)", 1.0))
-        if time.monotonic() - self._last_click_at < cooldown:
+        now = time.monotonic()
+        if now - self._last_click_at < cooldown:
+            record_poll(
+                self, "cooldown",
+                remaining=round(cooldown - (now - self._last_click_at), 3),
+            )
             return False
         # 只在前台输入：后台游戏等待用户呼出窗口，避免抢焦点或误点。
         if not self._is_foreground():
+            record_poll(self, "not_foreground")
             return False
 
         frame = self.executor.frame
         if frame is None:
+            record_poll(self, "no_frame")
             return False
 
         threshold = float(self.config.get("Match Threshold", 0.8))
@@ -161,6 +170,7 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
         if not interface_box:
             # 已离开线索收集界面，清空记忆；下次进入时同一个位置的新线索仍可点击。
             self._recent_clicks.clear()
+            record_poll(self, "interface_miss", interval=1.0, threshold=threshold)
             return False
 
         frame_height, frame_width = frame.shape[:2]
@@ -168,6 +178,10 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
         if not boxes:
             # 当前界面没有可见线索（或都已收集完），无需点击，也忘掉上一批已消失的图标。
             self._recent_clicks.clear()
+            record_poll(
+                self, "no_clues", interval=1.0, threshold=threshold,
+                interface_box=describe_box(interface_box),
+            )
             return False
 
         now = time.monotonic()
@@ -183,14 +197,27 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
             if not self._was_recently_clicked(box, frame_width, frame_height)
         ]
         if not available:
+            record_poll(
+                self, "all_recent", interval=0.5,
+                visible=len(boxes), recently_clicked=len(self._recent_clicks),
+            )
             return False
 
         box = available[0]
+        record_diagnostic(
+            self, "match",
+            visible=len(boxes), available=len(available),
+            interface_box=describe_box(interface_box), box=describe_box(box),
+        )
         logger.info(
             f"{len(boxes)} unique clue(s) visible on clue-collection screen "
             f"(interface conf={interface_box.confidence:.2f}): next={box} conf={box.confidence:.2f}"
         )
         if not self._is_foreground():  # 匹配期间切到其他窗口则丢弃结果。
+            record_poll(
+                self, "focus_lost_after_match",
+                box=describe_box(box), visible=len(boxes),
+            )
             return False  # 不计入冷却，也不记录本次点击。
         # 模板就是线索标记本身，直接点击匹配框中心。
         self.click_box(box, after_sleep=0.1)
@@ -199,6 +226,12 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
         center_x, center_y = _center(box)
         self._recent_clicks.append(
             (center_x / frame_width, center_y / frame_height, clicked_at)
+        )
+        record_diagnostic(
+            self, "clue_clicked",
+            box=describe_box(box),
+            visible=len(boxes),
+            after_sleep=0.1,
         )
         self.info_set("Last Match", f"{box.confidence:.2f}")
         self.log_info(

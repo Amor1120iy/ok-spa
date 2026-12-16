@@ -5,6 +5,7 @@ from ok import Logger
 
 from src.cardgame.adapter import CardSession
 from src.cardgame.runner import CardGameExit, CardGameRunner
+from src.diagnostic_log import record_diagnostic
 from src.tasks.MyBaseTask import MyBaseTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -50,12 +51,18 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             message = str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
+            record_diagnostic(
+                self, "task_outcome", outcome="card_game_exit", result=False, error=message,
+            )
             return False
         except SystemExit as exc:
             # recog.templates() uses SystemExit for missing/unreadable card files.
             message = str(exc) or "Card Game template files are missing or unusable."
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
+            record_diagnostic(
+                self, "task_outcome", outcome="missing_templates", result=False, error=message,
+            )
             return False
         except Exception as exc:
             logger.exception(exc)
@@ -65,6 +72,10 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             )
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
+            record_diagnostic(
+                self, "task_outcome", outcome="unexpected_error", result=False,
+                error_type=type(exc).__name__, error=str(exc),
+            )
             return False
         if status == "all_cleared":
             message = "Card Game campaign finished: all characters are cleared."
@@ -72,4 +83,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             message = f"Card Game run finished ({status})."
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
+        record_diagnostic(
+            self, "task_outcome", outcome=str(status), result=True, rewards=rewards,
+        )
         return True

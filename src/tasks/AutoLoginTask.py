@@ -1,6 +1,8 @@
 import time
 
 from ok import Logger
+from src.diagnostic_log import record_diagnostic
+from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -52,23 +54,39 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
     def run(self):
         # 点击后登录界面可能还要停留片刻，冷却期内不重复点击。
         cooldown = float(self.config.get("Click Cooldown (s)", 10))
-        if time.monotonic() - self._last_click_at < cooldown:
+        now = time.monotonic()
+        if now - self._last_click_at < cooldown:
+            record_poll(
+                self, "cooldown",
+                remaining=round(cooldown - (now - self._last_click_at), 3),
+            )
             return False
         # 只在前台输入：后台游戏等待用户呼出窗口，避免抢焦点或误点。
         if not self._is_foreground():
+            record_poll(self, "not_foreground")
             return False
 
         threshold = float(self.config.get("Match Threshold", 0.8))
         box = self.find_one(LOGIN_TEMPLATE, threshold=threshold)
         if not box:
+            record_poll(self, "no_match", interval=1.0, threshold=threshold)
             return False
 
+        record_diagnostic(self, "match", box=describe_box(box))
         logger.info(f"Login screen detected: {box} conf={box.confidence:.2f}")
         if not self._is_foreground():  # 匹配期间切到其他窗口则丢弃结果。
+            record_poll(self, "focus_lost_after_match", box=describe_box(box))
             return False  # 不计入冷却。
         # 用户提供的登录界面截图：点一下底部的「CLICK TO START」即可进入游戏。
         self.click_relative(*LOGIN_CLICK_POINT, after_sleep=0.1)
-        self._last_click_at = time.monotonic()
+        clicked_at = time.monotonic()
+        self._last_click_at = clicked_at
+        record_diagnostic(
+            self, "login_clicked",
+            box=describe_box(box),
+            click_point=LOGIN_CLICK_POINT,
+            after_sleep=0.1,
+        )
         self.info_set("Last Match", f"{box.confidence:.2f}")
         self.log_info(
             f"Login screen detected (confidence {box.confidence:.2f}); clicked the screen to enter the game.",

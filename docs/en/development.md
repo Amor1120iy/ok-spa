@@ -76,6 +76,10 @@ Release artifacts are pyappify Windows standalone packages (with an embedded int
 - To release: commit all changes, ensure tests pass, then `git tag v0.2.0` and push the tag. The version comes from the tag; `src/config.py` stays `dev`.
 - There is no local build CLI: the `pyappify` package is the runtime component (`pyappify.exe` is only a placeholder entry point; `python -m pyappify` does not exist), and real builds are produced by `ok-oldking/pyappify-action@master` in CI. Locally you can only validate the YAML (`python -c "import yaml; yaml.safe_load(open('pyappify.yml', encoding='utf-8'))"`); artifacts and update indexes are authoritative from a tag-triggered workflow run.
 
+## GitHub mirror for app updates
+
+`src/update_mirror.py` rewrites pyappify 1.0.28's download entry points at startup (`main.py` calls `install_update_mirror()` and `install_update_mirror_ui()`): `package_update._open` handles the version index JSON and delta/full package downloads, and `package_range.RemoteFile._open` handles ranged reads of the full package. Both rewrite HTTPS URLs on `github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` to the mirror. The mirror input is inserted into the App update card (between the version controls and the changelog) by `install_update_mirror_ui()` wrapping `ok.ui.qt.about.UpdateCard.UpdateCard.__init__`; it is not a Settings entry. Its value is stored separately in `configs/update_mirror.json` (`Config('update_mirror', {'mirror': ''})`), default empty = direct, and is saved 400 ms after typing stops or on focus loss/Enter. The `OK_SPA_UPDATE_MIRROR` environment variable takes precedence (`direct`/`off` disables the mirror). `api.github.com` and MirrorChyan links are not rewritten. If a `pyappify` upgrade renames or changes the signature of these internals, update the wrapper and re-run `tests/TestUpdateMirror.py`.
+
 ## MirrorChyan (optional, not enabled yet)
 
 MirrorChyan requires registering a project to obtain a resource ID (RID) and upload token. This project has neither yet, so:

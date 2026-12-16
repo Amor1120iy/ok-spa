@@ -89,6 +89,7 @@ class TestOkSpaTasks(TaskTestCase):
         self.assertEqual(
             REGISTERED_ONETIME_TASKS,
             [
+                ['src.tasks.AutoDailyTask', 'AutoDailyTask'],
                 ['src.tasks.AutoEstateTask', 'AutoEstateTask'],
                 ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
                 ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
@@ -103,7 +104,6 @@ class TestOkSpaTasks(TaskTestCase):
                 ('src.tasks.AutoResolveTask', 'AutoResolveTask'),
                 ('src.tasks.AutoDodgeTask', 'AutoDodgeTask'),
                 ('src.tasks.AutoBattleTask', 'AutoBattleTask'),
-                ('src.tasks.AudioWarningTask', 'AudioWarningTask'),
             },
         )
 

@@ -5,6 +5,7 @@ from ok import Logger
 
 from src.coffee.adapter import CoffeeSession
 from src.coffee.engine import CoffeeEngine, CoffeeExit
+from src.diagnostic_log import record_diagnostic
 from src.tasks.MyBaseTask import MyBaseTask
 from src.tasks.foreground import ForegroundGuard
 
@@ -49,6 +50,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
         if error:
             self.info_set("Task Result", error)
             self.log_warning(error, notify=True)
+            record_diagnostic(self, "task_outcome", outcome="invalid_config", result=False, error=error)
             return False
         session = CoffeeSession(self)
         try:
@@ -57,6 +59,9 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             message = str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
+            record_diagnostic(
+                self, "task_outcome", outcome="coffee_exit", result=False, error=message,
+            )
             return False
         except Exception as exc:
             logger.exception(exc)
@@ -64,8 +69,13 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
                        "check the game screen before retrying.")
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
+            record_diagnostic(
+                self, "task_outcome", outcome="unexpected_error", result=False,
+                error_type=type(exc).__name__, error=str(exc),
+            )
             return False
         message = "Coffee Workshop run finished."
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
+        record_diagnostic(self, "task_outcome", outcome="finished", result=True, mode=mode)
         return True

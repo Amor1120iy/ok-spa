@@ -6,6 +6,7 @@ from ok import Logger
 from src.estate import (ESTATE, INCOME, EstateAction, EstateRun)
 from src.estate_guard import DEFAULT_PATH, EstateGuard
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
+from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
 from src.tasks.MyBaseTask import MyBaseTask
 from src.tasks.foreground import ForegroundGuard
@@ -144,6 +145,9 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         self.info_set("Task Result", report)
         self.log_info(report, notify=True)
         record_event(type(self).__name__, f"outcome_{run.outcome or 'unknown'}")
+        record_diagnostic(
+            self, "task_outcome", outcome=run.outcome or "unknown", result=bool(run.succeeded),
+        )
         return report
 
     def run(self):
@@ -156,6 +160,9 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
             self.info_set("Task Result", msg)
             self.log_warning(msg, notify=True)
             record_event(type(self).__name__, "blocked_unverified_pending")
+            record_diagnostic(
+                self, "task_outcome", outcome="blocked_unverified_pending", result=False,
+            )
             return False
 
         self._reader = EstateReader(self, float(self.config.get("OCR Threshold", 0.75)))

@@ -111,7 +111,12 @@ _DEFAULT_PROMPT_REGION = DEFAULT_PROMPT_REGION
 # these values, so callers migrate that exact legacy tuple before searching.
 LEGACY_PROMPT_REGION = (0.2, 0.25, 0.8, 0.8)
 _PROMPT_REGION_KEYS = ("Left", "Top", "Right", "Bottom")
-_PROMPT_CONTRAST_SIGMA = 1.0
+# Prompt icons are small and arrive through WGC scaling or compressed video.
+# A light pre-blur followed by a wider high-pass keeps their silhouette
+# distinctive while suppressing codec/sharpening noise that depressed the
+# normalised score below the default threshold on real recordings.
+_PROMPT_CONTRAST_SIGMA = 1.5
+_PROMPT_PREBLUR_SIGMA = 0.5
 
 
 def _vision_profile(array):
@@ -533,7 +538,9 @@ def _prompt_template(path):
     patch = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if patch is None:
         raise FileNotFoundError(f"prompt template is missing: {path}")
-    gray = patch.astype(np.float32)
+    gray = cv2.GaussianBlur(
+        patch.astype(np.float32), (0, 0), _PROMPT_PREBLUR_SIGMA,
+    )
     return gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
 
 
@@ -594,6 +601,7 @@ def find_prompt(frame, kind, threshold=_DEFAULT_PROMPT_THRESHOLD, region=_DEFAUL
         return None
     x0, y0, x1, y1 = bounds
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray = cv2.GaussianBlur(gray, (0, 0), _PROMPT_PREBLUR_SIGMA)
     high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
     search = high_pass[y0:y1, x0:x1]
     best = None

@@ -1,16 +1,19 @@
 from ok import Logger, TriggerTask, communicate
+from src.diagnostic_log import record_diagnostic
+from src.task_diagnostics import TaskDiagnosticsMixin
 
 
 logger = Logger.get_logger(__name__)
 
 
-class GameTriggerTask(TriggerTask):
+class GameTriggerTask(TaskDiagnosticsMixin, TriggerTask):
     """Trigger task whose on/off switch never brings the game forward."""
 
     def enable(self):
         # ok-script's BaseTask.enable() calls interaction.on_run() before
         # queueing the task. A trigger switch only starts background polling,
         # so keep the rest of TriggerTask.enable() and omit that focus call.
+        was_enabled = bool(self._enabled)
         if not self._enabled:
             self._enabled = True
             self.info_clear()
@@ -19,3 +22,7 @@ class GameTriggerTask(TriggerTask):
             logger.info(f'enabled task {self}')
         communicate.task.emit(self)
         self.config['_enabled'] = True
+        record_diagnostic(
+            self, 'task_enabled', was_enabled=was_enabled,
+            enabled=bool(self._enabled), trigger=True,
+        )

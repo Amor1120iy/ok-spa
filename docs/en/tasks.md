@@ -1,6 +1,12 @@
 # Task Development
 
-The repo currently contains ten business tasks: the one-time `AutoEstateTask` (City Estate income), `AutoCoffeeTask` (Coffee Workshop) and `AutoCardGameTask` (Redvine Card Game), plus seven trigger tasks, `AutoLoginTask` (Auto Login), `AutoSkipStoryTask` (Auto Skip Story), `AutoCollectCluesTask` (Auto Collect Clues), `AutoBattleTask` (Auto Battle), `AutoResolveTask` (Auto Resolve), `AutoDodgeTask` (Auto Dodge) and `AudioWarningTask` (Audio Warning).
+The repo currently contains ten business tasks: the one-time `AutoDailyTask` (Daily Automation), `AutoEstateTask` (City Estate income), `AutoCoffeeTask` (Coffee Workshop) and `AutoCardGameTask` (Redvine Card Game), plus six trigger tasks, `AutoLoginTask` (Auto Login), `AutoSkipStoryTask` (Auto Skip Story), `AutoCollectCluesTask` (Auto Collect Clues), `AutoBattleTask` (Auto Battle), `AutoResolveTask` (Auto Resolve) and `AutoDodgeTask` (Auto Dodge).
+
+## Daily Automation (`AutoDailyTask`)
+
+A one-time foreground task. It currently runs the fully navigable **City Estate ordinary-income** module from the HUD, inheriting its settings and claim guard. It returns success only when the module succeeds, confirms a return to the main screen and leaves no unresolved guard. Every run atomically writes a report under `reports/daily/` and keeps the latest 30. Coffee Workshop and Redvine Card Game cannot yet enter from or return to the HUD automatically, and modules requiring templates such as sign-in/mail are not connected. See [Daily Automation](daily.md) for scope, statuses and report format.
+
+Tests: `tests/TestDaily.py` (report aggregation and retention, completed/partial/failed/blocked outcomes, leftover guard, and no retry after a report write failure).
 
 ## City Estate income (`AutoEstateTask`)
 
@@ -56,7 +62,7 @@ The template is currently exported from the 1920×1080 login screenshot only; ma
 
 ## Auto Skip Story (AutoSkipStoryTask, trigger task)
 
-`src/tasks/AutoSkipStoryTask.py` subclasses `GameTriggerTask` and is a default-enabled top-level trigger task (it sets no `trigger_branch`). It polls the frame continuously, uses template matching to detect the story's top-right Skip button, and clicks the button centre to skip the story when the game window is foreground and the cooldown has elapsed. Templates are banked by aspect ratio: 16:9 uses `skip_button_16x9_2304x1296_2164_64.png`, exported from the real 2304×1296 `ok_templates/11.png` annotation at `2164,64,87,61`; the historical 16:10 `skip_button` (`2158,56,102,84` from `ok_templates/5.png`, 2304×1440) remains available. Both load through `template_matching.template_folder = assets/templates`; the matching bank for the current aspect ratio is preferred, with the other bank checked as a compatibility fallback. Each carries its annotated location, so the framework searches only a small area around it rather than the whole frame unconstrained.
+`src/tasks/AutoSkipStoryTask.py` subclasses `GameTriggerTask` and is a default-enabled top-level trigger task (it sets no `trigger_branch`). It polls the frame continuously, uses template matching to detect the story's top-right Skip button, and clicks the button centre when the game window is foreground and the cooldown has elapsed. If the synopsis confirmation dialog then appears, it prioritises the dialog's “跳过剧情” (Skip Story) button to complete the skip. First-step Skip templates are banked by aspect ratio: 16:9 uses `skip_button_16x9_2304x1296_2164_64.png`, exported from the real 2304×1296 `ok_templates/11.png` annotation at `2164,64,87,61`; the historical 16:10 `skip_button` (`2158,56,102,84` from `ok_templates/5.png`, 2304×1440) remains available. The confirmation button uses `skip_story_confirm_button_2560x1440_1460_1088.png`, cropped from a real 2560×1440 screenshot at `1460,1088,427,77`. All templates load through `template_matching.template_folder = assets/templates`.
 
 ### Settings
 
@@ -70,13 +76,13 @@ Validation: `Match Threshold` is a 0-1 number and `Click Cooldown (s)` is a 0-60
 
 ### Behavior
 
-1. The framework schedules `run()` every `trigger_interval = 0.5` seconds.
+1. The framework schedules `run()` every `trigger_interval = 0.15` seconds, shortening the recognition gap when consecutive dialogue changes acts.
 2. Returns `False` while fewer than `Click Cooldown (s)` seconds have passed since the last click, or when the game window is not foreground.
-3. Searches each template in the bank selected for the current frame aspect ratio and keeps the higher-confidence hit; if that bank misses, it checks the compatibility bank. It returns `False` when neither bank matches.
-4. After a hit it confirms the foreground again (losing focus during matching discards the result without starting the cooldown), calls `self.click_box(box, after_sleep=0.1)` to click the button centre, records `Last Match` and the click cooldown, logs a notification and returns `True`.
+3. First looks for the “跳过剧情” button in the second-step confirmation dialog and prioritises it when found, without checking the first-step Skip button. Otherwise it searches each first-step Skip template in the bank selected for the current frame aspect ratio and keeps the higher-confidence hit; if that bank misses, it checks the compatibility bank. It returns `False` when nothing matches.
+4. After a hit it confirms the foreground again (losing focus during matching discards the result without starting the cooldown), calls `self.click_box(box, after_sleep=0.1, move_back=True)` to click the button centre and restore the pointer to its previous position so hover highlighting cannot interfere with the next match, then records `Last Match` and the click cooldown, logs a notification and returns `True`.
 5. If the Skip button stays visible past the cooldown it clicks again; consecutive clicks are always at least the cooldown apart.
 
-The real 16:9 capture has smaller, more compact keycap icons in the prompt band. Native 1920×1080 and 1280×720 offline tests both hit the new bank; these are not stretched 16:10 samples. The historical 16:10 template and its tests remain for compatibility with old frames only.
+The real 16:9 first-step capture has smaller, more compact keycap icons in the prompt band. Native 1920×1080 and 1280×720 offline tests both hit the new bank; these are not stretched 16:10 samples. The confirmation template comes from a native 16:9 2560×1440 capture and matches when the framework scales it to 2304×1296, 1920×1080, 1600×900 and 1280×720; it does not match old story frames that only contain the first-step Skip button. The historical 16:10 first-step template and its tests remain for compatibility with old frames only; the confirmation template is currently calibrated from 16:9 captures only.
 
 ### Tests
 
@@ -85,8 +91,10 @@ The real 16:9 capture has smaller, more compact keycap icons in the prompt band.
 - registration as a default-enabled top-level `TriggerTask`, with the `template_matching` config present;
 - the Chinese `ok.mo` translates the task name, description and setting help texts;
 - default config and threshold/cooldown validation;
-- a template hit clicks the button once and enters the cooldown; no match or non-foreground does not click; losing focus during matching neither clicks nor starts the cooldown;
-- a real `FeatureSet` loads `assets/templates`: the native 16:9 capture hits `skip_button_16x9` at both 1080p and 720p, the old `ok_templates/5.png` still hits the historical `skip_button`, and the task chooses the higher-confidence result without treating the wrong-aspect bank as a hit.
+- a first-step Skip template hit clicks the button once and enters the cooldown; no match or non-foreground does not click; losing focus during matching neither clicks nor starts the cooldown;
+- a confirmation-button hit takes priority over the first-step Skip button and obeys the same foreground re-check and cooldown; losing focus during confirmation matching neither clicks nor starts the cooldown;
+- a real `FeatureSet` loads `assets/templates`: the native 16:9 capture hits `skip_button_16x9` at both 1080p and 720p, the old `ok_templates/5.png` still hits the historical `skip_button`, and the task chooses the higher-confidence first-step result without treating the wrong-aspect bank as a hit;
+- the real 2560×1440 confirmation dialog and its 2304×1296, 1920×1080 and 1280×720 resized frames all hit `skip_story_confirm_button` at the correctly scaled geometry, while old first-step-only story screenshots do not match the confirmation template.
 
 ## Auto Collect Clues (AutoCollectCluesTask, trigger task)
 
@@ -154,7 +162,7 @@ Validation: the region must be 0-1 numbers with `Left < Right` and `Top < Bottom
 
 1. The framework schedules `run()` every `trigger_interval = 0.12` seconds.
 2. Returns `False` while cooling down or when the game window is not foreground.
-3. Calls `find_resolve_prompt(frame, threshold=..., region=...)`. It clips the prompt band, scales it to the chosen bank's reference size, converts to grayscale and applies a Gaussian high-pass for local contrast before running `TM_CCOEFF_NORMED` against the right-button + "化解" template; scores map back to the original frame. Each aspect ratio tests only its own bank. The real 16:9 bank has smaller keycaps and its own feature-band width/high-pass radius; the historical 16:10 bank keeps the old parameters. No match returns `False`; the constant HUD legend is excluded.
+3. Calls `find_resolve_prompt(frame, threshold=..., region=...)`. It clips the prompt band, scales it to the chosen bank's reference size, converts to grayscale, applies a `σ=0.5` Gaussian pre-blur to suppress compression/resampling noise and then a `σ=1.5` Gaussian high-pass for local contrast before running `TM_CCOEFF_NORMED` against the right-button + "化解" template; scores map back to the original frame. Each aspect ratio tests only its own bank. The real 16:9 bank uses smaller keycap templates; the historical 16:10 bank retains the old template sizes. No match returns `False`; the constant HUD legend is excluded.
 4. On a match it rechecks focus and enters `combat_input.prompt_response()`: if Auto Battle is holding left, the button is released first; then `right_click(x, y, after_sleep=0.05)` is sent at the icon centre in normalised coordinates. The cooldown, `Last Prompt` and notification log are recorded, and `run()` returns `True`. Whether the action succeeds or raises, the coordinator resumes the held left attack afterwards.
 
 The 16:9 templates are annotated real captures `ok_templates/7/10/11/12.png`, saved as `assets/battle/resolve_*_2304x1296.png`; the historical 16:10 template remains `assets/battle/resolve_prompt_2304x1440.png`. Both ship with the app, and `Pynput`/`PyDirect` remain real foreground input.
@@ -225,28 +233,6 @@ The old `Move Up/Down/Left/Right Key` and `Aim Dead Zone` settings were removed;
 ### Tests
 
 `tests/TestBattleVision.py` keeps the historical 16:10 real-frame tests and adds real 16:9 screenshots `ok_templates/7..14.png`: 11 and 12 hit the isolated white-bar reticle, 7 and 10 hit the enemy-body dot, 8/9/10/11/12 classify the resolve or dodge icon, and 13/14 plus the main screen produce no lock or skill prompt. The real `FeatureSet` is exercised with the original 2304×1296 frames and 1280×720 downscales, checking returned boxes, confidence and subclass. New `find_combat_hud` tests cover six real 16:9 combat captures, two exploration/story negatives, 720p downscales, five legacy 16:10 positives and a 1280×800 downscale. Three recorded walking false positives that scored about 0.72–0.77 under the old bright-bar detector are now rejected by the grayscale high-pass confirmation and by the HUD gate. `tests/TestMain.py` covers registration/defaults (`Auto Lock=False`, `Lock Loss Grace (s)=1.5`)/validation: with it off, a pending dot without a manual lock causes no click or attack and the task waits; a manual lock holds left; with it on, one middle click occurs without cooldown repeats, left is not held before confirmation, and the hold starts only after confirmation. It covers holding through a brief reticle dropout without a duplicate press, refreshing the grace when the reticle returns, release only after the grace expires or on missing frame/focus loss/pause/destroy; and additionally that a matching reticle cannot start a hold or press the lock key without the HUD, that losing the HUD releases immediately and takes priority over the grace window, and that prompt resumption must re-confirm the HUD. It also covers prompt re-holds starting a fresh window, the full release → action → re-hold event order and exception recovery for Resolve and Dodge. Verification uses real static frames with mocked input and still needs live combat observation; templates live in `assets/battle/` and can be updated for the live UI.
-
-## Audio Warning (AudioWarningTask, trigger task)
-
-`src/tasks/AudioWarningTask.py` is a shadow-mode listener in the Combat Assist branch. It is **disabled by default** and only writes logs/status; it never sends a key or click. Listening starts only after the switch is turned on.
-
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `_enabled` | `False` | Whether listening is on (independent Combat Assist switch) |
-| `Match Threshold` | `0.8` | Minimum audio match score (0-1) |
-| `Cooldown (s)` | `0.6` | Minimum audio-stream seconds between logged warnings, 0-10 |
-| `Process Name` | `SilverPalaceClient-Win64-Shipping.exe` | Capture audio only from this game process and its children |
-
-How it works:
-
-1. `src/audio_capture/` adapts a second channel from ok-nte (GPL-3.0): Windows WASAPI process loopback. `ProcessLoopbackSource(process_name, include_process_tree=True)` reads the target process's audio at 48 kHz on a background thread, so other applications' sound is not mixed in.
-2. `src/audio_warning.py` applies a zero-phase 4th-order 1 kHz high-pass, removes the mean and normalizes each window, then computes FFT normalized cross-correlation against the 25 yellow-attack-warning templates in `assets/audio/yellow_warning_templates.npz` (0.2 s each). Every 25 ms it scores the latest 0.225 s buffer and searches all shifts inside it, so matching does not depend on a fixed phase grid, input keys or the frame.
-3. When the score reaches the threshold and the cooldown has elapsed, a `WarningEvent` is queued. `run()` drains it every 0.1 s and, while the game window is foreground, writes `Last Warning`, `Detections` and a log entry, then returns `True`. If the listener thread exits with an error, the task logs it and retries after 5 seconds.
-4. `tools/build_audio_warning_templates.py` generates the templates offline from the 25 warning points confirmed in the four recordings; other sounds in those files are not used as templates.
-
-Validation limits: offline replay of the four recordings finds all 25 template events at thresholds 0.45-0.80, while the two red-warning successful-dodge clips peak at 0.271 on non-warning windows with no false positives. These are the same clips used to build the templates, so this is in-sample validation; live listening and unseen moves remain in the shadow-observation stage.
-
-Tests in `tests/TestAudioWarningTask.py` cover shift-tolerant matching and silence rejection, cooldown measured in audio-stream time, registration as a disabled-by-default trigger, config validation, log/status-only hits with no input calls, dropping hits out of focus, backoff restart after a dead listener, and stopping the listener on disable.
 
 ## Adding a Task
 

@@ -18,6 +18,7 @@ from src.battle_vision import (
 
 
 IMAGES = Path(__file__).resolve().parent / "images"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def _read(name):
@@ -27,7 +28,27 @@ def _read(name):
     return frame
 
 
+def _read_fixture(name):
+    frame = cv2.imread(str(FIXTURES / name), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise FileNotFoundError(FIXTURES / name)
+    return frame
+
+
 class TestBattleVision(unittest.TestCase):
+    def test_resolve_prompt_survives_compressed_video_capture(self):
+        # A frame from the player's 1920x1080 QQ recording.  The old tight
+        # high-pass scored this visible prompt at about 0.59, just under the
+        # unchanged 0.60 threshold, so AutoResolveTask never clicked.
+        frame = _read_fixture("recorded_resolve_1920x1080.jpg")
+        found = find_resolve_prompt(frame)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.kind, "resolve")
+        self.assertEqual((found.frame_width, found.frame_height), (1920, 1080))
+        self.assertGreater(found.confidence, 0.65)
+        self.assertEqual((found.x, found.y, found.width, found.height), (940, 690, 47, 61))
+        self.assertIsNone(find_dodge_prompt(frame))
+
     def test_blank_and_red_frames_have_no_target(self):
         blank = np.zeros((300, 400, 3), dtype=np.uint8)
         self.assertIsNone(find_locked_marker(blank))

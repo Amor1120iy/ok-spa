@@ -4,7 +4,6 @@ from unittest.mock import Mock, patch
 
 from src import game_focus
 from src.tasks.AutoBattleTask import AutoBattleTask
-from src.tasks.AudioWarningTask import AudioWarningTask
 from src.tasks.AutoDodgeTask import AutoDodgeTask
 from src.tasks.AutoLoginTask import AutoLoginTask
 from src.tasks.AutoSkipStoryTask import AutoSkipStoryTask
@@ -158,7 +157,6 @@ class TestTriggerSwitchFocus(unittest.TestCase):
     def test_all_registered_triggers_use_non_focusing_base(self):
         for task_class in (
             AutoBattleTask,
-            AudioWarningTask,
             AutoDodgeTask,
             AutoLoginTask,
             AutoSkipStoryTask,
