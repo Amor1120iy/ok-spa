@@ -1,59 +1,59 @@
-# City Estate Income (AutoEstateTask)
+# City Estate Income
 
-`AutoEstateTask` is a one-time task (not a trigger): from the main screen it opens **City Trends → Estate → City Estate**, reads the **ordinary income** panel once, optionally claims it, verifies the receipt, then presses Esc to return to the main screen. The default is a **read-only preview** and never clicks 「当前可领取」.
+City Estate Income (`AutoEstateTask`) recognizes and handles one **ordinary income** payout. It does not process other estate activities or daily features.
 
-## Scope
+The task starts from the game's main screen, enters **City Moves → Estate → City Estate**, and reads the forecast, current balance, and cooldown for ordinary income. **By default it only previews; it does not claim.**
 
-- Simplified Chinese UI and a **16:9 client area** only (calibrated on 1920×1080 and scaled proportionally; a 1924×1134 full-desktop capture is also accepted). Any other aspect (such as 16:10) stops before any keyboard or mouse input, with the reason reported.
-- Requires the game window in the foreground: every action is preceded by a foreground check and a brand-new captured frame.
-- Does not handle milestone rewards, rent/plan stages, or other estate panels—only ordinary income.
+## Before running
+
+- The game is on its main screen with Simplified Chinese UI, visible in the foreground in 16:9.
+- If you plan to claim, first compare the forecast, balance, and cooldown recognized by the task with the actual game screen.
+- Check for an old claim guard. If one exists, follow [Claim Guard](#claim-guard) before trying to claim again.
 
 ## Settings
 
-| Key | Default | Meaning |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `Read Only (No Claim)` | `True` | Only read and report ordinary income; never click 「当前可领取」. Keep this on until the reader has been checked on the live game. |
-| `Accept One Extra Column` | `False` | Accept a receipt whose balance gain is one more than the preview in one column (rounding observed upstream). Enable only after checking the game rules. |
-| `OCR Threshold` | `0.75` | Minimum OCR confidence (0-1) for estate text and numbers. |
-| `Navigation Timeout (s)` | `30.0` | Total seconds allowed to reach the estate page (3-120 s). |
-| `Step Timeout (s)` | `10.0` | Seconds allowed for each page transition, return, or claim receipt (2-120 s). |
+| `Read Only (No Claim)` | On | Reads the forecast and balance, then returns to the main screen. Turn it off to actually claim |
+| `Accept One Extra Column` | Off | After a claim, permits the balance reading to have one more digit column than forecast. Use this only when you have confirmed the difference is rounding in the game; keep it off when unsure |
 
-## Behavior
+OCR thresholds and step timeouts normally need no changes. If recognition is unstable, check aspect ratio, language, UI scale, and image clarity before relaxing thresholds.
 
-1. At start, if an unverified claim guard file exists (see below), the task stops at once without any input.
-2. OCR classifies the current page in fixed regions of a 1920×1080 coordinate space; a page is accepted only after two identical frames with a sane cooldown.
-3. It follows the fixed path `main → Esc → City Trends → Estate → City Estate`, clicking only uniquely identified targets.
-4. On the estate page it reads both ordinary-income preview columns (amount and per-minute rate), both wallet balance columns, and either the cooldown or the 「当前可领取」 label. Missing values stay `None`—they are never guessed or zero-filled.
-5. If on cooldown, not ready, labels conflict, or readings are incomplete, it does not claim and simply returns.
-6. Only when 「当前可领取」 is shown with complete readings does it prepare a claim: on a **fresh frame** it re-checks the page, target uniqueness, and unchanged income state; then it writes the guard file, clicks, and waits for the receipt.
-7. A receipt is accepted only when the preview amount becomes zero, 「当前可领取」 disappears, the rate is unchanged, a cooldown appears and decreases, and the balance change exactly matches the preview in both columns. Otherwise there is no retry and no second click, and the failure is reported.
+## What happens
 
-## Safety guard (`configs/estate-guard.json`)
+1. From the main screen, it opens the estate income screen and reads the current ordinary income state.
+2. In read-only mode it does not click the claim button. It records the result and returns.
+3. In claim mode it checks that the forecast is claimable and the readings agree, then clicks **Claim Available**.
+4. It checks that the balance changes as expected, confirms the cooldown state, then presses `Esc` to return to the main screen.
 
-- Before clicking 「当前可领取」, the pre-claim readings are written atomically to `configs/estate-guard.json`.
-- The guard is cleared only after a verified receipt. If verification times out, the input call raises, the task is stopped, or the app crashes, the guard remains and **blocks all input** on the next run.
-- When blocked, check the in-game balance first; once the result is clear, delete `configs/estate-guard.json` manually and run again.
-- A corrupt or malformed file is treated as an unverified pending claim (fail closed).
+If the screen is unexpected, a number cannot be read, the claim receipt cannot be confirmed, or the game loses focus, the task stops instead of continuing to click. Treat the actual state shown in the game as authoritative.
 
-## Results and failure codes
+## Claim Guard
 
-The task reports through `info_set("Task Result", ...)` and a notification log. Typical `outcome` values:
+Before entering the actual claim phase, the task writes `configs/estate-guard.json`. This guard prevents a second claim while an earlier claim result is still unconfirmed.
 
-- `verified`: receipt verified and returned.
-- `read_only`: read-only preview (default).
-- `skipped`: on cooldown, skipped and returned.
-- `not_ready` / `incomplete`: not ready or incomplete readings, nothing claimed.
-- `state_conflict`: conflicting labels, nothing claimed.
-- `unconfirmed`: receipt after a click was not confirmed; no retry.
-- `not_foreground` / `guard_failed` / `send_error` / `reader_error` / `timeout`: stopped before the action or after an input error; see the result text.
+The guard is kept when:
 
-## Tests
+- waiting for the balance or cooldown to change after a claim times out;
+- the balance change does not match expectations, or the claim result cannot be confirmed;
+- sending the click fails, or the task is stopped or exits abnormally during the claim phase.
 
-- `tests/TestEstate.py`: pure state machine and receipt verification.
-- `tests/TestEstateGuard.py`: guard persistence and fail-closed corruption handling.
-- `tests/TestEstateReader.py`: aspect normalization, number/button uniqueness, and rejection of a rearranging milestone frame.
-- `tests/TestAutoEstateTask.py`: default read-only, validation, guard blocking, fresh-frame confirmation, background refusal, and error handling.
+While the guard exists, further runs of the estate task and Daily Automation are refused without sending any game input. **To recover:**
 
-## Live verification status
+1. Open City Estate manually in the game and check the ordinary income button, balance, and cooldown to determine whether the claim completed.
+2. Fully stop the related tasks before retrying.
+3. After confirming that `configs/estate-guard.json` belongs to this unresolved action, delete that file manually.
+4. Run again in read-only mode first to make sure the screen is recognized correctly, then decide whether to claim.
 
-The OCR regions and click points come from public UI coordinates and are covered by unit tests, but this repository has **not yet completed a live in-game end-to-end run**. For the first use, keep `Read Only (No Claim)` enabled: confirm the reported preview, balance, and cooldown values first, then consider turning off read-only to claim.
+Do not delete the guard just to dismiss the warning. Check the task report, logs, or screenshots first to understand the real in-game state.
+
+## Troubleshooting
+
+- **It did not claim.** `Read Only (No Claim)` is on by default. Make sure you changed the setting used by the task you actually ran: Daily Automation or City Estate Income.
+- **It reports a balance mismatch.** Keep `Accept One Extra Column` off and compare the forecast and received balance manually. Enable it only if the difference is definitely game rounding.
+- **The task stays on one screen.** Check that the game is still in the foreground, not covered or minimized, and uses 16:9. Review the task report and any diagnostic screenshot under `screenshots/`.
+- **It stopped recognizing anything after a game update.** Updates can change UI layouts or fonts and require template recalibration. Keep the screenshot and logs from that run when reporting it.
+
+## Current Verification Scope
+
+The existing logic is mainly tested with real offline screenshots and simulated input. The full claim flow has not been verified end to end in the current live game. Keep the first run read-only, confirm that OCR values are reliable, and then decide for yourself whether to enable claims.

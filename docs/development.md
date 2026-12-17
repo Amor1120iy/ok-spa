@@ -1,97 +1,114 @@
 # 开发与发布
 
-## 开发期 MCP
+本页面向希望运行源码、修改任务、换用新模板或发布版本的贡献者。普通用户只需要阅读[快速开始](getting-started.md)。
 
-ok-spa 使用 ok-script 3 内置的 MCP（Model Context Protocol）服务作为开发期调试接口。它由一个本地 HTTP 端点（默认 `http://127.0.0.1:8765/mcp`）组成，只绑定回环地址，每次启动生成随机 bearer token，连接信息写在 `logs/mcp/connections/<pid>-<port>.json`。
+项目使用 Python 3.12、ok-script 3（`ok-script==3.0.23`）和 PySide6 桌面界面，许可证为 AGPL-3.0-or-later。
 
-- 默认配置：`src/config.py` 的 `mcp.enabled = True`，`port = 8765`，`artifact_directory = 'logs/mcp'`，`retention_days = 7`。关闭时把 `enabled` 改为 `False` 后重启。
-- 运行日志/skill/观测图片、代码运行产物都落在 `logs/mcp/`（已 git 忽略）；run 的日志路径由 `get_run_status` 返回。
-- 普通用户玩游戏不需要也不关心 MCP；MCP 只是让编码代理在**正在运行的应用**上做截图、OCR/数值探测、任务热重载与试跑，避免另起一套窗口和抓屏上下文。
+## 项目结构
 
-### 在应用内启用
+| 路径 | 内容 |
+| --- | --- |
+| `src/config.py` | 应用配置默认值、任务注册与触发分支 |
+| `src/tasks/` | 一次性任务与触发任务 |
+| `src/` | 视觉识别、输入、地产流程、模板分组、更新与诊断等模块 |
+| `assets/` | 战斗、咖啡、卡牌和通用模板资源 |
+| `tests/` | 离线单元/任务测试及 `images/`、`fixtures/` 样本 |
+| `tools/` | 检查脚本和 MCP 调试客户端 |
+| `i18n/` | `zh_CN`、`en_US` 的 gettext 文案 |
+| `docs/` | 中英文文档源文件，由 MkDocs Material 构建 |
+| `.github/workflows/` | 测试、打包、发布和可选上传流程 |
 
-推荐用桌面快捷方式 `ok-spa.lnk`（正常用户完整性）启动 GUI，应用会按配置自动监听。也可以在 GUI「设置 → 基本选项」中打开 **Enable MCP Server**（框架默认关闭，本项目配置文件默认打开）。
-
-手工调试时也可以不经 GUI 启动控制台 MCP：
+## 本地运行
 
 ```powershell
-.\.venv\Scripts\python.exe -m ok mcp --config src.config:config
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt --no-deps
+.\.venv\Scripts\python.exe main_debug.py
 ```
 
-同一个项目同一时间只运行一个 runtime；如果 GUI 已在运行，先退出 GUI 再用命令行启动。不要在开发期用 CUA 或另一份进程去操作正在被 MCP 使用的运行中窗口。
+`.venv/`、`logs/`、`configs/`、`screenshots/`、`cache/` 和构建产物都不应提交。
 
-### 团队/代理约定
+## 任务与设置
 
-仓库根目录 [`AGENTS.md`](https://github.com/yiboTvT/ok-spa/blob/main/AGENTS.md) 要求所有 AI 编码代理从 2026-12-15 起开发期必须走 MCP（截图、OCR、状态探测、任务试跑与状态查询），不要另起 `init_ok` 探测脚本或 CUA 点任务。没有游戏或 CI 环境时，保底验证用 `TaskTestCase` + `tests/images/` 真图测试，并对输入/帧源做 mock，不把向真实游戏发送键鼠的测试放进 unittest。
+- 需要在任务列表手动执行的任务实现 `BaseTask`，在 `src/tasks/` 中按玩法命名，并注册到 `src/config.py` 的 `onetime_tasks`；周期检查的触发任务实现 `TriggerTask`，注册到 `trigger_tasks`。
+- 触发任务中的辅助战斗使用独立触发分支。展示到界面上的开关由任务配置持久化，默认值写在任务类的 `default_config`；面向用户的说明和选项名称通过 gettext 提供。
+- 新增任务、修改任务注册或配置结构后，需要重启应用才能在界面看到；仅修改任务 Python 逻辑时，可在开发运行中重新加载对应模块。
+- 现有任务页面只描述行为和用户可调设置。不要把手牌模板名、特征点坐标、某次对话里的排查结论或内部测试函数写进用户文档；它们若影响使用，应以用户能观察到的行为表达，否则留在源码注释或开发记录中。
 
-### 本仓库的 MCP 客户端
+## 模板与画面资源 {#templates-and-visual-assets}
 
-`tools/mcp_call.py` 是零额外依赖（只用已安装的 `mcp` SDK）的小客户端：
+`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。
+
+- 以真实 **16:9** 截图开发、标定和测试，推荐使用 2304×1296 采集样本，同时兼容 1920×1080 和不低于 1280×720 的常见 16:9 客户区。不要通过拉伸 16:10 截图冒充 16:9 样本。
+- 16:10 模板仅作历史兼容；未重新实拍和标定的旧模板按未适配 16:9 处理。
+- 模板页的「分组」用于整理多个外观样本或不同用途的截图，例如同一线索图标的多个变体。分组保存在 `ok_templates/template_groups.json`，不改变 COCO 标注或图片，也不代表任意新截图都能识别。
+- 调整识别规则后，分别验证正面样本、变体、遮挡、失焦和不匹配画面，确认不会在普通界面上误触发。
+
+## 检查与测试
 
 ```powershell
-$py = '.\.venv\Scripts\python.exe'
-& $py tools\mcp_call.py servers                 # 查看当前连接
-& $py tools\mcp_call.py tools                   # 列出工具与说明
-& $py tools\mcp_call.py skills develop          # 读取 ok-script 开发 skill
-& $py tools\mcp_call.py tasks                   # 列出注册任务与完整 task_id
-& $py tools\mcp_call.py call screenshot           # 保存当前游戏帧，返回绝对路径/尺寸
-'{"source": "(self.width, self.height)"}' | & $py tools\mcp_call.py call run_code -
-& $py tools\mcp_call.py wait <run_id>            # 轮询 get_run_status 到终态
-'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | & $py tools\mcp_call.py call reload_tasks -
+.\.venv\Scripts\python.exe run_tests.py
+.\.venv\Scripts\python.exe .agents\skills\ok-script-i18n\scripts\task_i18n_helper.py check --i18n i18n
+.\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-- 参数传递：无参数工具可省略 JSON 或写 `{}`；带参数工具把 JSON 通过管道传给 `-`（stdin），或存成 UTF-8 文件后传 `@args.json`。Windows PowerShell 5.1 直接传内联 JSON 给原生 exe 会丢失双引号，客户端会给出明确报错提示。
-- `run_code` 的 `source` 在模块级执行：**不要写顶层 `return`**，把返回值写成最后一条表达式。`self` 绑定一个新的 `BaseTask` 实例，可 `await self.ocr(...)`、`self.next_frame()`、读取 `self.width/height` 等；直接改 `self.config` 只影响本次 run。
-- `task_ids` 用 `tasks` 输出里的完整 ID（`src.tasks.XxxTask.XxxTask`），不是短类名；改了任务 Python 代码后先 `reload_tasks`，再 `run_code`/`run_task` 验证。新注册任务或默认配置结构变化需要重启 App。
-- `run_task` 需要 `file_path`（临时任务文件），适合需要完整 reset→verify→run 流程的验证；`run_code` 更快，适合探测。每次只允许一个 run；`stop_task(run_id)` 停 run；`exit_process(reason=...)` 会关闭整个 App。
-- MCP 执行期间一次性任务会停止、触发任务会暂停，结束后恢复——不要在用户正在的战斗中随意发真实键鼠的 `run_code`；探测优先只读。
-- 细节以安装的 `ok-script` 文档为准：`.venv/Lib/site-packages/ok/agent_resources/docs/mcp.md`。
+`tools/check.py` 会把上述检查一起执行。测试必须可离线运行：
 
-### 无 MCP 时的验证
+- 使用 `TaskTestCase` 和 `tests/images/` 中的真实截图；输入、帧源、OCR 和时间等待用 mock 或假实现替换。
+- 不要在 unittest 中向真实游戏发送键鼠输入，也不要依赖正在运行的游戏。
+- 涉及领取、资源消耗和失败恢复的逻辑，至少覆盖成功、超时、读数不一致、前台丢失和重复运行五种情况。
+- 战斗视觉与输入判断优先验证画面条件、冷却、松开和恢复，不要把帧率或固定耗时写进测试假设。
 
-- `tests/TestMain.py` 用 `TaskTestCase` 加载真实截图（`tests/images/main.png`、`resolve_prompt.png`、`dodge_prompt.png`），真实跑 onnxocr/触发任务逻辑，并 mock 输入，确保单测不发真实键鼠。
-- 本机 `.venv` 子进程在 DSH 工作区中可能是 Low 完整性，不能用于真机 WGC/前台输入验证；用桌面快捷方式或正常权限运行时验证。
-- 相关真实抓帧证据和手动验证脚本曾放在 `cache/`（已忽略，不提交）。
+## MCP 开发调试
 
-## 一键检查
+源码运行默认启用项目内置 MCP 供本地调试，发布包默认关闭。它只监听 `127.0.0.1`，每次启动的端口和一次性 bearer token 记录在 `logs/mcp/connections/<pid>-<port>.json`；端口可在主配置中修改。MCP 能读取画面、执行代码和发送输入，不要把 token 或连接文件公开发给不可信的人。
+
+仓库提供了封装客户端：
 
 ```powershell
-.\.venv\Scripts\python.exe tools\check.py
+.\.venv\Scripts\python.exe tools\mcp_call.py servers
+.\.venv\Scripts\python.exe tools\mcp_call.py tools
+.\.venv\Scripts\python.exe tools\mcp_call.py tasks
+.\.venv\Scripts\python.exe tools\mcp_call.py call screenshot
+'{"source": "(self.width, self.height)"}' | .\.venv\Scripts\python.exe tools\mcp_call.py call run_code -
+'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | .\.venv\Scripts\python.exe tools\mcp_call.py call reload_tasks -
+.\.venv\Scripts\python.exe tools\mcp_call.py wait <run_id>
 ```
 
-依次执行：`run_tests.py`（单元测试）→ `.agents/skills/ok-script-i18n/scripts/task_i18n_helper.py check --i18n i18n`（i18n 只读检查）→ `python -m mkdocs build --strict`（文档严格构建）。任一步失败返回非零；用 `--skip-docs` / `--skip-i18n` 可缩短本地循环。
+使用要点：
 
-修改任务/配置文案后，从 `.po` 重新编译 `.mo` 并运行 i18n 检查：
+- Windows PowerShell 5.1 可能吞掉内联 JSON 的引号。带参数的工具请从标准输入传入，或写进 UTF-8 文件后用 `@args.json`；只有 `screenshot` 这类无参数调用可以省略参数。
+- `run_code` 的 `source` 是模块级代码，不能在最外层写 `return`，最后一个表达式就是返回值。`self` 是新的任务实例；修改 `self.config` 只影响本次调用。`ocr()` 等异步方法需要 `await`。
+- `reload_tasks` 接收 `tasks` 返回的完整 ID（`模块.类`），不是短类名。新增任务注册或配置结构变化仍需重启应用。
+- `run_task`、`run_code` 期间，一次性任务会暂停、触发任务会暂停，结束后恢复；一次只能跑一个 run。用 `stop_task` 结束本次运行，`exit_process` 会退出整个应用并关闭界面，应谨慎使用。
+- 需要原始画面用 `screenshot`，需要完整日志则读取 `get_run_status` 返回的 `log_path` 指向的 `run.log`。不要在 MCP 运行期间通过桌面自动化同时操作同一个窗口。
+- 真机 WGC 抓屏和 Pynput/PyDirect 输入应在普通用户的交互桌面会话中运行。受限沙箱、低权限子进程或没有桌面的 CI 不能用于真机取键鼠验证。
+- 优先使用 MCP 做探测与验证，不要再另建直接启动 `init_ok` 的探测脚本。
+
+## 多语言与文档
+
+修改任务名称、配置项说明或面向用户的提示文案时，同步更新 `i18n/zh_CN/LC_MESSAGES/ok.po` 与 `i18n/en_US/LC_MESSAGES/ok.po`，再生成对应 `ok.mo`。可用项目检查脚本核对遗漏：
 
 ```powershell
-.\.venv\Scripts\python.exe -c "import polib; [polib.pofile(p).save_as_mofile(p[:-3]+'.mo') for p in ['i18n/zh_CN/LC_MESSAGES/ok.po','i18n/en_US/LC_MESSAGES/ok.po']]"
 .\.venv\Scripts\python.exe .agents\skills\ok-script-i18n\scripts\task_i18n_helper.py check --i18n i18n
 ```
 
-## 打包与发布
+文档改动要同步更新 `README.md`、`README_en.md`、`docs/*.md` 和 `docs/en/*.md`，涉及导航时检查 `docs/mkdocs.yml`。写完后必须通过严格构建，避免失效链接、未定义锚点和只更新一种语言的页面。
 
-发布产物是 pyappify 的 Windows 独立包（内含解释器与依赖），源码运行不会自动更新。
+```powershell
+.\.venv\Scripts\python.exe -m mkdocs build --strict
+```
 
-- `pyappify.yml`：`uac: true`（游戏需正常权限才有 WGC/真实输入）、图标 `icons/icon.png`、主脚本 `main.py`、依赖 `requirements.txt` 以 `--no-deps` 安装、`use_pythonw: true`、`show_add_defender: true`；当前 profile 为 Global，更新源仅 GitHub Releases `yiboTvT/ok-spa`。不设置 `git_url`（pyappify-action 会自动打包本地检出文件，而不是克隆更新仓库）。
-- `.github/workflows/build.yml`：仅在推送 `v*` tag 时触发：检出 → Python 3.12 → 安装 `--no-deps` 锁定依赖 → 跑 `run_tests.py` → 设 `APP_VERSION`（tag 去掉前缀 `v`）→ `ok-oldking/pyappify-action@master`（`add_version_name: true`、`package_update: true`）→ 用 `softprops/action-gh-release@v2` 上传 `pyappify_dist/*` 到 GitHub Releases。
-- 发布步骤：先确保 main 分支测试通过并提交全部改动，然后 `git tag v0.2.0` 并推送 tag；也可在 GitHub 仓库用 Release/Tag 发布，工作流负责构建。版本号来自 tag，不需要手改 `src/config.py` 的 `dev`。
-- 本地无法直接打包：`pyappify` 依赖包是运行时组件（`pyappify.exe` 只是占位入口，没有 `python -m pyappify` CLI），真正的构建由 CI 里的 `ok-oldking/pyappify-action@master` 完成。本地只能校验 YAML 语法（`python -c "import yaml; yaml.safe_load(open('pyappify.yml', encoding='utf-8'))"`），产物与更新索引以 tag 触发的工作流为准。
+## 打包、更新与发布
 
-## 应用更新镜像站
+- `pyappify.yml` 定义 Windows 独立包、随包 Python、图标与 GitHub Releases 更新源；`pyappify` 是运行时组件，本地没有独立打包 CLI，不要假设 `python -m pyappify` 可用。
+- 推送 `v*` 标签后，`.github/workflows/build.yml` 会运行测试并通过 `ok-oldking/pyappify-action@master` 打包，发布全量压缩包、安装程序和更新描述等资产，客户端据此自动更新。源码运行不会自动更新。
+- 不要伪造版本号或随意创建发布标签。正式发布需要真实版本变更和可下载的 Release 资产。
+- GitHub 下载较慢时，用户可在关于页配置 GitHub Mirror；检查版本列表仍访问 `api.github.com`。相关环境变量为 `OK_SPA_UPDATE_MIRROR`，持久化在 `configs/update_mirror.json`。
+- MirrorChyan 发布为可选项，需要申请资源 ID 并配置 `vars.MIRRORCHYAN_RID` 与 `secrets.MirrorChyanUploadToken`；目前尚未开通，未配置时相关上传工作流会自动跳过。
+- 远端 GitHub 推送受限时可使用 `gh api` 或等价认证方式，不要为此改写提交历史或泄露凭据。
 
-`src/update_mirror.py` 在启动时（`main.py` 调用 `install_update_mirror()` 与 `install_update_mirror_ui()`）改写 pyappify 1.0.28 的下载入口：`package_update._open` 统一负责版本索引 JSON 与增量/全量包下载，`package_range.RemoteFile._open` 负责分段读取全量包，两者都会把 `github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` 的 HTTPS 地址改成镜像地址。镜像输入框由 `install_update_mirror_ui()` 包装 `ok.ui.qt.about.UpdateCard.UpdateCard.__init__` 插入 App update 卡片（版本控件与更新日志之间），不是设置页条目；输入值单独存在 `configs/update_mirror.json`（`Config('update_mirror', {'mirror': ''})`），默认空 = 直连，输入停止 400ms 或失焦/回车即保存；环境变量 `OK_SPA_UPDATE_MIRROR` 优先（`direct`/`off` 表示关闭）。`api.github.com` 与 MirrorChyan 链接不改写。升级 `pyappify` 后若上述内部函数改名或签名变化，需要同步调整包装层并重跑 `tests/TestUpdateMirror.py`。
+## 提交前检查
 
-## Mirror酱（可选，当前未开通）
-
-Mirror酱需要先在 [MirrorChyan](https://mirrorchyan.com/) 注册项目，获得 resource ID（RID）与上传 token。本项目尚未开通，因此：
-
-1. `pyappify.yml` 的 `update.sources` 不包含 mirrorchyan 源（否则更新检查会查不到资源）。
-2. `.github/workflows/mirrorchyan.yml` 的上传 job 带 `if: ${{ vars.MIRRORCHYAN_RID != '' }}`（GitHub 不允许在 job `if` 中直接引用 secrets），未配置 RID 时自动跳过；配置后在 `v*` tag 推送或手动 `workflow_dispatch` 时上传。工作流用 `vars.MIRRORCHYAN_RID` 作为 rid、`secrets.MirrorChyanUploadToken` 作为上传 token（RID 已填但 token 缺失时上传步骤会报错）；`vars.MIRRORCHYAN_OS` / `vars.MIRRORCHYAN_ARCH` 可选，缺省为 `win` / `x64`，按 MirrorChyan 后台要求填写。`.github/workflows/mirrorchyan_release_note.yml` 在 Release 编辑/发布或手动触发时同步更新说明，同样依赖 RID 配置。
-3. 接入步骤：注册项目 → 在 GitHub 仓库 Settings → Secrets and variables → Actions 配置 `vars.MIRRORCHYAN_RID`、`secrets.MirrorChyanUploadToken` → 在 `pyappify.yml` 的 `update.sources` 顶部加 `- type: mirrorchyan` / `rid: <RID>` → 在 `src/config.py` 取消注释对应 `mirrorchyan_rid` → 下次 tag 发布自动上传。
-
-## 变更检查清单
-
-- 单测/文档/i18n：`tools/check.py` 全绿。
-- 改了任务或触发逻辑：用 MCP `reload_tasks` + `run_code`（或 `run_task`）在真实应用里只读探测/验证，再在游戏里人工确认。
-- 不要提交 `.venv/`、`cache/`、`logs/`、`screenshots/`、`site/`、`configs/`、`pyappify_dist/` 等运行产物。
-- 发版前确认 `AGENTS.md`、中英文 README 与 docs 与配置一致。
+确认 `git status` 只包含预期的源码、测试、文案与文档，不提交运行产物或个人配置。然后运行 `tools/check.py` 或上面三项独立检查，并核对本次变更的用户文档与英文翻译一致。许可证全文见仓库根目录 `LICENSE`，第三方来源与原始许可见 `third_party/`。

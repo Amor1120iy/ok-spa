@@ -1,62 +1,47 @@
 # Quick Start
 
-## 1. Requirements
+This page helps you install ok-spa on Windows and run your first task with a clear understanding of what it does.
 
-- Windows 10 / 11
-- Python 3.12 (commands below use `.venv\Scripts\python.exe` directly; activating the venv is unnecessary)
-- The target game runs as a desktop window; no emulator or Android tooling is required
+## Download and install
 
-## 2. Install Dependencies
+1. Open [ok-spa Releases](https://github.com/yiboTvT/ok-spa/releases/latest) and download the latest Windows package.
+2. Choose either the installer (`setup`) or the full archive (`full`). Release packages already include the Python runtime and dependencies needed to run the app.
+3. With the installer, follow the setup wizard. With the full archive, extract it completely to a folder where you have write permission; do not run it from inside the archive preview.
+
+## First run
+
+1. **Launch the game and log in.** Enter the main screen first so you can check that screen recognition and input work correctly.
+2. **Open ok-spa.** The app only shows its own window. It does not start, restore, or bring the game to the foreground when it opens.
+3. **Check basic settings.** If the game is not installed in a default location, set `Game Path` in [Game Launch settings](configuration.md#game-launch-and-path). Keep the game UI in Simplified Chinese, at a client resolution of at least 1280×720, with a 16:9 aspect ratio.
+4. **Review task switches.** Background trigger tasks are enabled by default on the Tasks page. For your first run, turn off anything you do not need right now and leave only what you are ready to watch.
+5. **Run a task.** For background assistance, enable the relevant trigger task and keep the game in the foreground. To run Daily, Estate, Coffee, or Card Game, select the one-time task from the task list and start it.
+
+## Pause, resume, and stop
+
+| Action | Effect |
+| --- | --- |
+| `F9` | Start, pause, or resume task execution |
+| `Ctrl+Alt+F8` | Stop the current run and clear the queue of pending one-time tasks |
+| Stop button on the task page | Stop the task that is currently running |
+
+Pausing releases any keyboard key or mouse button held by a task. Use Stop when you want to end a run completely; switching or minimizing the game window is not a substitute.
+
+## Keeping runs stable
+
+- Run both the game and ok-spa in a normal desktop session. A restricted sandbox, low-integrity process, or session without an interactive desktop may not be able to capture the game or send input.
+- Keep the game in the foreground while automation is active. Some features work only when the game window is visible, and background trigger tasks do not operate the game while another window is focused.
+- Do not take over the mouse and keyboard during a run. Run one one-time task at a time, and enter Coffee Workshop or Redvine Card Game manually before starting its task.
+- For a first run, start with a **read-only preview** or a feature that is off by default. City Estate Income previews without claiming, and Redvine Card Game skips reward claims by default.
+
+## Run from source
+
+Running from source is intended for development and debugging. A source checkout does not update itself like a release package, and MCP debugging is enabled only for development.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple/ --no-deps --upgrade -r requirements.txt
-```
-
-Notes:
-
-- `requirements.txt` pins ok-script 3.0.23 and all transitive dependencies; install with `--no-deps` to avoid re-resolving.
-- If pip stalls while collecting metadata, use a PyPI mirror or resolve wheel URLs through the PyPI JSON API and install offline.
-- OpenVINO is optional; OCR also runs on CPU.
-
-## 3. Start Debug Mode
-
-```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt --no-deps
 .\.venv\Scripts\python.exe main_debug.py
 ```
 
-- `src/config.py` already presets the game executable `SilverPalaceClient-Win64-Shipping.exe`, so the app finds its window automatically; clear the `exe` list in settings to pick a window manually.
-- Start **City Estate Income** from the task list to preview the current estate income (read-only by default, no claim); **Coffee Workshop** offers Daily, Fast and Peak modes (start it after entering the in-game workshop; see [Coffee Workshop](coffee.md)); **Redvine Card Game** starts on the card-game screen (skips rewards by default; see [Redvine Card Game](cardgame.md)). These foreground tasks occupy the real mouse and must not be started together.
-- Task screenshots go to `screenshots/` (cleared on each launch); debug logs are written to `logs/ok-script.log`. Connection recovery events go to `logs/ok-spa-events.jsonl`; OCR failure frames go to `logs/ocr-failures/`, capped at 20 images with a one-minute rate limit. Structured diagnostics for every task go to `logs/ok-spa-diagnostics.jsonl`: task enable/disable and one-time run results, why each trigger poll returned (not foreground, cooldown, no frame, prompt not found, and so on), key state transitions, input calls, and template/OCR match counts. Repeated high-frequency reasons are rate-limited and report a `suppressed` count. The file rotates at 1 MB with two backups; it never records OCR or typed text, screenshots, or absolute paths, and a logging failure never interrupts a task.
-- Create Desktop/Start Menu shortcuts manually with `powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_shortcut.ps1`. They target the base Python runtime's `pythonw.exe` and load the venv packages through `tools\run_ok_spa.pyw`, instead of running `.venv\Scripts\pythonw.exe` directly: workspace files carry a Low integrity label, which would start the app at Low integrity and make WGC fail with `E_ACCESSDENIED` while real mouse input is blocked by the system. The app never creates or updates shortcuts automatically on launch (ok-script's two shortcut switches are forced off on every start).
-
-## 4. Run Tests
-
-```powershell
-.\.venv\Scripts\python.exe run_tests.py
-# or a specific test file
-.\.venv\Scripts\python.exe -m unittest tests.TestMain -v
-# unit tests + i18n check + strict docs build in one go
-.\.venv\Scripts\python.exe tools\check.py
-```
-
-`run_tests.ps1` does the same; if PowerShell execution policy blocks `.ps1` scripts, use `.\.venv\Scripts\python.exe run_tests.py`. If you activated the venv yourself, `python run_tests.py` also works.
-
-Tests initialize onnxocr on CPU/OpenVINO and run real OCR on `tests/images/main.png`; the first run takes a few seconds to load models. No game window is needed.
-
-The development MCP server is enabled by default in the GUI (loopback only). After launching the app, `.\.venv\Scripts\python.exe tools\mcp_call.py tasks` lists registered tasks and `call run_code` / `wait` can be used for probes; see [Development and Release](development.md).
-
-## 5. Preview Docs (Optional)
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple/ -r requirements-docs.txt
-.\.venv\Scripts\python.exe -m mkdocs serve
-```
-
-Open `http://127.0.0.1:8000/`; strict build check: `.\.venv\Scripts\python.exe -m mkdocs build --strict`.
-
-## 6. Next
-
-- Launch the app from a normal-integrity (Medium/High) desktop session: WGC capture on the real game is verified; window-message clicks do not work in this game, so only foreground real input via `Pynput`/`PyDirect` is configured; the game is brought to the foreground and uses the real mouse while operating. See [App configuration](configuration.md) for details.
-- Add new tasks and tests per [Task development](tasks.md).
-- To release, push a `v*` tag; `build.yml` packages the app and publishes it to GitHub Releases, and clients auto-update from the GitHub source in `pyappify.yml`. MirrorChyan requires a separate resource ID and upload token; see [Development and Release](development.md).
+To edit templates, run tests, or debug through MCP, continue with [Development and Release](development.md). Once you know how the tasks behave, choose one from [Tasks at a Glance](tasks.md).

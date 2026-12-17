@@ -1,44 +1,49 @@
-# Coffee Workshop (AutoCoffeeTask)
+# Coffee Workshop
 
-`AutoCoffeeTask` is a one-time task that runs the Coffee Workshop shift in *Silver Palace*: it recognises the current screen, serves customers, prepares drinks, handles the mini-games and claims rewards. The task logic is ported from the MIT-licensed [silverpalace-auto](https://github.com/Gloaming02/silverpalace-auto); its recognition assets come from that project's `coffee/ui.npz`. The upstream licence is preserved in [`third_party/silverpalace-auto/LICENSE`](https://github.com/Gloaming02/silverpalace-auto/blob/main/LICENSE).
+Coffee Workshop (`AutoCoffeeTask`) automates coffee service: it reads customer orders, prepares drinks, handles heat or milk-foam minigames when required, and completes settlement and reward collection.
 
-## Scope
+Enter the Coffee Workshop service screen manually before starting this task. It does not find the entrance from the main screen. Once enabled and running, it actually consumes in-game service opportunities and claims rewards, but it **never buys stamina or refills it with other resources**.
 
-- Supports only the **Simplified Chinese UI**, a **16:9 game client area**, and a game window in the foreground. Recognition and clicks use a 1920×1080 reference with proportional scaling for other 16:9 resolutions; 1924×1134 frames with a title bar are also accepted.
-- Uses `Pynput` / `PyDirect` foreground input and occupies the real mouse and keyboard while running. Stop the task before using the computer for anything else.
-- It does not launch the game, enter the workshop or handle the tutorial. Unlock Coffee Workshop in-game first.
-- Coffee Workshop and Redvine Card Game are separate on-demand foreground tasks; do not start them at the same time.
+## Before running
 
-## Settings
+- Coffee Workshop is unlocked and the game is on its service screen.
+- The game is in Simplified Chinese, in the foreground, at 16:9 with a client resolution of at least 1280×720.
+- Do not take over the mouse or keyboard during the run, and do not run another one-time task at the same time.
+- Make sure you have enough stamina for the number of rounds you expect. Check your current state yourself if you only want to finish remaining attempts.
 
-The UI label is translated as Coffee Workshop's **模式 / Mode**; the canonical key in the config file is `Mode`.
+## Service modes
 
-| `Mode` | UI label | Behaviour |
+Choose a mode under `Mode` in the task configuration. The default is **Daily**.
+
+| Mode | How it works | When it ends |
 | --- | --- | --- |
-| `Daily` | Daily | Completes each Daily shift that has not reached full stars; ends normally when none remain |
-| `Fast` | Fast | Loops the Daily fast-clear flow: after 5 cups, exits operation, settles and claims rewards, until stamina runs out |
-| `Peak` | Peak | Loops a complete Peak shift, handling the score screen and rewards, until stamina runs out |
+| Daily | Serves customers through the daily flow, handles non-full-star daily stages, and plays minigames automatically | Ends normally when there are no more daily stages to run |
+| Fast | Serves in quick rounds of 5 cups, settles and claims rewards, then starts another round | Cancels and stops when an insufficient-stamina prompt is detected |
+| Peak | Repeats the complete peak-service flow: customers, preparation, minigames, settlement, and rewards | Cancels and stops when an insufficient-stamina prompt is detected |
 
-`validate_config` rejects any other value before the task starts. In every mode the task **never buys or restores stamina**: when it detects an insufficient-stamina or replenishment prompt such as "空闲行程补充", it clicks Cancel, records the reason and stops. That result is reported as failure rather than silently continuing.
+In every mode, the task never clicks to buy or replenish stamina or exchange other resources for it. If a refill prompt appears, it cancels and stops rather than consuming resources to continue.
 
-## Behaviour
+## What it handles automatically
 
-1. Before every frame capture, click and key press it checks that the task has not stopped, the game is foreground and the executor is not paused. Losing focus, pausing, stopping or failing to capture aborts input.
-2. The vision module uses bundled templates to recognise menus, the start button, customer orders, rewards and stamina prompts; colour thresholds track progress during the shift.
-3. The engine advances orders, serving, settlement and the loop according to the recognised screen. When Space must be held for heat or foam control, a `finally` block releases it even if capture, a stop check or an input call raises.
-4. A normal finish reports completion and returns success. Insufficient stamina, a screen unchanged for roughly 28 seconds, reaching the safety limit for operations, losing focus and similar stop conditions return failure, writing `Task Result` / `Coffee Reason` and the log. UIDs are redacted in logs.
-5. On exit, a diagnostic screenshot of an unexpected screen is saved to `screenshots/` when possible; a failed save does not change the result.
+- Recognizes the workshop menu, customer orders, drink recipes, service progress, settlement, and reward screens.
+- Prepares and delivers drinks for orders, and plays heat, milk-foam, and similar minigames that need manual input.
+- Claims available rewards at the end of a round and decides whether to continue according to the selected mode.
+- Releases keys held during the task, such as a long-press on Space during a minigame, when execution is paused or stopped or the game loses focus.
 
-## Code and assets
+## When the task stops
 
-- `src/tasks/AutoCoffeeTask.py`: ok-script entry point, settings validation and result handling.
-- `src/coffee/adapter.py`: foreground checks, capture scaling, input, timing and logging adapter.
-- `src/coffee/engine.py`, `src/coffee/vision.py`: the upstream shift state machine and vision code ported for ok-script.
-- `assets/coffee/ui.npz`: screen-location assets; `third_party/silverpalace-auto/LICENSE` preserves the upstream MIT licence.
+These conditions are not treated as normal completion. The task stops or waits for manual inspection:
 
-## Tests and verification
+- the game loses focus, is minimized, or the screen no longer shows that it is inside the workshop;
+- you pause the executor or turn off the coffee task;
+- stamina is insufficient or a refill prompt appears;
+- the screen makes no progress for a long time, actions keep failing, or a key screen or order cannot be identified confidently;
+- the task reaches its step or retry limit for preventing loops.
 
-- `tests/TestCoffeeFeature.py` covers menu recognition, Daily completion, the Fast loop, Peak, cancel-only insufficient stamina, timeouts, Space release and other engine paths with synthetic frames and a fake clock.
-- `tests/TestCoffeeTask.py` covers registration, mode validation and translations, capture aspect handling, foreground checks, key/click arguments, UID redaction, exception results and i18n.
+When stopping, the task normally keeps a screenshot or log so you can see where it stopped. Check the actual game state and restart from the matching screen rather than running it repeatedly without knowing why it stopped.
 
-All of this is **offline unit testing**. The recognition assets come from upstream and are used in that project, but this repository has not yet run the task end-to-end on the live current game version or verified every resolution and dynamic screen. Keep the game foreground on first use and watch the log; stop the task if something looks wrong, then recalibrate templates or coordinates from a fresh capture.
+## Tips and limitations
+
+- For your first run, enter the service screen and watch one round to confirm the task recognizes your UI and settings correctly.
+- Changing game resolution, UI scale, or language may require recalibrating templates. Aspect ratios other than 16:9 are outside the supported scope.
+- Current checks mainly use offline screenshots, OCR data, and simulated input; the full flow has not been tested over long live sessions in the current game version. Reward amounts, stamina costs, and event rules are governed by what the game actually shows.

@@ -1,96 +1,114 @@
 # Development and Release
 
-## Development MCP
+This guide is for contributors who run from source, modify tasks, update templates, or publish releases. If you only want to use ok-spa, start with [Quick Start](getting-started.md).
 
-ok-spa uses ok-script 3's built-in MCP (Model Context Protocol) server as its development-time debugging interface. It exposes a local HTTP endpoint (default `http://127.0.0.1:8765/mcp`) bound to loopback only, generates a random bearer token per launch, and writes the connection info to `logs/mcp/connections/<pid>-<port>.json`.
+The project uses Python 3.12, ok-script 3 (`ok-script==3.0.23`), and a PySide6 desktop UI. It is licensed under AGPL-3.0-or-later.
 
-- Defaults in `src/config.py`: `mcp.enabled = True`, `port = 8765`, `artifact_directory = 'logs/mcp'`, `retention_days = 7`. Set `enabled` to `False` and restart to disable it.
-- MCP logs, skills, observation images and run artifacts live under `logs/mcp/` (git-ignored); `get_run_status` returns the run's log path.
-- Regular players never need MCP. It lets coding agents inspect the **already running** app (screenshot, OCR/state probes, hot reload and test runs) instead of starting another window/capture context.
+## Project layout
 
-### Enabling in the app
+| Path | Contents |
+| --- | --- |
+| `src/config.py` | App defaults, task registration, and trigger branches |
+| `src/tasks/` | One-time and trigger task classes |
+| `src/` | Vision, input, estate, template-group, update, and diagnostic modules |
+| `assets/` | Combat, coffee, card game, and shared template resources |
+| `tests/` | Offline unit/task tests plus `images/` and `fixtures/` samples |
+| `tools/` | Validation and MCP client scripts |
+| `i18n/` | Gettext catalogs for `zh_CN` and `en_US` |
+| `docs/` | Chinese and English MkDocs Material sources |
+| `.github/workflows/` | Test, package, release, and optional upload workflows |
 
-Launch the GUI through the desktop shortcut `ok-spa.lnk` (normal user integrity); the app starts the server automatically from config. The GUI switch is **Settings → Basic Options → Enable MCP Server** (off by default in the framework; enabled in this project's config file).
-
-For a console-only session:
+## Local setup
 
 ```powershell
-.\.venv\Scripts\python.exe -m ok mcp --config src.config:config
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt --no-deps
+.\.venv\Scripts\python.exe main_debug.py
 ```
 
-A project can run only one runtime at a time; close the GUI before starting the console server. Do not drive the same running window with CUA or another process while MCP is using it.
+Do not commit `.venv/`, `logs/`, `configs/`, `screenshots/`, `cache/`, or build output.
 
-### Agent rules
+## Tasks and settings
 
-The repository-root [`AGENTS.md`](https://github.com/yiboTvT/ok-spa/blob/main/AGENTS.md) requires AI coding agents to use MCP for development-time screenshots, OCR/state probes, task runs and status queries since 2026-12-15—no ad-hoc `init_ok` probe scripts and no CUA clicking in the running app. Without the game (CI), validate with `TaskTestCase` and real images in `tests/images/`, mocking input/frame sources; never put real keyboard/mouse automation tests in unittest.
+- One-time tasks implement `BaseTask`, live under `src/tasks/` by activity, and register in `src/config.py` under `onetime_tasks`. Periodic trigger tasks implement `TriggerTask` and register under `trigger_tasks`.
+- Combat assistance triggers use their own trigger branch. Switches shown in the UI persist in task configuration; defaults belong in each task's `default_config`, with user-facing labels and help localized through gettext.
+- Adding a task, changing task registration, or changing the config shape requires an app restart to appear in the UI. Python task logic alone can be reloaded while developing.
+- User guides describe behavior and user-adjustable settings only. Do not put internal template names, feature-point coordinates, one-off debugging conversations, or test helper names into user documentation. If a technical detail changes usage, describe the visible behavior; otherwise keep it in source comments or development notes.
 
-### MCP client in this repo
+## Templates and Visual Assets
 
-`tools/mcp_call.py` is a small client using only the already-installed `mcp` SDK:
+`assets/battle/` holds simplified-combat, resolve, and dodge templates. `assets/coffee/` and `assets/cardgame/` hold resources for those activities. `assets/templates/` holds shared login, story skip, and clue templates.
+
+- Develop, calibrate, and test with real **16:9** captures. 2304×1296 is preferred for collection, with support for common 1920×1080 clients and 16:9 client areas at least 1280×720. Never stretch a 16:10 screenshot and present it as 16:9.
+- 16:10 templates are legacy. Any old template not recaptured and recalibrated for 16:9 should be treated as not yet adapted.
+- The Templates page group bar is for organizing multiple appearance samples or captures for different purposes, such as variants of one clue icon. Groups are stored in `ok_templates/template_groups.json`; they do not change COCO annotations or images and do not imply that any new screenshot will be recognized.
+- After changing recognition rules, test positive samples, variants, occlusion, loss of focus, and non-matching screens to ensure there are no false triggers on ordinary UI.
+
+## Checks and tests
 
 ```powershell
-$py = '.\.venv\Scripts\python.exe'
-& $py tools\mcp_call.py servers                 # current connection
-& $py tools\mcp_call.py tools                   # tool names/descriptions
-& $py tools\mcp_call.py skills develop          # read the ok-script develop skill
-& $py tools\mcp_call.py tasks                   # registered tasks with full task_ids
-& $py tools\mcp_call.py call screenshot          # save the current game frame
-'{"source": "(self.width, self.height)"}' | & $py tools\mcp_call.py call run_code -
-& $py tools\mcp_call.py wait <run_id>            # poll get_run_status to a terminal state
-'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | & $py tools\mcp_call.py call reload_tasks -
+.\.venv\Scripts\python.exe run_tests.py
+.\.venv\Scripts\python.exe .agents\skills\ok-script-i18n\scripts\task_i18n_helper.py check --i18n i18n
+.\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-- Arguments: tools without arguments may omit the JSON or pass `{}`; for tools with arguments pipe the JSON to `-` (stdin) or save it as a UTF-8 file and pass `@args.json`. Windows PowerShell 5.1 strips double quotes from inline JSON passed to native executables; the client prints an explicit hint if parsing fails.
-- `run_code`'s `source` runs at module level: **do not write a top-level `return`**; put the result in the final expression. `self` is a fresh `BaseTask`; `await self.ocr(...)`, `self.next_frame()`, `self.width/height` are available; changing `self.config` only affects that run.
-- `task_ids` are full IDs from `tasks` (`src.tasks.XxxTask.XxxTask`), not short class names. After editing task Python code, call `reload_tasks` then verify with `run_code`/`run_task`; new task registrations or default-config shape changes need an app restart.
-- `run_task` takes `file_path` (a temporary task file) for full reset→verify→run validation; `run_code` is quicker for probes. One run at a time; `stop_task(run_id)` stops a run; `exit_process(reason=...)` exits the whole app.
-- While an MCP run executes, onetime tasks stop and trigger tasks pause, then resume—avoid sending real keyboard/mouse actions during an active fight; prefer read-only probes.
-- Authoritative details: `.venv/Lib/site-packages/ok/agent_resources/docs/mcp.md`.
+`tools/check.py` runs these checks together. Tests must run offline:
 
-### Validation without MCP
+- Use `TaskTestCase` with real screenshots in `tests/images/`; replace input, frame sources, OCR, and waits with mocks or fakes.
+- Never send real game input from a unittest or depend on a running game.
+- For claim, resource-spending, and recovery logic, cover success, timeout, mismatched readings, lost foreground focus, and repeated runs.
+- Prefer testing vision and input conditions, cooldowns, release, and resume rather than assuming a particular frame rate or fixed timing.
 
-- `tests/TestMain.py` uses `TaskTestCase` with real images (`tests/images/main.png`, `resolve_prompt.png`, `dodge_prompt.png`), runs real onnxocr/trigger logic and mocks input so unit tests never send real keys/clicks.
-- In this DSH workspace `.venv` children may be Low-IL and cannot validate real WGC/foreground input; use the desktop shortcut or a normal-integrity runtime.
+## MCP development debugging
 
-## One-shot checks
+Source runs enable the built-in MCP server by default for local debugging; release packages disable it by default. It binds only to `127.0.0.1`. The port and one-time bearer token for each launch are written to `logs/mcp/connections/<pid>-<port>.json`, and the port is configurable in the main settings. MCP can read frames, execute code, and send input; never share its token or connection files with untrusted parties.
+
+A client wrapper is included:
 
 ```powershell
-.\.venv\Scripts\python.exe tools\check.py
+.\.venv\Scripts\python.exe tools\mcp_call.py servers
+.\.venv\Scripts\python.exe tools\mcp_call.py tools
+.\.venv\Scripts\python.exe tools\mcp_call.py tasks
+.\.venv\Scripts\python.exe tools\mcp_call.py call screenshot
+'{"source": "(self.width, self.height)"}' | .\.venv\Scripts\python.exe tools\mcp_call.py call run_code -
+'{"task_ids": ["src.tasks.AutoEstateTask.AutoEstateTask"]}' | .\.venv\Scripts\python.exe tools\mcp_call.py call reload_tasks -
+.\.venv\Scripts\python.exe tools\mcp_call.py wait <run_id>
 ```
 
-Runs `run_tests.py` → `.agents/skills/ok-script-i18n/scripts/task_i18n_helper.py check --i18n i18n` → `python -m mkdocs build --strict`, returning non-zero if any step fails. `--skip-docs` / `--skip-i18n` shorten local loops.
+Keep these points in mind:
 
-After editing UI strings, recompile `.mo` from `.po` and run the i18n check:
+- Windows PowerShell 5.1 may strip quotes from inline JSON passed to native executables. Pipe JSON through standard input or use a UTF-8 file with `@args.json`. Parameterless calls such as `screenshot` can omit arguments.
+- `run_code` expects module-level `source`; do not use a top-level `return`. The last expression is the result. `self` is a fresh task instance, so changing `self.config` affects that call only. Asynchronous methods such as `ocr()` must be awaited.
+- `reload_tasks` takes full task IDs returned by `tasks` (`module.Class`), not short class names. New registrations or config-shape changes still require an app restart.
+- During `run_task` or `run_code`, one-time tasks stop and triggers pause, then resume afterward. Only one run can execute at a time. `stop_task` ends the run; `exit_process` exits the whole app and closes its UI, so use it sparingly.
+- Use `screenshot` when you need the raw frame. For full logs, read the `run.log` at the `log_path` returned by `get_run_status`. Do not drive the same window through desktop automation while MCP calls are active.
+- Real WGC capture and Pynput/PyDirect input need a normal user's interactive desktop session. Restricted sandboxes, low-integrity child processes, and headless CI cannot validate real mouse input.
+- Prefer MCP for probing and verification instead of writing separate scripts that launch `init_ok` directly.
+
+## Localization and documentation
+
+When changing task names, config options, or user-facing messages, update both `i18n/zh_CN/LC_MESSAGES/ok.po` and `i18n/en_US/LC_MESSAGES/ok.po`, then regenerate their `ok.mo` files. Run the check to catch missing entries:
 
 ```powershell
-.\.venv\Scripts\python.exe -c "import polib; [polib.pofile(p).save_as_mofile(p[:-3]+'.mo') for p in ['i18n/zh_CN/LC_MESSAGES/ok.po','i18n/en_US/LC_MESSAGES/ok.po']]"
 .\.venv\Scripts\python.exe .agents\skills\ok-script-i18n\scripts\task_i18n_helper.py check --i18n i18n
 ```
 
-## Packaging and releases
+Keep `README.md`, `README_en.md`, `docs/*.md`, and `docs/en/*.md` in sync; update `docs/mkdocs.yml` when navigation changes. Every documentation change must pass a strict build with no broken links or missing anchors and must not update only one language.
 
-Release artifacts are pyappify Windows standalone packages (with an embedded interpreter and dependencies); running from source never self-updates.
+```powershell
+.\.venv\Scripts\python.exe -m mkdocs build --strict
+```
 
-- `pyappify.yml`: `uac: true`, icon `icons/icon.png`, `main.py`, `requirements.txt` installed with `--no-deps`, `use_pythonw: true`, `show_add_defender: true`; one Global profile whose only update source is GitHub Releases `yiboTvT/ok-spa`. `git_url` is omitted so pyappify-action packages the local checkout instead of cloning an update repository.
-- `.github/workflows/build.yml`: triggered only by `v*` tags: checkout → Python 3.12 → install pinned `--no-deps` requirements → run `run_tests.py` → set `APP_VERSION` (tag without leading `v`) → `ok-oldking/pyappify-action@master` (`add_version_name: true`, `package_update: true`) → `softprops/action-gh-release@v2` uploading `pyappify_dist/*`.
-- To release: commit all changes, ensure tests pass, then `git tag v0.2.0` and push the tag. The version comes from the tag; `src/config.py` stays `dev`.
-- There is no local build CLI: the `pyappify` package is the runtime component (`pyappify.exe` is only a placeholder entry point; `python -m pyappify` does not exist), and real builds are produced by `ok-oldking/pyappify-action@master` in CI. Locally you can only validate the YAML (`python -c "import yaml; yaml.safe_load(open('pyappify.yml', encoding='utf-8'))"`); artifacts and update indexes are authoritative from a tag-triggered workflow run.
+## Packaging, updates, and release
 
-## GitHub mirror for app updates
+- `pyappify.yml` defines the standalone Windows package, bundled Python, icons, and GitHub Releases update source. `pyappify` is a runtime component, not a local packaging CLI; do not assume `python -m pyappify` is available.
+- Pushing a `v*` tag runs tests in `.github/workflows/build.yml` and packages with `ok-oldking/pyappify-action@master`. The workflow publishes the full archive, installer, and update metadata that clients use for automatic updates. Running from source never self-updates.
+- Do not fabricate version numbers or create release tags casually. A real release needs an intentional version change and downloadable assets.
+- Users can configure a GitHub Mirror in the About page when GitHub downloads are slow; version checks still use `api.github.com`. The environment override is `OK_SPA_UPDATE_MIRROR` and the saved setting is `configs/update_mirror.json`.
+- MirrorChyan upload is optional and requires a resource ID plus `vars.MIRRORCHYAN_RID` and `secrets.MirrorChyanUploadToken`. It is not configured yet; without those values the related upload workflow skips automatically.
+- When GitHub access is limited, use `gh api` or equivalent authenticated tooling. Never rewrite history or expose credentials to work around it.
 
-`src/update_mirror.py` rewrites pyappify 1.0.28's download entry points at startup (`main.py` calls `install_update_mirror()` and `install_update_mirror_ui()`): `package_update._open` handles the version index JSON and delta/full package downloads, and `package_range.RemoteFile._open` handles ranged reads of the full package. Both rewrite HTTPS URLs on `github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` to the mirror. The mirror input is inserted into the App update card (between the version controls and the changelog) by `install_update_mirror_ui()` wrapping `ok.ui.qt.about.UpdateCard.UpdateCard.__init__`; it is not a Settings entry. Its value is stored separately in `configs/update_mirror.json` (`Config('update_mirror', {'mirror': ''})`), default empty = direct, and is saved 400 ms after typing stops or on focus loss/Enter. The `OK_SPA_UPDATE_MIRROR` environment variable takes precedence (`direct`/`off` disables the mirror). `api.github.com` and MirrorChyan links are not rewritten. If a `pyappify` upgrade renames or changes the signature of these internals, update the wrapper and re-run `tests/TestUpdateMirror.py`.
+## Before committing
 
-## MirrorChyan (optional, not enabled yet)
-
-MirrorChyan requires registering a project to obtain a resource ID (RID) and upload token. This project has neither yet, so:
-
-1. `pyappify.yml` has no mirrorchyan source (adding one without a RID would break update checks).
-2. The upload job in `.github/workflows/mirrorchyan.yml` carries `if: ${{ vars.MIRRORCHYAN_RID != '' }}` (GitHub does not allow referencing secrets directly in a job `if`), so it is skipped until an RID is configured. Once configured it uploads on `v*` tag pushes or manual `workflow_dispatch`, using `vars.MIRRORCHYAN_RID` as rid and `secrets.MirrorChyanUploadToken` as token (if the RID is set but the token is missing, the upload step fails with a clear error); optional `vars.MIRRORCHYAN_OS` / `vars.MIRRORCHYAN_ARCH` default to `win` / `x64`, set them to what MirrorChyan requires. `.github/workflows/mirrorchyan_release_note.yml` syncs release notes on release edit/publish or manual dispatch and is also gated on the RID.
-3. To enable: register the project → set `vars.MIRRORCHYAN_RID` and `secrets.MirrorChyanUploadToken` under repository Settings → Secrets and variables → Actions → add `- type: mirrorchyan` / `rid: <RID>` at the top of `pyappify.yml`'s `update.sources` → uncomment the matching `mirrorchyan_rid` in `src/config.py` → the next tag release uploads automatically.
-
-## Change checklist
-
-- `tools/check.py` is fully green (tests, docs, i18n).
-- Task/trigger changes: verify in the live app with MCP `reload_tasks` + `run_code` (or `run_task`) using read-only probes where possible, then confirm manually in-game.
-- Never commit `.venv/`, `cache/`, `logs/`, `screenshots/`, `site/`, `configs/`, `pyappify_dist/`.
-- Before release confirm `AGENTS.md`, both READMEs and docs match the configuration.
+Make sure `git status` lists only intended source, test, localization, and documentation changes, with no runtime output or private configuration. Run `tools/check.py` or the three checks above, and verify that Chinese and English user guides stay consistent. The full license is in `LICENSE`; third-party notices and sources are under `third_party/`.

@@ -35,8 +35,8 @@ nav:
   - 中文:
       - 首页: index.md
       - 快速开始: getting-started.md
-      - 应用配置: configuration.md
-      - 任务开发: tasks.md
+      - 设置与配置: configuration.md
+      - 任务一览: tasks.md
       - 一键日常: daily.md
       - 城市地产收益: estate.md
       - 咖啡工坊: coffee.md
@@ -45,8 +45,8 @@ nav:
   - English:
       - Home: en/index.md
       - Quick Start: en/getting-started.md
-      - App Configuration: en/configuration.md
-      - Task Development: en/tasks.md
+      - Settings and Configuration: en/configuration.md
+      - Tasks at a Glance: en/tasks.md
       - Daily Automation: en/daily.md
       - City Estate Income: en/estate.md
       - Coffee Workshop: en/coffee.md
