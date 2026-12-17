@@ -1,43 +1,44 @@
 # ok-spa Documentation
 
-**Desktop automation for *Silver Palace* on Windows**
+**A desktop automation assistant for *Silver Palace* on Windows**
 
-Built on ok-script 3, ok-spa turns repetitive in-game interactions into tasks you can control and pause at any time. The application runs locally, recognizes the current screen, and performs actions with mouse and keyboard input.
+ok-spa turns repetitive in-game actions into tasks you can start, pause, and stop at any time. It runs locally, recognizes what is on the game screen, and operates the game with mouse and keyboard input. The project is still in active development; the guides below explain both what it can do and what to keep in mind.
 
-## Find what you need
+## Getting started
 
-### First time here?
+| Guide | What it covers |
+| --- | --- |
+| [Quick Start](getting-started.md) | Installation, your first run, and how to pause or stop a task |
+| [Settings and Configuration](configuration.md) | Game path, display requirements, shortcuts, template groups, and updates |
+| [Tasks at a Glance](tasks.md) | Every task, where to start it, its default behavior, and important notes |
 
-- [Quick Start](getting-started.md): download and launch ok-spa, then run your first task.
-- [Settings and App Configuration](configuration.md): shortcuts, game path, aspect ratio, template groups, and updates.
+## Task guides
 
-### Using automation tasks
+- [Daily Automation](daily.md): runs the daily modules that are currently integrated, starting with ordinary City Estate income only.
+- [City Estate Income](estate.md): reads the forecast, balance, and cooldown of ordinary income. Preview is the default; claiming is optional.
+- [Coffee Workshop](coffee.md): automates service, drink preparation, and minigames in Daily, Fast, or Peak mode.
+- [Redvine Card Game](cardgame.md): reads your hand and handles plays, discards, in-game shop trades, and settlement. Reward claiming is off by default.
+- [Combat assistance, auto login, story skip, and clue collection](tasks.md#combat-assistance): background helpers that can be enabled separately on the Tasks page.
 
-- [Tasks at a Glance](tasks.md): every one-time and background trigger task, and what it does.
-- [Daily Automation](daily.md): preview or claim ordinary city estate income from the main screen.
-- [City Estate Income](estate.md): read-only preview by default; claim only after checking the numbers.
-- [Coffee Workshop](coffee.md): Daily, Fast, and Peak service modes.
-- [Redvine Card Game](cardgame.md): automatic card plays, discards, and in-game shop transactions.
+## Development
 
-### Contributing or building
+[Development and Release](development.md) is for contributors. It covers running from source, modifying tasks, managing template assets, testing, and debugging through MCP.
 
-- [Development and Release](development.md): running from source, offline tests, template calibration, documentation builds, and releases.
-
-## At a glance
+## Requirements
 
 | Item | Details |
 | --- | --- |
 | Operating system | Windows 10 / 11 |
-| Game UI language | Simplified Chinese |
-| Aspect ratio | Primarily 16:9; client resolution at least 1280×720. 16:10 is legacy and only partly compatible |
-| Input | Recognizes a foreground window and uses real mouse and keyboard input |
+| Game language | Simplified Chinese |
+| Aspect ratio | Primarily 16:9, with a client resolution of at least 1280×720 |
+| Visibility | Keep the game window visible and in the foreground; current task recognition is calibrated mainly for 16:9 |
 | Data | Settings, task progress, and diagnostic screenshots stay in local folders under the app directory |
 
 ## Before you start
 
-!!! warning "Your account and in-game settings"
-    Automation tools may violate the game's terms of service and put your account at risk. Decide for yourself whether to use ok-spa. Some tasks can claim rewards or spend in-game currency and travel passes, so check task switches and defaults before starting.
+!!! warning "Account and in-game resources"
+    Automation tools may violate the game's terms of service and lead to account penalties. Decide for yourself whether to use ok-spa. Some tasks claim rewards or spend in-game resources, so review each task's switches and defaults first.
 
-- Keep the game visible in the foreground and avoid using the mouse and keyboard while a task is running.
-- Background trigger tasks are enabled by default. Turn off any feature you do not need on the task page.
-- The project is still under active development. Tasks are primarily verified with offline screenshots and simulated input, not yet with complete real-game sessions for every feature. Understand what a task does and start with read-only or low-risk settings.
+- Background trigger tasks are enabled by default. Turn off anything you do not need on the Tasks page.
+- Tasks use the mouse and keyboard while running. Do not operate the game manually at the same time.
+- The project is still being adapted and has not been tested over long live sessions for every feature. Start with a read-only preview or a feature that is off by default, and check that the values recognized by the task match your game screen.

@@ -1,49 +1,45 @@
 # Coffee Workshop
 
-Coffee Workshop (`AutoCoffeeTask`) automates coffee service: it reads customer orders, prepares drinks, handles heat or milk-foam minigames when required, and completes settlement and reward collection.
+Coffee Workshop automates service at the café: it reads customer orders, prepares and delivers drinks, plays heat and milk-foam minigames when needed, and completes settlement and reward collection.
 
-Enter the Coffee Workshop service screen manually before starting this task. It does not find the entrance from the main screen. Once enabled and running, it actually consumes in-game service opportunities and claims rewards, but it **never buys stamina or refills it with other resources**.
+Enter the Coffee Workshop service screen manually before starting the task. It does not find the entrance from the main screen. Once started, it consumes actual service opportunities and claims rewards, but **never buys stamina or refills it**.
 
-## Before running
+## Before starting
 
 - Coffee Workshop is unlocked and the game is on its service screen.
-- The game is in Simplified Chinese, in the foreground, at 16:9 with a client resolution of at least 1280×720.
-- Do not take over the mouse or keyboard during the run, and do not run another one-time task at the same time.
-- Make sure you have enough stamina for the number of rounds you expect. Check your current state yourself if you only want to finish remaining attempts.
+- The game uses Simplified Chinese UI, a resolution of at least 1280×720, and a 16:9 picture in the foreground.
+- You have enough stamina for the number of rounds you plan to run. If you only want to finish remaining attempts, check your current state first.
+- Do not use the mouse or keyboard while the task runs, and do not run another one-time task at the same time.
 
 ## Service modes
 
-Choose a mode under `Mode` in the task configuration. The default is **Daily**.
+Choose a mode under `Mode` in the task settings. The default is **Daily**.
 
 | Mode | How it works | When it ends |
 | --- | --- | --- |
-| Daily | Serves customers through the daily flow, handles non-full-star daily stages, and plays minigames automatically | Ends normally when there are no more daily stages to run |
-| Fast | Serves in quick rounds of 5 cups, settles and claims rewards, then starts another round | Cancels and stops when an insufficient-stamina prompt is detected |
-| Peak | Repeats the complete peak-service flow: customers, preparation, minigames, settlement, and rewards | Cancels and stops when an insufficient-stamina prompt is detected |
+| Daily | Serves customers through the daily flow, handles non-full-star daily stages, and plays minigames automatically | Ends normally when there are no more daily stages available |
+| Fast | Serves in quick rounds of 5 cups, settles and claims rewards, then begins the next round | Cancels and exits when an insufficient-stamina prompt appears |
+| Peak | Repeats the full peak-service flow: customers, preparation, minigames, settlement, and rewards | Cancels and exits when an insufficient-stamina prompt appears |
 
-In every mode, the task never clicks to buy or replenish stamina or exchange other resources for it. If a refill prompt appears, it cancels and stops rather than consuming resources to continue.
+In every mode, the task never clicks to buy stamina, refill stamina, or exchange other resources for it. If a refill prompt appears, it cancels and stops instead of spending resources to continue.
 
 ## What it handles automatically
 
-- Recognizes the workshop menu, customer orders, drink recipes, service progress, settlement, and reward screens.
-- Prepares and delivers drinks for orders, and plays heat, milk-foam, and similar minigames that need manual input.
-- Claims available rewards at the end of a round and decides whether to continue according to the selected mode.
-- Releases keys held during the task, such as a long-press on Space during a minigame, when execution is paused or stopped or the game loses focus.
+- Recognizes the Coffee Workshop menu, customer orders, drink recipes, service progress, settlement, and reward screens.
+- Prepares and delivers drinks according to orders, including heat, milk-foam, and similar minigames that normally require manual input.
+- Claims available rewards after a round and decides whether to continue based on the selected mode.
+- Releases any keys held by the task, such as Space during a long-press minigame, when execution is paused or stopped or the game loses focus.
 
 ## When the task stops
 
-These conditions are not treated as normal completion. The task stops or waits for manual inspection:
+The following are not treated as normal completion. The task stops or waits for manual review:
 
-- the game loses focus, is minimized, or the screen no longer shows that it is inside the workshop;
-- you pause the executor or turn off the coffee task;
-- stamina is insufficient or a refill prompt appears;
-- the screen makes no progress for a long time, actions keep failing, or a key screen or order cannot be identified confidently;
-- the task reaches its step or retry limit for preventing loops.
+- the game loses the foreground, is minimized, or no longer shows the expected service screen;
+- you pause the executor or turn off the Coffee Workshop task;
+- stamina runs low or a refill prompt appears;
+- the screen stops changing for a long time, actions keep failing, or a key screen or order cannot be recognized reliably;
+- the task reaches its configured step or retry limit.
 
-When stopping, the task normally keeps a screenshot or log so you can see where it stopped. Check the actual game state and restart from the matching screen rather than running it repeatedly without knowing why it stopped.
+When it stops, the screen state is usually left in `screenshots/` or the log. Check where the game actually stopped and restart from the matching screen. Do not run it repeatedly without understanding why it stopped.
 
-## Tips and limitations
-
-- For your first run, enter the service screen and watch one round to confirm the task recognizes your UI and settings correctly.
-- Changing game resolution, UI scale, or language may require recalibrating templates. Aspect ratios other than 16:9 are outside the supported scope.
-- Current checks mainly use offline screenshots, OCR data, and simulated input; the full flow has not been tested over long live sessions in the current game version. Reward amounts, stamina costs, and event rules are governed by what the game actually shows.
+For your first run, keep the default Daily mode and watch one round to confirm recognition and your settings work. Changing resolution, UI scale, or game language may require recalibrating templates. Aspect ratios other than 16:9 are not supported.

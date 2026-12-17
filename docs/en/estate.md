@@ -1,59 +1,68 @@
 # City Estate Income
 
-City Estate Income (`AutoEstateTask`) recognizes and handles one **ordinary income** payout. It does not process other estate activities or daily features.
+City Estate Income recognizes and handles one **ordinary income** payout. It does not handle other estate activities or daily features.
 
-The task starts from the game's main screen, enters **City Moves → Estate → City Estate**, and reads the forecast, current balance, and cooldown for ordinary income. **By default it only previews; it does not claim.**
+The task starts from the game's main screen, opens **City Moves → Estate → City Estate**, and reads the forecast, current balance, and cooldown of ordinary income. **It only previews by default and does not claim.**
 
 ## Before running
 
-- The game is on its main screen with Simplified Chinese UI, visible in the foreground in 16:9.
-- If you plan to claim, first compare the forecast, balance, and cooldown recognized by the task with the actual game screen.
-- Check for an old claim guard. If one exists, follow [Claim Guard](#claim-guard) before trying to claim again.
+- The game is logged in and on its main screen, with Simplified Chinese UI and a visible 16:9 picture.
+- If you plan to claim, first check that the forecast, balance, and cooldown read by the task match the game screen.
+- Check for an old [claim guard](#claim-guard). If one exists, verify and resolve it before claiming again.
 
 ## Settings
 
-| Option | Default | Meaning |
+| Option | Default | Description |
 | --- | --- | --- |
-| `Read Only (No Claim)` | On | Reads the forecast and balance, then returns to the main screen. Turn it off to actually claim |
-| `Accept One Extra Column` | Off | After a claim, permits the balance reading to have one more digit column than forecast. Use this only when you have confirmed the difference is rounding in the game; keep it off when unsure |
-
-OCR thresholds and step timeouts normally need no changes. If recognition is unstable, check aspect ratio, language, UI scale, and image clarity before relaxing thresholds.
+| `Read Only (No Claim)` | On | Reads the forecast and balance and returns to the main screen without claiming. Turn it off to actually claim |
+| `Accept One Extra Column` | Off | After a claim, allows the balance reading to have one more digit column than the forecast. Use only when this is caused by rounding in the game; keep it off when unsure |
 
 ## What happens
 
-1. From the main screen, it opens the estate income screen and reads the current ordinary income state.
-2. In read-only mode it does not click the claim button. It records the result and returns.
-3. In claim mode it checks that the forecast is claimable and the readings agree, then clicks **Claim Available**.
-4. It checks that the balance changes as expected, confirms the cooldown state, then presses `Esc` to return to the main screen.
+1. It enters the City Estate income screen from the main screen and reads the ordinary income status.
+2. In read-only mode it does not click the claim button. It records the result and returns to the main screen.
+3. In claim mode, it confirms that the forecast is claimable and the readings agree, then clicks **Available to Claim**.
+4. It checks the balance change and cooldown state after claiming, then presses `Esc` to return to the main screen.
 
-If the screen is unexpected, a number cannot be read, the claim receipt cannot be confirmed, or the game loses focus, the task stops instead of continuing to click. Treat the actual state shown in the game as authoritative.
+If the screen is not the expected one, a required number cannot be read, the claim result cannot be confirmed, or the game loses focus, the task stops instead of continuing to click. Always rely on what the game actually shows as the final state.
 
-## Claim Guard
+## Claim Guard {#claim-guard}
 
-Before entering the actual claim phase, the task writes `configs/estate-guard.json`. This guard prevents a second claim while an earlier claim result is still unconfirmed.
+Before clicking to claim, the task writes a record to `configs/estate-guard.json`. This prevents claiming again while the result of an earlier claim is still unconfirmed.
 
-The guard is kept when:
+The record is kept when:
 
 - waiting for the balance or cooldown to change after a claim times out;
-- the balance change does not match expectations, or the claim result cannot be confirmed;
-- sending the click fails, or the task is stopped or exits abnormally during the claim phase.
+- the balance changes differently from expected, or the claim result cannot be confirmed;
+- the claim click fails, or the task is stopped or crashes during the claim phase.
 
-While the guard exists, further runs of the estate task and Daily Automation are refused without sending any game input. **To recover:**
+While a claim guard exists, City Estate Income and Daily Automation refuse to run and send no game input.
 
-1. Open City Estate manually in the game and check the ordinary income button, balance, and cooldown to determine whether the claim completed.
-2. Fully stop the related tasks before retrying.
-3. After confirming that `configs/estate-guard.json` belongs to this unresolved action, delete that file manually.
-4. Run again in read-only mode first to make sure the screen is recognized correctly, then decide whether to claim.
+### How to resolve it
 
-Do not delete the guard just to dismiss the warning. Check the task report, logs, or screenshots first to understand the real in-game state.
+1. **Check the game first.** Manually open City Estate in the game and inspect the ordinary income button, balance, and cooldown to determine whether the claim went through.
+2. **Stop related tasks.** Make sure no related task is still running on the Tasks page.
+3. **Confirm what the record refers to.** Review the run report, logs, or screenshots to confirm that `configs/estate-guard.json` corresponds to this unconfirmed claim.
+4. **Clear the guard.** Once confirmed, manually delete the file. Run once in read-only mode to verify the screen is recognized correctly before deciding whether to claim again.
+
+Do not delete the guard just to make the warning go away. When in doubt, verify the actual state in the game first.
 
 ## Troubleshooting
 
-- **It did not claim.** `Read Only (No Claim)` is on by default. Make sure you changed the setting used by the task you actually ran: Daily Automation or City Estate Income.
-- **It reports a balance mismatch.** Keep `Accept One Extra Column` off and compare the forecast and received balance manually. Enable it only if the difference is definitely game rounding.
-- **The task stays on one screen.** Check that the game is still in the foreground, not covered or minimized, and uses 16:9. Review the task report and any diagnostic screenshot under `screenshots/`.
-- **It stopped recognizing anything after a game update.** Updates can change UI layouts or fonts and require template recalibration. Keep the screenshot and logs from that run when reporting it.
+### Why didn't it claim?
 
-## Current Verification Scope
+`Read Only (No Claim)` is on by default. Make sure you changed the settings of the task you actually ran: City Estate Income and Daily Automation each use their own configuration.
 
-The existing logic is mainly tested with real offline screenshots and simulated input. The full claim flow has not been verified end to end in the current live game. Keep the first run read-only, confirm that OCR values are reliable, and then decide for yourself whether to enable claims.
+### Why is there a balance mismatch?
+
+Keep `Accept One Extra Column` off and compare the forecast with the received balance yourself. Enable it only if you have confirmed the difference comes from in-game rounding.
+
+### The task stays on one screen.
+
+Check that the game is still in the foreground, not covered or minimized, and uses a 16:9 picture. Look in the task report and `screenshots/` for any diagnostic captures.
+
+### It stopped recognizing the screen after a game update.
+
+Updates can change layouts or fonts and may require recalibrating templates. Keep the screenshots and logs from that run when reporting the issue.
+
+Before enabling actual claims for the first time, run in read-only mode to confirm the readings are reliable, and decide for yourself whether to accept the risk of claiming.
