@@ -45,6 +45,18 @@ def world():
     return img
 
 
+def real_world_tab():
+    """World HUD with the bottom-right keycap as rendered by the 2026 client."""
+    img = blank()
+    for key in ("mini_alt", "mini_h"):
+        put(img, key)
+    fixture = cv2.imread(str(Path(__file__).parent / "images" / "daily_world_tab_keycap.png"),
+                          cv2.IMREAD_GRAYSCALE)
+    x, y = 1154, 676
+    img[y:y + fixture.shape[0], x:x + fixture.shape[1]] = fixture[:, :, None]
+    return img
+
+
 def menu():
     img = blank()
     put(img, "menu_pass")
@@ -66,6 +78,12 @@ def got():
     img = blank()
     put(img, "got")
     put(img, "dismiss")
+    return img
+
+
+def got_large():
+    img = blank()
+    put(img, "got_large")
     return img
 
 
@@ -184,6 +202,7 @@ class TestRewardsReader(unittest.TestCase):
         put(todo, "todo")
         self.assertEqual(self.reader.scene(todo), "todo")
         self.assertEqual(self.reader.scene(got()), "got")
+        self.assertEqual(self.reader.scene(got_large()), "got")
         self.assertEqual(self.reader.scene(pass_frame("pass_tasks")), "pass_tasks")
         self.assertEqual(self.reader.scene(pass_frame("pass_track")), "pass_track")
         up = blank()
@@ -200,6 +219,20 @@ class TestRewardsReader(unittest.TestCase):
         self.assertIsNone(self.reader.menu_point(g, "other"))
         self.assertIsNone(self.reader.menu_point(
             cv2.cvtColor(world(), cv2.COLOR_BGR2GRAY), "pass"))
+
+    def test_world_accepts_real_tab_keycap_below_raw_template_threshold(self):
+        img = real_world_tab()
+        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        # The full keycap art no longer reaches the raw-template cutoff, but
+        # its opaque lettering still matches .84-.85 on real captures.
+        self.assertFalse(T.visible(g, "mini_tab", .70))
+        self.assertTrue(self.reader.world(g))
+
+    def test_large_receipt_is_not_confused_with_world_or_old_popup(self):
+        self.assertEqual(self.reader.scene(got_large()), "got")
+        self.assertEqual(self.reader.scene(got()), "got")
+        for frame in (got_large(), got()):
+            self.assertFalse(self.reader.world(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
 
     def test_activity_tiers_red_then_checked(self):
         for level in (20, 40, 60, 80, 100):
@@ -274,7 +307,7 @@ class TestRewardsRunner(unittest.TestCase):
     def test_full_flow_claims_only_confirmed_free_rewards(self):
         frames = {
             "world": world(), "menu": menu(), "roam": finished_roam(), "roam_after": roam(),
-            "got": got(),
+            "got": got(), "got_large": got_large(),
             "tasks0": pass_frame("pass_tasks"), "track_ready": pass_frame("pass_track", ready=True),
             "track0": pass_frame("pass_track"), "plan_ready": plan_frame(ready=True),
             "plan0": plan_frame(),
@@ -306,13 +339,13 @@ class TestRewardsRunner(unittest.TestCase):
                     s.frame = frames["track_ready"]
             elif (x, y) == (936, 659):  # 一键收取
                 st["source"] = "pass"
-                s.frame = frames["got"]
+                s.frame = frames["got_large"]
             elif (x, y) == (519, 399):  # menu 阶段计划
                 if s.frame is frames["menu"]:
                     s.frame = frames["plan_ready"]
             elif (x, y) == (157, 562):  # stage reward
                 st["source"] = "plan"
-                s.frame = frames["got"]
+                s.frame = frames["got_large"]
 
         ocr_task = FakeOcrTask([ocr_box("击败敌人", 420, 223), ocr_box("进度3/3", 420, 268)])
         session = FakeSession(frames["world"], on_click, on_press, task=ocr_task)

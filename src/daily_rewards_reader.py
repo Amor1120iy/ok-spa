@@ -29,6 +29,10 @@ _KEYCAPS = {
     "mini_h": (40, 5, 53, 19),
 }
 
+# The 1920x1080 client resampled to 1280x720 keeps the Tab keycap at .844-.850
+# on real world captures; receipt and menu captures stay below .32.
+_KEYCAP_MATCH = .80
+
 
 def normalize_frame(frame):
     """Return a BGR 1280x720 client image, or None when the frame is unusable."""
@@ -120,7 +124,7 @@ class Templates:
         template, (x, y) = self.keycaps[key]
         h, w = template.shape
         box = (max(0, x - 5), max(0, y - 5), x + w + 5, y + h + 5)
-        return self._visible(g, template, box, .87)
+        return self._visible(g, template, box, _KEYCAP_MATCH)
 
     @staticmethod
     def red(img, x, y, size=7):
@@ -146,7 +150,9 @@ class RewardsReader:
     def scene(self, img):
         g = gray(img)
         has = self.tpl.visible
-        if has(g, "got") and has(g, "dismiss", .68):
+        # Newer clients show a much larger 已获得 title instead of the old
+        # got + dismiss pair.  Both are receipts and use the same dismissal.
+        if has(g, "got_large", .74) or (has(g, "got") and has(g, "dismiss", .68)):
             return "got"
         if has(g, "pass_tasks") and has(g, "task_tab", .70):
             return "pass_tasks"

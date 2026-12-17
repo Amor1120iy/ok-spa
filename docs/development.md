@@ -11,7 +11,7 @@
 | `src/config.py` | 应用默认设置、任务注册和触发分支 |
 | `src/tasks/` | 一次性任务与常驻触发任务 |
 | `src/` | 视觉识别、输入、地产流程、模板分组、更新和诊断等模块 |
-| `assets/` | 战斗、咖啡工坊、红藤卡牌和通用模板资源 |
+| `assets/` | 战斗、咖啡工坊、红藤卡牌、活动导航和通用模板资源 |
 | `tests/` | 离线单元测试、任务测试及 `images/`、`fixtures/` 样本 |
 | `tools/` | 检查脚本和 MCP 调试客户端 |
 | `i18n/` | `zh_CN` 与 `en_US` 的 gettext 文案 |
@@ -38,7 +38,7 @@ py -3.12 -m venv .venv
 
 ## 模板与画面资源 {#templates-and-visual-assets}
 
-`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。
+`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/navigation/templates/` 保存咖啡工坊与红藤卡牌的 1920×1080 活动导航裁图，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。
 
 - 开发、截图、标定和测试以真实 **16:9** 画面为主，首选 2304×1296 采集，同时兼容 1920×1080 等常见分辨率和最低 1280×720 的客户端区域。不要把 16:10 截图拉伸后当作 16:9 样本。
 - 16:10 模板仅作历史兼容。旧的 16:10 模板在重新拍摄并标定前，按尚未适配 16:9 处理。
@@ -95,7 +95,7 @@ py -3.12 -m venv .venv
 - Windows PowerShell 5.1 可能吞掉内联 JSON 的双引号。带参数的工具调用请从标准输入传入 JSON，或写入 UTF-8 文件后使用 `@args.json`；`screenshot` 等无参数调用可以省略参数。
 - `run_code` 的 `source` 是模块级代码，不能在顶层写 `return`，最后一个表达式就是返回值。`self` 是新的任务实例，修改 `self.config` 只影响本次调用；`ocr()` 等异步方法需要 `await`。
 - `reload_tasks` 接收 `tasks` 输出的完整 ID（`模块.类`），不是短类名。新增任务注册或配置结构变化仍需重启应用。
-- `run_task` 或 `run_code` 执行期间，一次性任务会停止，触发任务会暂停，结束后恢复。一次只能运行一个 run。`stop_task` 结束当前运行；`exit_process` 会退出整个应用并关闭界面，请谨慎使用。
+- 有一次性任务正在排队或运行时，新的 MCP `run_task`、`run_code` 或 `reload_tasks` 会返回执行器忙碌，不会停止该任务；请等它结束后再调用。没有一次性任务时，MCP 执行期间触发任务会暂停，结束后恢复。一次只能运行一个 run。`stop_task` 结束当前 MCP 运行；`exit_process` 会退出整个应用并关闭界面，请谨慎使用。
 - 查看原始画面使用 `screenshot`，查看完整日志请读取 `get_run_status` 返回的 `log_path` 指向的 `run.log`。MCP 运行期间不要用桌面自动化同时操作同一个窗口。
 - 真机 WGC 抓屏和 Pynput/PyDirect 输入需要在普通用户的交互桌面会话中运行。受限沙箱、低权限子进程或无桌面的 CI 不能用于真机键鼠验证。
 - 调试和验证优先使用内置 MCP，不要另外编写直接启动 `init_ok` 的探测脚本。

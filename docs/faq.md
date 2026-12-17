@@ -30,4 +30,4 @@ ok-spa 不是完整的战斗 AI：它不会移动角色、寻路、调整视角�
 
 ## 遇到问题怎么反馈？
 
-可以在 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 提交问题，或加入 QQ 群 230128311 反馈。请说明 ok-spa 版本、Windows 版本、游戏分辨率、任务名称和复现步骤，并附上 `logs/` 目录中的相关日志。截图请遮挡 UID、角色名和个人路径。
+可以在 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 提交问题，或[加入 QQ 群 230128311](https://qm.qq.com/q/MJX2YzO9uS) 反馈（也可在应用的“关于”页点击“QQ群”按钮）。请说明 ok-spa 版本、Windows 版本、游戏分辨率、任务名称和复现步骤，并附上 `logs/` 目录中的相关日志。截图请遮挡 UID、角色名和个人路径。

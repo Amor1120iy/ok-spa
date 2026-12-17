@@ -1,5 +1,6 @@
 import ok
 from src.config import config
+from src.mcp_task_guard import install_mcp_task_guard
 from src.shortcut_policy import disable_auto_shortcuts
 from src.startup_policy import disable_auto_start_game
 from src.update_mirror import install_update_mirror, install_update_mirror_ui
@@ -10,6 +11,7 @@ if __name__ == '__main__':
     ok = ok.OK(config)
     disable_auto_shortcuts(ok)
     disable_auto_start_game(ok)
+    install_mcp_task_guard()
     install_update_mirror()
     install_update_versions()
     install_update_mirror_ui()

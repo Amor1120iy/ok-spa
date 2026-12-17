@@ -495,6 +495,11 @@ class DailyRewardsRunner:
                 self.report.returned_home = False
             if error is not None and self._active_claim is not None:
                 self._uncertain(str(error))
+            # An unconfirmed click in this run leaves the same durable guard as
+            # a guard inherited from an earlier run.  Surface it to callers so
+            # the daily summary cannot look like an ordinary partial result.
+            if self.gateway is not None and self.gateway.pending():
+                self.report.guard_pending = True
         if error is None:
             if self.report.returned_home:
                 self.report.outcome = "completed"

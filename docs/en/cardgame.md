@@ -2,14 +2,21 @@
 
 Redvine Card Game recognizes the cards in your hand and the current board, then chooses plays, discards, and in-game shop trades. It also handles settlement and character changes.
 
-Enter the Redvine Card Game play screen manually before starting the task. It does not unlock the activity, find the entrance, or buy extra attempts for you.
+Start the task from the open world or main menu and it navigates to the Redvine Card Game entrance; if you are already on the play screen, it starts directly and resumes existing match progress. It does not unlock the activity or buy extra attempts for you.
 
 ## Before starting
 
 - The game uses Simplified Chinese UI, a resolution of at least 1280×720, and a 16:9 picture in the foreground.
-- You have finished the tutorial and are on the Redvine Card Game hand screen, with cards, target score, shop, and reward buttons displaying normally.
+- You have finished the tutorial; you can start from the open world or main menu, or already be on the Redvine Card Game hand screen with cards, target score, shop, and reward buttons displaying normally.
 - Do not use the mouse or keyboard while the task runs, and do not run another one-time task at the same time.
 - Check the reward setting: `Claim Rewards` is off by default. A run then skips rewards and **does not spend 5 travel passes**. Only when you turn it on does each reward claim cost 5 travel passes.
+
+## Automatic navigation
+
+- When started in the open world, the task opens the main menu, City Trends, and the activity hub as confirmed by the screen, selects Redvine Card Game, fast-travels, and walks up to the entrance. It presses `F` to enter only after the interaction prompt is confirmed.
+- If the task starts on the Redvine Card Game screen, it begins directly without sending navigation input or clearing existing progress; the existing `state.json` and `character.json` resume logic takes over.
+- Every click or key press checks that the current page and next step match a known transition. Navigation stops and reports the reason if the page is unrecognized, the interaction prompt does not appear, templates are incomplete, the step or time limit is reached, or the activity screen still cannot be confirmed after arrival. It does not click blindly.
+- Navigation never buys extra attempts and does not change the `Claim Rewards` setting.
 
 ## What it handles automatically
 
@@ -43,7 +50,7 @@ Diagnostic screenshots may be saved in `screenshots/` and can contain in-game ni
 
 ## Pausing and restarting {#pausing-and-restarting}
 
-Progress is saved under `configs/cardgame/`, including the current match in `state.json` and character and difficulty progress in `character.json`. You can normally pause and resume, and the app continues from these files after a restart.
+Progress is saved under `configs/cardgame/`, including the current match in `state.json` and character and difficulty progress in `character.json`. You can normally pause and resume, and the app continues from these files after a restart. When started from the open world or main menu, automatic navigation only reaches the activity entrance; if the Redvine Card Game screen is already open on arrival, navigation leaves the match untouched and the progress files continue to drive the resume.
 
 To start completely over:
 

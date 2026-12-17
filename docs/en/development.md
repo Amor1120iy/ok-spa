@@ -11,7 +11,7 @@ The project uses Python 3.12, ok-script 3 (`ok-script==3.0.23`), and a PySide6 d
 | `src/config.py` | App defaults, task registration, and trigger branches |
 | `src/tasks/` | One-time tasks and background trigger tasks |
 | `src/` | Vision, input, estate flow, template groups, updates, diagnostics, and related modules |
-| `assets/` | Combat, Coffee Workshop, Redvine Card Game, and shared template assets |
+| `assets/` | Combat, Coffee Workshop, Redvine Card Game, activity navigation, and shared template assets |
 | `tests/` | Offline unit and task tests, plus samples under `images/` and `fixtures/` |
 | `tools/` | Check scripts and the MCP debugging client |
 | `i18n/` | Gettext catalogs for `zh_CN` and `en_US` |
@@ -38,7 +38,7 @@ py -3.12 -m venv .venv
 
 ## Templates and visual assets {#templates-and-visual-assets}
 
-`assets/battle/` holds templates for Simplified Combat, resolve, and dodge. `assets/coffee/` and `assets/cardgame/` hold assets for those activities, and `assets/templates/` holds shared templates for login, story skip, clues, and similar UI.
+`assets/battle/` holds templates for Simplified Combat, resolve, and dodge. `assets/coffee/` and `assets/cardgame/` hold assets for those activities. `assets/navigation/templates/` holds the 1920×1080 activity-navigation patches for Coffee Workshop and Redvine Card Game, and `assets/templates/` holds shared templates for login, story skip, clues, and similar UI.
 
 - Develop, capture, calibrate, and test with real **16:9** screens. Prefer collecting at 2304×1296, while supporting common resolutions such as 1920×1080 and client areas down to 1280×720. Never stretch a 16:10 screenshot and treat it as a 16:9 sample.
 - 16:10 templates are kept only for legacy compatibility. Treat old 16:10 templates as not yet adapted to 16:9 until they are recaptured and recalibrated.
@@ -95,7 +95,7 @@ Key points:
 - Windows PowerShell 5.1 may strip quotes from inline JSON passed to native executables. Pass JSON for tool calls on standard input, or write it to a UTF-8 file and use `@args.json`. Calls without arguments, such as `screenshot`, can omit it.
 - `run_code` takes module-level `source`; do not write a top-level `return`. The final expression is the result. `self` is a fresh task instance, so changing `self.config` affects only that call. Asynchronous methods such as `ocr()` must be awaited.
 - `reload_tasks` takes the full task IDs printed by `tasks` (`module.Class`), not short class names. New task registrations or configuration-shape changes still require an app restart.
-- During `run_task` or `run_code`, one-time tasks stop and trigger tasks pause, then resume afterward. Only one run can execute at a time. `stop_task` ends the current run; `exit_process` exits the whole app and closes its window, so use it with care.
+- While a one-time task is queued or running, a new MCP `run_task`, `run_code`, or `reload_tasks` call reports that the executor is busy instead of stopping that task; wait until it finishes before calling again. With no one-time task active, trigger tasks pause during an MCP run and resume afterward. Only one run can execute at a time. `stop_task` ends the current MCP run; `exit_process` exits the whole app and closes its window, so use it with care.
 - Use `screenshot` for a raw frame. For full logs, read the `run.log` at the `log_path` returned by `get_run_status`. Do not operate the same window through desktop automation while MCP calls are running.
 - Real WGC screen capture and Pynput/PyDirect input need a normal user's interactive desktop session. Restricted sandboxes, low-privilege child processes, and headless CI cannot validate real mouse and keyboard input.
 - Prefer the built-in MCP for debugging and verification instead of creating separate scripts that launch `init_ok` directly.
