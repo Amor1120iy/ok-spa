@@ -10,7 +10,7 @@ ok-spa is a Windows desktop app for Windows 10 / 11. Templates are calibrated ma
 
 ## Which tasks claim rewards or spend resources?
 
-City estate income enables Read Only by default, so it only previews and does not claim. Daily automation is also read-only by default. Redvine Card Game skips rewards by default; enabling Claim Rewards costs 5 travel passes per claim. The Coffee Workshop actually runs, settles and claims rewards once started, but never buys or refills stamina. Auto Advance Story only advances dialogue by default; skipping requires enabling Skip Story in the task settings. Check every task switch and default before starting.
+City estate income enables Read Only by default, so it only previews and does not claim. Daily automation is also read-only by default. Redvine Card Game skips rewards by default; enabling Claim Rewards costs 5 travel passes per claim. The Coffee Workshop actually runs, settles and claims rewards once started, but never buys or refills stamina. When Auto Skip Story is enabled, it clicks the skip button and confirms the dialog, skipping story scenes it encounters, including scenes you might want to read for the first time; turn it off on the Tasks page while you want to see the story. Check every task switch and default before starting.
 
 ## The mouse and keyboard are busy while a task runs. How do I pause or stop?
 
@@ -22,7 +22,7 @@ ok-spa is not a complete combat AI: it does not move your character, find paths,
 
 ## How do updates work? Will I lose my settings?
 
-Standalone release packages support in-app updates: check for and download new versions in About → App update. When the release page provides a matching incremental patch, the app downloads the patch first, replaces only changed files, and leaves your configuration and logs untouched; without a usable patch it falls back to on-demand reading or a full update. Running from source never self-updates. Settings and templates live in the `configs/` and `ok_templates/` folders of the app directory, so you can back them up before upgrading or moving.
+Standalone release packages support in-app updates: check for and download new versions in About → App update. Running from source never self-updates. Settings and templates live in the `configs/` and `ok_templates/` folders of the app directory, so you can back them up before upgrading or moving.
 
 ## Can ok-spa get my account banned? Is my data uploaded?
 
