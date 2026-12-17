@@ -2,7 +2,7 @@
 
 [English](en/index.md)
 
-**[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：517389818**
+**[下载 Windows 最新版](https://github.com/yiboTvT/ok-spa/releases/latest) · 交流 QQ 群：230128311**
 
 发布包默认关闭 MCP，源码开发时默认开启。
 

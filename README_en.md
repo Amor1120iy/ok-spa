@@ -6,7 +6,7 @@
 
 Unofficial desktop automation assistant for *Silver Palace* (work in progress).
 
-**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
+**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 230128311**
 
 Extract the entire Global full ZIP and run the launcher. Toggle Auto Battle, Auto Resolve and Auto Dodge under **Tasks → Triggers → Combat Assist**; the top-level **Auto Login**, **Auto Skip Story** and **Auto Collect Clues** triggers are enabled by default: Auto Login clicks the screen when the login screen is detected, Auto Skip Story clicks the story's top-right Skip button when its icon is detected, and Auto Collect Clues clicks only clue markers inside a detected clue-collection screen.
 

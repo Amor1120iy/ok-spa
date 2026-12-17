@@ -2,7 +2,7 @@
 
 [中文](../index.md)
 
-**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 517389818**
+**[Download for Windows](https://github.com/yiboTvT/ok-spa/releases/latest) · QQ group: 230128311**
 
 MCP defaults to off in releases and on in development.
 
