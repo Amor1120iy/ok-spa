@@ -17,7 +17,7 @@ from src.tasks.AutoCollectCluesTask import (
 
 
 class TestAutoCollectCluesTask(unittest.TestCase):
-    CLUE_SOURCE_IMAGE = "clue_collection_16x10.png"
+    CLUE_SOURCE_IMAGE = "clue_collection_16x9.png"
     NEGATIVE_IMAGES = (
         "login_screen.png",
         "auto_battle_pending.png",
@@ -25,24 +25,30 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         "auto_resolve_prompt.png",
         "auto_dodge_prompt.png",
         "skip_story_screen.png",
+        "exploration_hud_16x9.png",
+        "skip_story_screen_16x9.png",
+        "skip_story_confirm_screen_16x9.png",
+        "combat_16x9_pending_resolve.png",
     )
+    # 1920x1080 标注原图（tests/images/clue_collection_16x9.png）上的实际匹配框。
     NATIVE_GEOMETRY = {
-        CLUE_INTERFACE_TEMPLATE: (1742, 172, 218, 66),
-        CLUE_TEMPLATES[0]: (668, 1012, 108, 94),
-        CLUE_TEMPLATES[1]: (1068, 1138, 134, 98),
-        CLUE_TEMPLATES[2]: (1188, 390, 116, 80),
+        CLUE_INTERFACE_TEMPLATE: (1443, 144, 202, 58),
+        CLUE_TEMPLATES[0]: (1056, 285, 95, 61),
+        CLUE_TEMPLATES[1]: (67, 926, 105, 81),
+        CLUE_TEMPLATES[2]: (1285, 699, 101, 73),
     }
+    # 同一张 16:9 截图缩到最低支持分辨率 1280x720 后的实际匹配框。
     SCALED_GEOMETRY = {
-        CLUE_INTERFACE_TEMPLATE: (968, 95, 121, 37),
-        CLUE_TEMPLATES[0]: (371, 562, 60, 52),
-        CLUE_TEMPLATES[1]: (594, 632, 74, 54),
-        CLUE_TEMPLATES[2]: (660, 217, 64, 44),
+        CLUE_INTERFACE_TEMPLATE: (962, 96, 135, 39),
+        CLUE_TEMPLATES[0]: (704, 190, 63, 41),
+        CLUE_TEMPLATES[1]: (45, 617, 70, 54),
+        CLUE_TEMPLATES[2]: (857, 466, 67, 49),
     }
 
     def make_task(self):
         task = AutoCollectCluesTask(Mock(), None)
         task.config = dict(task.default_config)
-        task.executor.frame = Mock(shape=(1440, 2304, 3))
+        task.executor.frame = Mock(shape=(1080, 1920, 3))
         task.click_box = Mock()
         task.info_set = Mock()
         task.log_info = Mock()
@@ -140,7 +146,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
     def test_single_clue_is_clicked_once_then_skipped_while_it_lingers(self):
         task = self.make_task()
         frame = task.executor.frame
-        clue = Box(500, 300, 134, 98, 0.99, CLUE_TEMPLATES[1])
+        clue = Box(500, 300, 105, 81, 0.99, CLUE_TEMPLATES[1])
         self.set_candidates(task, {CLUE_TEMPLATES[1]: [clue]})
 
         with patch("src.tasks.AutoCollectCluesTask.time.monotonic", return_value=100.0):
@@ -149,8 +155,8 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         task.click_box.assert_called_once_with(clue, after_sleep=0.1)
         self.assertEqual(task._last_click_at, 100.0)
         self.assertEqual(len(task._recent_clicks), 1)
-        self.assertAlmostEqual(task._recent_clicks[0][0], (500 + 134 / 2) / 2304)
-        self.assertAlmostEqual(task._recent_clicks[0][1], (300 + 98 / 2) / 1440)
+        self.assertAlmostEqual(task._recent_clicks[0][0], (500 + 105 / 2) / 1920)
+        self.assertAlmostEqual(task._recent_clicks[0][1], (300 + 81 / 2) / 1080)
         self.assertEqual(task.info_set.call_args.args, ("Last Match", "0.99"))
         task.log_info.assert_called_once()
 
@@ -177,11 +183,11 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         task = self.make_task()
         task.config["Click Cooldown (s)"] = 0.0
         boxes = [
-            Box(180, 180, 108, 94, 0.99, CLUE_TEMPLATES[0]),
-            Box(480, 240, 134, 98, 0.99, CLUE_TEMPLATES[1]),
-            Box(860, 180, 116, 80, 0.99, CLUE_TEMPLATES[2]),
-            Box(1240, 300, 134, 98, 0.99, CLUE_TEMPLATES[1]),
-            Box(1740, 520, 108, 94, 0.99, CLUE_TEMPLATES[0]),
+            Box(180, 180, 95, 61, 0.99, CLUE_TEMPLATES[0]),
+            Box(480, 240, 105, 81, 0.99, CLUE_TEMPLATES[1]),
+            Box(860, 180, 101, 73, 0.99, CLUE_TEMPLATES[2]),
+            Box(1240, 300, 105, 81, 0.99, CLUE_TEMPLATES[1]),
+            Box(1740, 520, 95, 61, 0.99, CLUE_TEMPLATES[0]),
         ]
         self.set_candidates(
             task,
@@ -218,7 +224,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
 
     def test_leaving_interface_clears_click_memory(self):
         task = self.make_task()
-        clue = Box(500, 300, 134, 98, 0.99, CLUE_TEMPLATES[1])
+        clue = Box(500, 300, 105, 81, 0.99, CLUE_TEMPLATES[1])
         self.set_candidates(task, {CLUE_TEMPLATES[1]: [clue]})
 
         with patch("src.tasks.AutoCollectCluesTask.time.monotonic", return_value=100.0):
@@ -256,7 +262,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
     def test_drops_result_when_focus_changes_during_match(self):
         task = self.make_task()
         task._is_foreground = Mock(side_effect=[True, False])
-        clue = Box(500, 300, 134, 98, 0.99, CLUE_TEMPLATES[1])
+        clue = Box(500, 300, 105, 81, 0.99, CLUE_TEMPLATES[1])
         self.set_candidates(task, {CLUE_TEMPLATES[1]: [clue]})
         with patch("src.tasks.AutoCollectCluesTask.time.monotonic", return_value=100.0):
             self.assertFalse(task.run())
@@ -265,24 +271,22 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         self.assertEqual(task._recent_clicks, [])
 
     def test_deduplicates_multiple_templates_matching_the_same_clue(self):
+        # 这三个外观样本是同一类线索。降低阈值时，线索1模板也会命中线索2的外观，
+        # 线索2模板也会命中线索1的外观；去重后仍只保留每个线索置信度最高的框。
         candidates = [
-            Box(668, 1012, 108, 94, 1.0, CLUE_TEMPLATES[0]),
-            Box(672, 1022, 116, 80, 0.89, CLUE_TEMPLATES[2]),
-            Box(656, 1014, 134, 98, 0.737, CLUE_TEMPLATES[1]),
-            Box(1068, 1138, 134, 98, 1.0, CLUE_TEMPLATES[1]),
-            Box(1084, 1146, 116, 80, 0.799, CLUE_TEMPLATES[2]),
-            Box(1080, 1136, 108, 94, 0.772, CLUE_TEMPLATES[0]),
-            Box(1188, 390, 116, 80, 1.0, CLUE_TEMPLATES[2]),
-            Box(1184, 380, 108, 94, 0.897, CLUE_TEMPLATES[0]),
-            Box(1172, 382, 134, 98, 0.748, CLUE_TEMPLATES[1]),
+            Box(70, 936, 95, 61, 0.725, CLUE_TEMPLATES[0]),
+            Box(67, 926, 105, 81, 1.0, CLUE_TEMPLATES[1]),
+            Box(1053, 275, 105, 81, 0.648, CLUE_TEMPLATES[1]),
+            Box(1056, 285, 95, 61, 1.0, CLUE_TEMPLATES[0]),
+            Box(1285, 699, 101, 73, 1.0, CLUE_TEMPLATES[2]),
         ]
-        unique = deduplicate_clue_boxes(candidates, 2304, 1440)
+        unique = deduplicate_clue_boxes(candidates, 1920, 1080)
         self.assertEqual(
             [(box.x, box.y, box.width, box.height) for box in unique],
             [
-                (1188, 390, 116, 80),
-                (668, 1012, 108, 94),
-                (1068, 1138, 134, 98),
+                (1056, 285, 95, 61),
+                (1285, 699, 101, 73),
+                (67, 926, 105, 81),
             ],
         )
 
@@ -318,7 +322,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
             )
         return hits
 
-    def test_exported_templates_match_template_six_only(self):
+    def test_exported_templates_match_annotated_16x9_frame_only(self):
         root, feature_set = self.make_feature_set()
         frame = cv2.imread(str(root / "tests" / "images" / self.CLUE_SOURCE_IMAGE))
         self.assertIsNotNone(frame)
@@ -339,14 +343,15 @@ class TestAutoCollectCluesTask(unittest.TestCase):
             self.assertGreater(box.confidence, 0.99, name)
             self.assertEqual((box.x, box.y, box.width, box.height), geometry, name)
 
-        # 同一画面有三个独立线索。降低阈值会增加跨模板重复命中，但去重后仍是三个。
+        # 同一画面有三个独立线索，外观各不相同。降低阈值会让同一外观的多个模板重复命中，
+        # 但去重后仍是三个；置信度最高的框与标注位置一致。
         clue_geometry = {
             self.NATIVE_GEOMETRY[name]
             for name in CLUE_TEMPLATES
         }
         for threshold in (0.8, 0.65):
             unique = deduplicate_clue_boxes(
-                self.all_clue_hits(feature_set, frame, threshold), 2304, 1440
+                self.all_clue_hits(feature_set, frame, threshold), 1920, 1080
             )
             self.assertEqual(len(unique), 3, f"threshold {threshold}")
             self.assertEqual(
@@ -354,8 +359,8 @@ class TestAutoCollectCluesTask(unittest.TestCase):
                 clue_geometry,
             )
 
-        # 同一 16:10 比例缩到最小支持分辨率后仍应命中，且线索数量仍是三个。
-        scaled = cv2.resize(frame, (1280, 800), interpolation=cv2.INTER_AREA)
+        # 同一张 16:9 截图缩到最低支持分辨率 1280x720 后仍应命中，且线索数量仍是三个。
+        scaled = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
         for name, geometry in self.SCALED_GEOMETRY.items():
             boxes = feature_set.find_feature(
                 scaled,
@@ -377,7 +382,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         }
         for threshold in (0.8, 0.65):
             unique = deduplicate_clue_boxes(
-                self.all_clue_hits(feature_set, scaled, threshold), 1280, 800
+                self.all_clue_hits(feature_set, scaled, threshold), 1280, 720
             )
             self.assertEqual(len(unique), 3, f"scaled threshold {threshold}")
             self.assertEqual(
@@ -385,7 +390,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
                 scaled_clue_geometry,
             )
 
-        # 其余标注截图都是负例：既没有「线索收集界面」，也不能命中任何线索模板。
+        # 其它游戏画面都是负例：既没有「线索收集界面」，也不能命中任何线索外观模板。
         for filename in self.NEGATIVE_IMAGES:
             negative = cv2.imread(str(root / "tests" / "images" / filename))
             self.assertIsNotNone(negative)
@@ -405,10 +410,10 @@ class TestAutoCollectCluesTask(unittest.TestCase):
     def test_real_frame_supports_one_or_five_visible_clues(self):
         root, feature_set = self.make_feature_set()
         source = cv2.imread(str(root / "tests" / "images" / self.CLUE_SOURCE_IMAGE))
-        background = cv2.imread(str(root / "tests" / "images" / "skip_story_screen.png"))
+        background = cv2.imread(str(root / "tests" / "images" / "exploration_hud_16x9.png"))
         self.assertIsNotNone(source)
         self.assertIsNotNone(background)
-        self.assertEqual(background.shape[:2], (1440, 2304))
+        self.assertEqual(background.shape[:2], (1080, 1920))
 
         def frame_with(placements):
             frame = background.copy()
@@ -418,14 +423,14 @@ class TestAutoCollectCluesTask(unittest.TestCase):
             return frame
 
         cases = [
-            ([("线索1", 420, 300)], 1),
+            ([(CLUE_TEMPLATES[0], 420, 300)], 1),
             (
                 [
-                    ("线索", 180, 180),
-                    ("线索1", 480, 240),
-                    ("线索2", 860, 180),
-                    ("线索1", 1240, 300),
-                    ("线索", 1740, 520),
+                    (CLUE_TEMPLATES[0], 180, 180),
+                    (CLUE_TEMPLATES[1], 480, 240),
+                    (CLUE_TEMPLATES[2], 860, 180),
+                    (CLUE_TEMPLATES[1], 1240, 300),
+                    (CLUE_TEMPLATES[0], 1740, 520),
                 ],
                 5,
             ),
@@ -433,7 +438,7 @@ class TestAutoCollectCluesTask(unittest.TestCase):
         for placements, expected_count in cases:
             frame = frame_with(placements)
             unique = deduplicate_clue_boxes(
-                self.all_clue_hits(feature_set, frame, 0.8), 2304, 1440
+                self.all_clue_hits(feature_set, frame, 0.8), 1920, 1080
             )
             self.assertEqual(len(unique), expected_count)
             for name, x, y in placements:

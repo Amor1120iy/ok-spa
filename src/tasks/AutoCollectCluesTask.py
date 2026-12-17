@@ -9,10 +9,11 @@ from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
 
-# 由 ok_templates/6.png 的标注导出到 assets/templates，名称保持与 COCO 分类一致。
-# 这三个模板是同一类线索图标的三个外观样本；每次画面上可以出现任意数量（例如 1～5 个）。
+# 由 ok_templates/0.png（1920x1080）的标注导出到 assets/templates，名称保持与 COCO 分类一致。
+# 「线索1」「线索2」「线索3」只是同一类线索图标的三个外观样本，并不是三种不同的线索；
+# 每次画面上可以出现任意数量，命中的外观样本由 deduplicate_clue_boxes 合并。
 CLUE_INTERFACE_TEMPLATE = "线索收集界面"
-CLUE_TEMPLATES = ("线索", "线索1", "线索2")
+CLUE_TEMPLATES = ("线索1", "线索2", "线索3")
 
 # 同一线索会被多个外观模板命中；归一化中心相距很近或检测框高度重叠时视为同一个线索。
 SAME_CLUE_CENTER_DISTANCE = 0.025

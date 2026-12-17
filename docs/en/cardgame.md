@@ -13,9 +13,9 @@ Enter the Redvine Card Game play screen manually before starting the task. It do
 
 ## What it handles automatically
 
-- **Plays and discards:** reads the rank, suit, and count of your cards, then chooses a legal play or discard based on the current position. If a key reading is uncertain, it stops rather than guessing.
+- **Plays and discards:** reads the rank, suit, and count of your cards, then chooses a legal play or discard based on the current position. The strategy uses enhanced scoring and multi-step simulation synced with upstream v1.0.14: it samples unknown future draws and compares candidate routes in paired trials, preferring to save plays or grow "双射之冠" / "饱和集" when simulated win rates are close. With two plays left and no discard needed, it looks for a combination that reaches the target within those two plays instead of only maximizing the first play. If a key reading is uncertain, it stops rather than guessing.
 - **Rounds and retries:** checks the target score, settlement state, and character progress after a play. It retries a lost round up to the configured limit and switches characters or difficulty as progress advances.
-- **In-game shop:** trades for or refreshes cards using resources earned in the game, checking prices against resource changes. It never tops up paid currency or buys stamina.
+- **In-game shop:** trades for or refreshes cards using resources earned in the game, checking prices against resource changes. When upgrading a "拉格" (lager), it prioritizes the two hand types you have played most recently; when there is not enough history, it defaults to "成对" and "双发". It never tops up paid currency or buys stamina.
 - **Avoids special choices:** it never selects "Redvine's End". If it encounters an option it cannot continue safely, a lack of resources, or a refill prompt, it cancels and stops.
 
 The task interacts with the game only through normal foreground mouse and keyboard input. It does not read or modify game memory or account data.
@@ -56,5 +56,5 @@ Do not delete only one of the two files, or match state and character progress m
 ## Usage notes
 
 - Rewards are skipped and travel passes are preserved by default. Whether to claim is your choice.
-- Automatic play chooses actions from the visible cards and a strategy score. It does not guarantee a win in every round or completion of every character.
+- Automatic play chooses actions from the visible cards and a strategy score. Multi-step simulation relies only on visible information and sampled unknown draws, so it does not guarantee a win in every round or completion of every character.
 - Game updates may require adapting card recognition, UI handling, or strategy. If the task stops, review where it stopped, along with any screenshot and log, before retrying.
