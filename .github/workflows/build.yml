@@ -6,6 +6,7 @@ on:
       - 'v*'
 
 permissions:
+  actions: write
   contents: write
 
 jobs:
@@ -99,3 +100,13 @@ jobs:
             - **恢复独立的「自动历练」手动入口**：现可与日常任务页的第七步同时使用，两者各自保存副本与运行配置、互不影响。独立入口没有只读模式，启动后会实际消耗体力并领取奖励；目前仍属实验性功能，请先核对配置并留意运行报告。
             - **旧版日常配置平滑升级**：升级前保存的六步顺序保持不变，默认关闭的历练作为第一步加入，其他原有步骤的相对顺序不变。原「领取日常奖励」总开关的关闭状态继续只作用于原六步，不会意外开启历练或关闭的奖励步骤；升级后以七个独立开关为准。
           files: pyappify_dist/*
+
+      - name: Trigger MirrorChyanUploading
+        if: github.repository_owner == 'yiboTvT'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh workflow run --repo "$GITHUB_REPOSITORY" mirrorchyan.yml -f tag="$RELEASE_TAG"
+          gh workflow run --repo "$GITHUB_REPOSITORY" mirrorchyan_release_note.yml -f tag="$RELEASE_TAG"

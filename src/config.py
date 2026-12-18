@@ -90,13 +90,8 @@ config = {
         'artifact_directory': 'logs/mcp',
         'retention_days': 7,
     },
-    # 自动更新由 pyappify 打包产物读取 pyappify.yml 中的 update.sources 实现：
-    # - GitHub Releases：仓库 tag 发布后自动检查更新，无需额外配置；
-    # - Mirror酱：当前未开通（无资源 ID 与上传凭据），因此 pyappify.yml 只启用
-    #   GitHub Releases 源；以后开通后在 pyappify.yml 增加 mirrorchyan 源、
-    #   在 GitHub 仓库配置 vars.MIRRORCHYAN_RID / secrets.MirrorChyanUploadToken，
-    #   并在这里取消注释 resource ID。
-    # 'mirrorchyan_rid': 'ok-spa',
+    # 与 pyappify.yml 中的 Mirror 酱更新源保持一致。
+    'mirrorchyan_rid': 'yiboTvT_ok-spa',
     'my_app': ['src.globals', 'Globals'],
     # 独立日常任务页：全部步骤一屏开关、拖动/方向键排序后直接运行。
     'custom_tabs': [

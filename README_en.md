@@ -80,7 +80,7 @@ Found a problem or have a feature suggestion? Reach us through [GitHub Issues](h
 
 ## Automatic updates
 
-Standalone release packages support in-app updates. When the release provides an incremental patch matching the installed version, the client downloads `*-patch-*.zip` first and replaces only changed files. If no patch matches or verification fails, it falls back to ranged or full updates automatically. `ok-oldking/pyappify` verifies and applies the packages; running from source never self-updates.
+Standalone release packages support in-app updates. Choose GitHub or MirrorChyan on the About page. Downloads from MirrorChyan require a CDK. When the release provides an incremental patch matching the installed version, the client downloads `*-patch-*.zip` first and replaces only changed files. If no patch matches or verification fails, it falls back to ranged or full updates automatically. `ok-oldking/pyappify` verifies and applies the packages; running from source never self-updates.
 
 ## Run from source
 

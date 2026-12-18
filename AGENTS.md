@@ -54,4 +54,4 @@
 
 - `pyappify.yml`：Windows 独立包配置，GitHub Releases 更新源；`pyappify[standalone]` 已列入依赖。依赖里的 `pyappify` 是运行时组件，没有本地构建 CLI（`python -m pyappify` 不可用）；真实构建由 `.github/workflows/build.yml` 在推送 `v*` tag 时调用 `ok-oldking/pyappify-action@master` 完成。
 - 自动更新依赖打包后的 `app.json` 与 GitHub Releases 资产（`ok-spa-win32-Global-update.json` 等），源码运行不会自更新。
-- Mirror酱需另外申请资源 ID 并配置 `vars.MIRRORCHYAN_RID` / `secrets.MirrorChyanUploadToken`；未配置时对应工作流会跳过，详见 `docs/development.md`。
+- Mirror 酱的 RID 为 `yiboTvT_ok-spa`。发布前在上游仓库配置 `secrets.MirrorChyanUploadToken`，详见 `docs/development.md`。
