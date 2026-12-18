@@ -14,7 +14,7 @@ ok-spa turns repetitive in-game actions into tasks you can start, pause, and sto
 
 ## Task guides
 
-- [Daily Tasks and Auto Training](daily.md): run the integrated daily modules in your chosen order from the **Daily Tasks** sidebar page: ordinary City Estate income, plus the free rewards on 城中漫游, 侦探行令, and 阶段计划. **Auto Training** is a separate experimental manual task for running a selected dungeon; once a dungeon is selected and it is started, it actually spends stamina and claims rewards.
+- [Daily Tasks and Auto Training](daily.md): run seven independently switchable steps in your chosen order from the **Daily Tasks** sidebar page: ordinary City Estate income, the free rewards on 城中漫游, 侦探行令, and 阶段计划, and Auto Training (off by default). Training on this page actually runs only after you choose a dungeon and turn its read-only preview off. The separate **Auto Training** manual entry and its own settings are retained for running a selected dungeon on its own; it is experimental and actually spends stamina and claims rewards.
 - [City Estate Income](estate.md): reads the forecast, balance, and cooldown of ordinary income. Preview is the default; claiming is optional.
 - [Coffee Workshop](coffee.md): automates service, drink preparation, and minigames in Daily, Fast, or Peak mode.
 - [Redvine Card Game](cardgame.md): reads your hand and handles plays, discards, in-game shop trades, and settlement. Reward claiming is off by default.

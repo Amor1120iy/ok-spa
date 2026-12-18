@@ -14,7 +14,7 @@ from dataclasses import dataclass
 class DailyStep:
     id: str
     config_key: str
-    group: str                 # estate | rewards | extras
+    group: str                 # estate | rewards | extras | training
     default_enabled: bool
 
 
@@ -25,17 +25,21 @@ DAILY_STEPS = (
     DailyStep("plan", "Claim Stage Plan Rewards", "rewards", True),
     DailyStep("signin", "Claim Sign-in Rewards", "extras", False),
     DailyStep("mail", "Claim Mail Rewards", "extras", False),
+    DailyStep("training", "Run Auto Training", "training", False),
 )
 STEP_BY_ID = {step.id: step for step in DAILY_STEPS}
-DEFAULT_PLAN_ORDER = tuple(step.id for step in DAILY_STEPS)
+# Keep the opt-in training step ahead of the daily claims, as it was when it
+# ran as an embedded option.  It can still be moved anywhere on the page.
+DEFAULT_PLAN_ORDER = ("training", "estate", "roam", "pass", "plan", "signin", "mail")
 STEP_CONFIG_KEYS = tuple(step.config_key for step in DAILY_STEPS)
 
 ORDER_KEY = "Daily Plan Order"
 VERSION_KEY = "Daily Plan Version"
-PLAN_VERSION = 1
+PLAN_VERSION = 2
+_LEGACY_PLAN_ORDER = ("estate", "roam", "pass", "plan", "signin", "mail")
 # Compatibility key from the original single-master implementation. It is read
 # once during migration and is deliberately ignored after that: the six
-# individual switches are the only runtime authority.
+# daily switches and the training switch are the only runtime authority.
 LEGACY_MASTER_KEY = "Claim Daily Rewards"
 PROGRESS_CURRENT_KEY = "Daily Plan Current"
 PROGRESS_DONE_KEY = "Daily Plan Done"
@@ -74,13 +78,13 @@ def normalize_order(value) -> list[str]:
 
 
 def migrate_plan(config) -> bool:
-    """Move the former all-rewards master switch to individual switches once.
+    """Upgrade legacy switches and insert the new training step into old plans.
 
     Keeping this explicit avoids a surprising upgrade: a user who had turned
     the old master off should not silently start claiming rewards again.
-    The compatibility flag is re-armed afterwards and then ignored, so changes
-    to the individually visible step switches are never overridden by a hidden
-    setting.
+    A saved six-step order keeps that exact order with training in its former
+    embedded position at the front.  The compatibility flag is re-armed
+    afterwards and ignored, so visible switch changes never get overridden.
     """
     try:
         version = int(config.get(VERSION_KEY, 0))
@@ -90,8 +94,16 @@ def migrate_plan(config) -> bool:
         return False
     if not bool(config.get(LEGACY_MASTER_KEY, True)):
         for step in DAILY_STEPS:
-            if step.group != "estate":
+            # The legacy master only governed the original six steps. Training
+            # remains independently opt-in even when upgrading an old off plan.
+            if step.id in _LEGACY_PLAN_ORDER and step.group != "estate":
                 config[step.config_key] = False
+    saved_order = config.get(ORDER_KEY)
+    if (isinstance(saved_order, (list, tuple))
+            and len(saved_order) == len(_LEGACY_PLAN_ORDER)
+            and all(isinstance(item, str) for item in saved_order)
+            and set(saved_order) == set(_LEGACY_PLAN_ORDER)):
+        config[ORDER_KEY] = ["training", *saved_order]
     config[LEGACY_MASTER_KEY] = True
     config[VERSION_KEY] = PLAN_VERSION
     return True

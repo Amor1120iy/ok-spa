@@ -1,14 +1,24 @@
-<img src="icons/icon.png" width="148" alt="ok-spa 图标">
+<p align="center">
+  <img src="icons/icon.png" width="148" height="148" alt="ok-spa 图标">
+</p>
+<h1 align="center">ok-spa</h1>
 
-# ok-spa
+<p align="center">QQ 交流群 <a href="https://qm.qq.com/q/gkZUCKG3x6"><strong>230128311</strong></a></p>
 
-**《白银之城》Windows 桌面自动化助手**
+<p align="center"><strong>《白银之城》Windows 桌面自动化助手</strong></p>
 
-[![GitHub release](https://img.shields.io/github/v/release/yiboTvT/ok-spa)](https://github.com/yiboTvT/ok-spa/releases/latest)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
-[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/docs/getting-started/)
+<p align="center">
+  <a href="https://github.com/yiboTvT/ok-spa/releases/latest"><img src="https://img.shields.io/github/v/release/yiboTvT/ok-spa" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later"></a>
+  <a href="https://yibotvt.github.io/docs/getting-started/"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11"></a>
+</p>
 
-[官网](https://yibotvt.github.io/) · [快速开始](https://yibotvt.github.io/docs/getting-started/) · [QQ 交流群 230128311](https://qm.qq.com/q/gkZUCKG3x6) · [English](README_en.md) · [下载最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)
+<p align="center"><a href="README_en.md">English</a> · <strong>简体中文</strong></p>
+<p align="center">
+  <a href="https://yibotvt.github.io/">官网</a> ·
+  <a href="https://yibotvt.github.io/docs/getting-started/">快速开始</a> ·
+  <a href="https://github.com/yiboTvT/ok-spa/releases/latest">下载最新版本</a>
+</p>
 
 ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务。应用在本机运行，通过识别屏幕画面，用鼠标和键盘完成操作。完整的使用指南、任务说明和常见问题都在[官网](https://yibotvt.github.io/)。
 
@@ -18,8 +28,8 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 
 ### 日常与资源
 
-- **日常任务**：在侧栏独立的「日常任务」页按自选顺序运行六个可独立开关、拖动排序的步骤：城市地产普通收益，以及城中漫游、侦探行令、阶段计划的免费奖励（移植自 ok-sp）。默认只读预览，每次运行都会保存报告。可选的 OCR 开幕签到与邮件一键领取章节默认关闭，尚未完成当前客户端的真机校准；所有领取共用失败即锁定守卫。
-- **自动历练**：独立的手动任务，不属于日常任务页的六个步骤。选择副本分类和普通副本后（默认「暂未选择」不会运行），任务会自动前往副本、选择最高已解锁难度，并按固定完成轮数或刷到体力不足运行，同时核对账单、倍率与奖励回执。它没有只读模式，启动后会实际消耗体力并领取奖励；不会选择队伍、购买体力，也不提供周本搭档流程。目前仅有离线测试，尚未完成真实游戏验证。
+- **日常任务**：在侧栏独立的「日常任务」页按自选顺序运行七个可独立开关、拖动排序的步骤：自动历练（默认关闭）、城市地产普通收益，以及城中漫游、侦探行令、阶段计划的免费奖励（移植自 ok-sp）。默认只读预览，每次运行都会保存报告；启用历练后需关闭只读并选好副本，否则页面会提示补齐设置并禁止启动。可选的 OCR 开幕签到与邮件一键领取章节默认关闭，尚未完成当前客户端的真机校准；所有领取共用失败即锁定守卫。
+- **自动历练**：保留独立的手动任务入口和自己的配置，同时也作为日常任务页的第七步运行。选择副本分类和普通副本后（默认「暂未选择」不会运行），任务会自动前往副本、选择最高已解锁难度，并按刷到体力不足、固定完成轮数或配置的领奖倍率运行，同时核对账单、倍率与奖励回执。独立入口没有只读模式，启动后会实际消耗体力并领取奖励；日常页中的历练受只读预览约束，默认跳过。它不会选择队伍、购买体力，也不提供周本搭档流程。目前仅有离线测试，尚未完成真实游戏验证。
 - **城市地产收益**：读取普通收益的预告、余额和冷却。默认只查看、不领取，确认读数后可自行开启领取。
 - **咖啡工坊**：可从大世界或主菜单自动前往入口并进入营业界面；已在营业界面时直接开始。支持日常、速刷、峰值模式，自动制作饮品、处理小游戏、结算并领取奖励。不会购买或补充体力。
 - **红藤卡牌**：可从大世界或主菜单自动前往入口；已在玩法界面时直接开始并沿用已有进度。自动识别手牌并出牌、弃牌、处理局内商店交易和结算。默认跳过奖励，不消耗 5 行程，也不会选择「红藤尽头」。出牌与商店策略已与上游 v1.0.14 同步：支持多步模拟规划、两次出牌收尾判断，并优先升级常用牌型。

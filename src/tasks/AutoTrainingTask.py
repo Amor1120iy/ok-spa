@@ -28,6 +28,10 @@ class AutoTrainingTask(AutoDailyTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # AutoDailyTask hides itself because the dedicated Daily Tasks page is
+        # its visible entry. This standalone task is the manual Auto Training
+        # entry and must remain visible in the task list.
+        self.visible = True
         self.name = "Auto Training"
         self.description = (
             "Automatically select and clear a training dungeon and claim its rewards. Pick a "

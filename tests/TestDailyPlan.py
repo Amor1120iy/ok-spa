@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from src.daily_plan import (
     DAILY_STEPS, DEFAULT_PLAN_ORDER, LEGACY_MASTER_KEY, ORDER_KEY,
-    STEP_CONFIG_KEYS, VERSION_KEY, DailyStep, enabled_steps,
+    STEP_CONFIG_KEYS, VERSION_KEY, PLAN_VERSION, DailyStep, enabled_steps,
     execution_groups, migrate_plan, normalize_order, place_step, shift_step,
     validate_order,
 )
@@ -36,7 +36,7 @@ class TestDailyPlanModel(unittest.TestCase):
     def test_invalid_saved_order_normalizes_to_default_instead_of_dropping_steps(self):
         self.assertEqual(normalize_order(["bad"]), list(DEFAULT_PLAN_ORDER))
         self.assertEqual(normalize_order(None), list(DEFAULT_PLAN_ORDER))
-        saved = ["mail", "roam", "estate", "signin", "pass", "plan"]
+        saved = ["training", "mail", "roam", "estate", "signin", "pass", "plan"]
         self.assertEqual(normalize_order(saved), saved)
 
     def test_migration_runs_once_and_legacy_off_does_not_reactivate_claims(self):
@@ -47,7 +47,7 @@ class TestDailyPlanModel(unittest.TestCase):
             legacy[key] = True
         legacy[LEGACY_MASTER_KEY] = False
         self.assertTrue(migrate_plan(legacy))
-        self.assertEqual(legacy[VERSION_KEY], 1)
+        self.assertEqual(legacy[VERSION_KEY], PLAN_VERSION)
         self.assertTrue(legacy[LEGACY_MASTER_KEY])
         self.assertEqual(enabled_steps(legacy), [DAILY_STEPS[0]])
         for key in STEP_CONFIG_KEYS[1:]:
@@ -72,20 +72,40 @@ class TestDailyPlanModel(unittest.TestCase):
         )
         self.assertFalse(migrate_plan(defaults))
 
+    def test_upgrade_inserts_training_into_saved_six_step_order(self):
+        old_order = ["mail", "roam", "estate", "signin", "pass", "plan"]
+        config = {ORDER_KEY: list(old_order), VERSION_KEY: 1,
+                  "Run Auto Training": True}
+        self.assertTrue(migrate_plan(config))
+        self.assertEqual(config[ORDER_KEY], ["training", *old_order])
+        self.assertEqual(config[VERSION_KEY], PLAN_VERSION)
+        self.assertFalse(migrate_plan(config))
+
+    def test_new_default_runs_opt_in_training_before_existing_steps(self):
+        from src.tasks.AutoDailyTask import AutoDailyTask
+
+        config = dict(AutoDailyTask(Mock(), None).default_config)
+        self.assertFalse(config["Run Auto Training"])
+        self.assertEqual(config[ORDER_KEY], list(DEFAULT_PLAN_ORDER))
+        self.assertEqual([step.id for step in enabled_steps(config)],
+                         ["estate", "roam", "pass", "plan"])
+
     def test_enabled_steps_follow_saved_order_and_each_own_switch(self):
         config = {step.config_key: step.default_enabled for step in DAILY_STEPS}
-        order = ["mail", "plan", "signin", "estate", "pass", "roam"]
+        order = ["mail", "plan", "training", "signin", "estate", "pass", "roam"]
         config.update({ORDER_KEY: order, VERSION_KEY: 1, LEGACY_MASTER_KEY: True})
         self.assertEqual([s.id for s in enabled_steps(config)], ["plan", "estate", "pass", "roam"])
         config["Claim Pass Rewards"] = False
         config["Claim Mail Rewards"] = True
         config["Claim Sign-in Rewards"] = True
-        self.assertEqual([s.id for s in enabled_steps(config)], ["mail", "plan", "signin", "estate", "roam"])
-        # The legacy master is migration-only; it cannot override the six switches.
+        config["Run Auto Training"] = True
+        self.assertEqual([s.id for s in enabled_steps(config)],
+                         ["mail", "plan", "training", "signin", "estate", "roam"])
+        # The legacy master is migration-only; it cannot override visible switches.
         config[LEGACY_MASTER_KEY] = False
         self.assertEqual(
             [s.id for s in enabled_steps(config)],
-            ["mail", "plan", "signin", "estate", "roam"],
+            ["mail", "plan", "training", "signin", "estate", "roam"],
         )
 
     def test_execution_groups_coalesce_adjacent_steps_without_reordering(self):
@@ -99,18 +119,18 @@ class TestDailyPlanModel(unittest.TestCase):
 
     def test_shift_and_drop_helpers_preserve_all_steps_and_handle_edges(self):
         original = list(DEFAULT_PLAN_ORDER)
-        self.assertEqual(shift_step(original, "estate", -1), original)
+        self.assertEqual(shift_step(original, "training", -1), original)
         self.assertEqual(shift_step(original, "mail", 1), original)
         self.assertEqual(shift_step(original, "unknown", 1), original)
-        self.assertEqual(shift_step(original, "plan", 1)[2:5], ["pass", "signin", "plan"])
-        self.assertEqual(shift_step(original, "plan", -1)[1:4], ["roam", "plan", "pass"])
+        self.assertEqual(shift_step(original, "plan", 1)[3:6], ["pass", "signin", "plan"])
+        self.assertEqual(shift_step(original, "plan", -1)[2:5], ["roam", "plan", "pass"])
         # Drop before/after accounts for removing the source first, both ways.
         self.assertEqual(place_step(original, "mail", "estate", True),
-                         ["mail", "estate", "roam", "pass", "plan", "signin"])
+                         ["training", "mail", "estate", "roam", "pass", "plan", "signin"])
         self.assertEqual(place_step(original, "estate", "mail", False),
-                         ["roam", "pass", "plan", "signin", "mail", "estate"])
-        self.assertEqual(place_step(original, "mail", "roam", False)[:3],
-                         ["estate", "roam", "mail"])
+                         ["training", "roam", "pass", "plan", "signin", "mail", "estate"])
+        self.assertEqual(place_step(original, "mail", "roam", False)[:4],
+                         ["training", "estate", "roam", "mail"])
         self.assertEqual(place_step(original, "roam", "roam", True), original)
         self.assertEqual(place_step(original, "unknown", "mail", True), original)
 
@@ -200,7 +220,12 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
         task.config.update({
             ORDER_KEY: order, VERSION_KEY: 1, "Read Only (No Claim)": False,
             "Claim Mail Rewards": True, "Claim Sign-in Rewards": True,
+            "Run Auto Training": True,
         })
+        from src.training import TrainingReport
+        task._run_training = Mock(return_value=(TrainingReport(
+            outcome="not_applicable", mode="until_empty",
+            reason="No training session is available in this daily-only test."), None))
         calls = []
 
         with patch.object(AutoDailyTask.__mro__[1], "run",
@@ -244,6 +269,7 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
                           "daily_extras", "daily_rewards"])
         self.assertEqual(report["modules"][0]["outcome"], "plan=claimed")
         self.assertNotIn("Disabled daily steps", report["message"])
+        task._run_training.assert_called_once_with()
 
     def test_disabled_step_is_skipped_without_calling_its_runner(self):
         from src.tasks.AutoDailyTask import AutoDailyTask
@@ -264,13 +290,13 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
             self.assertTrue(task.run())
         self.assertEqual(calls, ["estate", ("rewards", ["plan"])])
         saved = self.saved_report(task)
-        self.assertIn("Disabled daily steps: roam, pass, signin, mail.", saved["message"])
+        self.assertIn("Disabled daily steps: roam, pass, signin, mail, training.", saved["message"])
 
     def test_first_incomplete_group_stops_all_later_groups(self):
         from src.tasks.AutoDailyTask import AutoDailyTask
 
         task = self.make_task()
-        task.config.update({ORDER_KEY: ["mail", "pass", "signin", "estate", "roam", "plan"],
+        task.config.update({ORDER_KEY: ["mail", "pass", "signin", "estate", "roam", "plan", "training"],
                             VERSION_KEY: 1, "Read Only (No Claim)": False,
                             "Claim Mail Rewards": True, "Claim Sign-in Rewards": True})
         calls = []
@@ -300,7 +326,7 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
         from src.tasks.AutoDailyTask import AutoDailyTask
 
         task = self.make_task()
-        task.config.update({ORDER_KEY: ["mail", "pass", "estate", "signin", "roam", "plan"],
+        task.config.update({ORDER_KEY: ["mail", "pass", "estate", "signin", "roam", "plan", "training"],
                             VERSION_KEY: 1, "Claim Mail Rewards": True,
                             "Claim Sign-in Rewards": True, "Claim Roam Rewards": False,
                             "Claim Pass Rewards": False, "Claim Stage Plan Rewards": False})
@@ -360,7 +386,7 @@ class TestDailyPlanPanel(unittest.TestCase):
 
             app = QApplication.instance() or QApplication([])
             cfg.language = Language.CHINESE_SIMPLIFIED
-            from src.daily_plan import DAILY_STEPS, ORDER_KEY, VERSION_KEY
+            from src.daily_plan import DAILY_STEPS, DEFAULT_PLAN_ORDER, ORDER_KEY, VERSION_KEY
             from src.daily_plan_panel import DailyPlanPanel
             config = {step.config_key: step.default_enabled for step in DAILY_STEPS}
             config.update({ORDER_KEY: [step.id for step in DAILY_STEPS], VERSION_KEY: 1})
@@ -368,19 +394,19 @@ class TestDailyPlanPanel(unittest.TestCase):
             panel.resize(860, 680)
             panel.show()
             app.processEvents()
-            assert [r.step.id for r in panel.rows.values()] == ['estate','roam','pass','plan','signin','mail']
+            assert [r.step.id for r in panel.rows.values()] == ['estate','roam','pass','plan','signin','mail','training']
             assert panel.rows['mail'].switch.isChecked() is False
-            assert panel.count_label.text() == '已启用 4 / 6'
+            assert panel.count_label.text() == '已启用 4 / 7'
 
             panel.rows['mail'].switch.click()
             app.processEvents()
             assert config['Claim Mail Rewards'] is True
-            assert panel.count_label.text() == '已启用 5 / 6'
+            assert panel.count_label.text() == '已启用 5 / 7'
             assert panel.rows['mail'].switch.accessibleName().endswith('切换此步骤。')
 
             # The six-dot grip moves rows inline, with no native drag pixmap.
             from PySide6.QtCore import QPoint, Qt
-            original = ['estate','roam','pass','plan','signin','mail']
+            original = ['estate','roam','pass','plan','signin','mail','training']
             handle = panel.rows['signin'].handle
             press = handle.mapToGlobal(QPoint(handle.width() // 2, handle.height() // 2))
             assert panel.start_drag('signin', press)
@@ -392,7 +418,7 @@ class TestDailyPlanPanel(unittest.TestCase):
             assert [panel._ordered_rows()[i].step.id for i in range(6)] == [
                 'estate','roam','pass','signin','plan','mail']
             panel.finish_drag(commit=True)
-            assert config[ORDER_KEY] == ['estate','roam','pass','signin','plan','mail']
+            assert config[ORDER_KEY] == ['estate','roam','pass','signin','plan','mail','training']
             assert panel._drag_proxy is None and panel.rows['signin'].graphicsEffect() is None
 
             # Cancelling a drag restores the previous order without saving.
@@ -405,7 +431,7 @@ class TestDailyPlanPanel(unittest.TestCase):
             assert panel._ordered_rows()[0].step.id == 'mail'
             panel.finish_drag(commit=False)
             assert panel.order() == original
-            assert [panel._rows_layout.itemAt(i).widget().step.id for i in range(6)] == original
+            assert [panel._rows_layout.itemAt(i).widget().step.id for i in range(7)] == original
 
             # Keyboard reordering works on the focused grip, in both directions.
             from PySide6.QtCore import QEvent
@@ -547,18 +573,18 @@ class TestDailyPlanPanel(unittest.TestCase):
                       'Claim Sign-in Rewards': False, 'Claim Mail Rewards': False}
             panel = DailyPlanPanel(config)
             assert panel.heading.isHidden()
-            assert panel.count_label.text() == '3 of 6 on'
+            assert panel.count_label.text() == '3 of 7 on'
             assert panel.rows['estate'].title_label.text() == 'City Estate income'
             assert panel.rows['roam'].switch.accessibleName().startswith('Roam rewards: off')
             config['Claim Roam Rewards'] = True
-            config[ORDER_KEY] = ['estate','plan','pass','roam','signin','mail']
+            config[ORDER_KEY] = ['training','estate','plan','pass','roam','signin','mail']
             changed = []
             panel.value_changed.connect(changed.append)
             panel.update_value()
-            assert panel.count_label.text() == '4 of 6 on'
+            assert panel.count_label.text() == '4 of 7 on'
             assert panel.rows['roam'].switch.isChecked()
-            assert panel.order()[1:4] == ['plan','pass','roam']
-            assert [panel._rows_layout.itemAt(i).widget().step.id for i in range(6)] == panel.order()
+            assert panel.order()[2:5] == ['plan','pass','roam']
+            assert [panel._rows_layout.itemAt(i).widget().step.id for i in range(7)] == panel.order()
             assert changed == []
             assert not panel.grab().isNull()
             print('DAILY_PLAN_EN_OK')
@@ -591,7 +617,7 @@ class TestDailyTasksPage(unittest.TestCase):
             theme.set_theme(Theme.LIGHT)
             theme.install(app)
 
-            from src.daily_plan import DAILY_STEPS, ORDER_KEY, VERSION_KEY
+            from src.daily_plan import DAILY_STEPS, DEFAULT_PLAN_ORDER, ORDER_KEY, VERSION_KEY
             import src.daily_tasks_page as page_module
             from src.daily_tasks_page import DailyTasksPage
 
@@ -607,7 +633,7 @@ class TestDailyTasksPage(unittest.TestCase):
 
             defaults = {step.config_key: step.default_enabled for step in DAILY_STEPS}
             defaults.update({
-                'Claim Daily Rewards': True, ORDER_KEY: [s.id for s in DAILY_STEPS],
+                'Claim Daily Rewards': True, ORDER_KEY: list(DEFAULT_PLAN_ORDER),
                 VERSION_KEY: 1, 'Read Only (No Claim)': True,
             })
             task = SimpleNamespace(
@@ -640,15 +666,15 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert page.run_button.isEnabled() and not page.stop_button.isEnabled()
                 assert not page.reset_button.isEnabled()
                 assert not hasattr(page._plan.rows['estate'], 'state_label')
-                assert '只读核对城市地产' in page.run_button.toolTip()
+                assert '只读预览只核对城市地产' in page.run_button.toolTip()
                 assert not page.grab().isNull()
 
-                # Select-all cycles all six switches and reports tri-state clearly.
+                # Select-all cycles all seven switches and reports tri-state clearly.
                 page.select_all_checkbox.click()
                 app.processEvents()
                 assert all(task.config[s.config_key] for s in DAILY_STEPS)
                 assert page.select_all_checkbox.checkState() == Qt.CheckState.Checked
-                assert page._plan.count_label.text() == '已启用 6 / 6'
+                assert page._plan.count_label.text() == '已启用 7 / 7'
                 page.select_all_checkbox.click()
                 app.processEvents()
                 assert not any(task.config[s.config_key] for s in DAILY_STEPS)
@@ -662,7 +688,7 @@ class TestDailyTasksPage(unittest.TestCase):
                     page.reset_button.click()
                 app.processEvents()
                 assert len(calls) == 1 and calls[0][0] is page and calls[0][1] == '恢复默认日常计划'
-                assert page._plan.count_label.text() == '已启用 4 / 6'
+                assert page._plan.count_label.text() == '已启用 4 / 7'
                 assert page.select_all_checkbox.checkState() == Qt.CheckState.PartiallyChecked
 
                 # Individual switches persist immediately; grip reordering updates
@@ -670,7 +696,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 page._plan.rows['mail'].switch.click()
                 app.processEvents()
                 assert task.config['Claim Mail Rewards'] is True
-                assert page._plan.count_label.text() == '已启用 5 / 6'
+                assert page._plan.count_label.text() == '已启用 5 / 7'
                 assert page.reset_button.isEnabled()
                 assert page._plan.shift_step('mail', -1) is True
                 app.processEvents()
@@ -711,17 +737,80 @@ class TestDailyTasksPage(unittest.TestCase):
                     page.reset_button.click()
                 assert task.config['Claim Mail Rewards'] is True
                 assert len(calls) == 2 and calls[1][0] is page and calls[1][1] == '恢复默认日常计划'
-                task.config['Read Only (No Claim)'] = False
+                assert page.read_only_checkbox.isChecked()
+                page.read_only_checkbox.click()
+                app.processEvents()
+                assert task.config['Read Only (No Claim)'] is False
                 with patch.object(page_module, '_confirm_dialog',
                                   side_effect=lambda *args: calls.append(args) or True):
                     page.reset_button.click()
                 app.processEvents()
                 assert len(calls) == 3
                 assert task.config['Claim Mail Rewards'] is False
-                assert task.config[ORDER_KEY] == [s.id for s in DAILY_STEPS]
+                assert task.config[ORDER_KEY] == ['training','estate','roam','pass','plan','signin','mail']
                 assert task.config['Read Only (No Claim)'] is False
                 assert not page.reset_button.isEnabled()
-                assert page._plan.count_label.text() == '已启用 4 / 6'
+                assert page._plan.count_label.text() == '已启用 4 / 7'
+
+                # The training row edits the same embedded task settings that
+                # the standalone task uses; an enabled but incomplete setup
+                # is explained and cannot be started from this page.
+                from src import training_options
+                def pick(combo, value):
+                    index = combo.findData(value)
+                    if index < 0:
+                        index = combo.findText(value)
+                    assert index >= 0, value
+                    combo.setCurrentIndex(index)
+                    app.processEvents()
+
+                page._plan.select_step('training')
+                app.processEvents()
+                panel = page.training_panel
+                assert panel.isVisible() and page.read_only_checkbox.isVisible()
+                assert panel.category_combo.currentText() == training_options.NOT_SELECTED
+                assert panel.dungeon_combo.currentText() == training_options.CHOOSE
+                assert not panel.dungeon_combo.isEnabled()
+                assert panel.mode_combo.currentData() == 'Until Stamina Runs Out'
+                assert panel.multiplier_combo.currentData() == 'Auto'
+                assert not panel.runs_input.isVisible()
+                page._plan.rows['training'].switch.click()
+                app.processEvents()
+                assert task.config['Run Auto Training'] is True
+                assert not page.run_button.isEnabled()
+                assert '已启用自动历练，但还没选好副本' in page.run_button.toolTip()
+
+                category = training_options.SUPPORTED_CATEGORIES[0]
+                dungeon = training_options.dungeons_in(category)[0]
+                pick(panel.category_combo, category)
+                assert task.config[training_options.TRAINING_DUNGEON_CATEGORY] == category
+                assert panel.dungeon_combo.isEnabled()
+                assert panel.dungeon_combo.currentText() == training_options.CHOOSE
+                assert not page.run_button.isEnabled()
+                pick(panel.dungeon_combo, dungeon)
+                assert task.config[category] == dungeon
+                assert page.run_button.isEnabled()
+                pick(panel.mode_combo, 'Fixed Number of Runs')
+                assert task.config['Training Mode'] == 'Fixed Number of Runs'
+                assert panel.runs_input.isVisible() and panel.runs_input.isEnabled()
+                panel.runs_input.setValue(5)
+                pick(panel.multiplier_combo, '2x')
+                panel.timeout_input.setValue(180)
+                app.processEvents()
+                assert task.config['Training Runs'] == 5
+                assert task.config['Training Claim Multiplier'] == '2x'
+                assert task.config['Training Combat Timeout (s)'] == 180.0
+
+                # Read-only preview gates the real run but keeps the training
+                # choices untouched for the next non-preview run.
+                page.read_only_checkbox.click()
+                app.processEvents()
+                assert task.config['Read Only (No Claim)'] is True
+                assert page.run_button.isEnabled()
+                assert '也不执行历练' in page.run_button.toolTip()
+                page.read_only_checkbox.click()
+                app.processEvents()
+                assert task.config['Read Only (No Claim)'] is False
 
                 # Run/Stop use the framework drivers; busy state locks the plan.
                 started = []
@@ -747,9 +836,19 @@ class TestDailyTasksPage(unittest.TestCase):
                     assert page._plan.rows['estate'].handle.isEnabled() is False
                     assert not page.select_all_checkbox.isEnabled()
                     assert not page.reset_button.isEnabled()
+                    assert not panel.category_combo.isEnabled()
+                    assert not panel.dungeon_combo.isEnabled()
+                    assert not panel.mode_combo.isEnabled()
+                    assert not panel.runs_input.isEnabled()
+                    assert not panel.multiplier_combo.isEnabled()
+                    assert not panel.timeout_input.isEnabled()
+                    assert not page.read_only_checkbox.isEnabled()
                     # A queued/running plan cannot be modified through stale controls.
                     before = dict(task.config)
                     page._plan.rows['roam'].switch.click()
+                    panel._on_mode_changed(0)
+                    panel._on_runs_changed(9)
+                    page.read_only_checkbox.click()
                     assert task.config == before
 
                     task.enabled = True
@@ -768,6 +867,9 @@ class TestDailyTasksPage(unittest.TestCase):
                     assert task.enabled is False
                     assert page.run_button.isEnabled() and not page.stop_button.isEnabled()
                     assert page._plan.rows['roam'].switch.isEnabled()
+                    assert panel.category_combo.isEnabled()
+                    assert panel.runs_input.isEnabled()
+                    assert page.read_only_checkbox.isEnabled()
                     assert page.reset_button.isVisible()
 
                 # Another exclusive task blocks starting but not plan editing.
@@ -810,7 +912,7 @@ class TestDailyTasksPage(unittest.TestCase):
             app.processEvents()
             try:
                 assert page.detail_title.text() == 'Daily Tasks'
-                assert page._plan.count_label.text() == '4 of 6 on'
+                assert page._plan.count_label.text() == '4 of 7 on'
                 assert page._plan.rows['estate'].title == 'City Estate income'
                 from ok.ui.qt.kit import Label
                 visible_detail = ' '.join(

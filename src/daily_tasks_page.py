@@ -22,7 +22,9 @@ from src.daily_plan import (
     PLAN_VERSION, STEP_CONFIG_KEYS, VERSION_KEY, enabled_steps,
 )
 from src.daily_plan_panel import DailyPlanPanel, DailyOverviewRow, Separator, _tr
+from src.daily_training_panel import DailyTrainingOptions
 from src.task_icons import task_icon
+from src import training_options
 from src.ui_polish import _confirm_dialog, config_has_changes
 
 
@@ -34,7 +36,14 @@ def _default_display_config() -> dict:
     config.update({
         ORDER_KEY: list(DEFAULT_PLAN_ORDER),
         VERSION_KEY: PLAN_VERSION,
+        training_options.TRAINING_DUNGEON_CATEGORY: training_options.NOT_SELECTED,
+        "Training Mode": "Until Stamina Runs Out",
+        "Training Runs": 3,
+        "Training Claim Multiplier": "Auto",
+        "Training Combat Timeout (s)": 300.0,
     })
+    for category in training_options.SUPPORTED_CATEGORIES:
+        config[category] = training_options.CHOOSE
     return config
 
 
@@ -54,6 +63,7 @@ class DailyTasksPage(CustomTab):
         self._plan: DailyPlanPanel | None = None
         self._disposed = False
         self._syncing_select_all = False
+        self._syncing_read_only = False
 
         self._build_ui()
         self._apply_theme()
@@ -92,7 +102,7 @@ class DailyTasksPage(CustomTab):
         body.setMinimumHeight(430)
         root.addWidget(body, 1)
 
-        # Left: a compact parent row and its six reorderable routine steps.
+        # Left: a compact parent row and its reorderable routine steps.
         self.list_card = Card(body)
         self.list_card.setSizePolicy(QSizePolicy.Policy.Expanding,
                                      QSizePolicy.Policy.Expanding)
@@ -130,8 +140,7 @@ class DailyTasksPage(CustomTab):
         left.addWidget(self.task_scroll, 1)
         body_layout.addWidget(self.list_card, 1)
 
-        # Right: only the selected title and its short explanation.  Run-time
-        # details, option status and safety copy stay out of the routine view.
+        # Right: the selected step's explanation and the settings it needs.
         self.detail_card = Card(body)
         self.detail_card.setSizePolicy(QSizePolicy.Policy.Expanding,
                                        QSizePolicy.Policy.Expanding)
@@ -145,8 +154,22 @@ class DailyTasksPage(CustomTab):
         self.detail_description.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         detail.addWidget(self.detail_description)
+        self.training_panel = DailyTrainingOptions(
+            _default_display_config(), self.detail_card,
+        )
+        self.training_panel.value_changed.connect(self._on_training_changed)
+        self.training_panel.hide()
+        detail.addWidget(self.training_panel)
         detail.addStretch(1)
 
+        self.read_only_checkbox = QCheckBox(
+            _tr("只读预览（不领取、不执行历练）",
+                "Read-only preview (no claims or training)"),
+            self.detail_card,
+        )
+        self.read_only_checkbox.setObjectName("dailyReadOnlyPreview")
+        self.read_only_checkbox.stateChanged.connect(self._on_read_only_changed)
+        detail.addWidget(self.read_only_checkbox)
         detail.addWidget(Separator(self.detail_card, spacing=8))
         self.action_bar = QFrame(self.detail_card)
         self.action_bar.setObjectName("dailyActionBar")
@@ -230,6 +253,7 @@ class DailyTasksPage(CustomTab):
         self._plan.value_changed.connect(self._on_plan_changed)
         self._plan.step_selected.connect(self._on_plan_selected)
         self.plan_host_layout.addWidget(self._plan)
+        self.training_panel.set_config(config)
 
     @staticmethod
     def _is_pending(task) -> bool:
@@ -264,6 +288,17 @@ class DailyTasksPage(CustomTab):
         if task is None:
             return False
         return config_has_changes(task.config, task.default_config, list(_PLAN_KEYS))
+
+    def _training_selection_missing(self, task) -> bool:
+        """Whether a real (non-preview) run would try training without a dungeon."""
+        if task is None or self._plan is None:
+            return False
+        config = self._plan.config
+        return bool(
+            not config.get("Read Only (No Claim)", True)
+            and config.get("Run Auto Training", False)
+            and training_options.selected(config) is None
+        )
 
     def _selected_step(self, task=None):
         task = self._task if task is None else task
@@ -305,6 +340,23 @@ class DailyTasksPage(CustomTab):
                 "The plan is locked while the task runs. Stop it to edit the next run.",
             )
         plan.set_editing_enabled(editing, lock_reason)
+        self.training_panel.set_editing_enabled(editing, lock_reason)
+        self._syncing_read_only = True
+        try:
+            blocker = QSignalBlocker(self.read_only_checkbox)
+            self.read_only_checkbox.setChecked(
+                bool(plan.config.get("Read Only (No Claim)", True)),
+            )
+            del blocker
+        finally:
+            self._syncing_read_only = False
+        self.read_only_checkbox.setEnabled(editing)
+        self.read_only_checkbox.setToolTip(
+            lock_reason if not editing else _tr(
+                "开启时只核对城市地产，不领取奖励也不执行自动历练。",
+                "When checked, only City Estate is checked; no rewards are claimed and Auto Training is skipped.",
+            )
+        )
 
         enabled_count = len(self._effective_steps())
         self._syncing_select_all = True
@@ -330,7 +382,10 @@ class DailyTasksPage(CustomTab):
         can_run = (
             task is not None
             and not exclusive_owner
-            and (paused or (not busy and bool(self._runnable_steps())))
+            and (paused or (
+                not busy and bool(self._runnable_steps())
+                and not self._training_selection_missing(task)
+            ))
         )
         can_stop = task is not None and busy
         self.run_button.setEnabled(can_run)
@@ -360,8 +415,13 @@ class DailyTasksPage(CustomTab):
                           "The task is starting, queued, or running.")
         elif self._plan is not None and self._plan.config.get(
                 "Read Only (No Claim)", True):
-            run_tip = _tr("只读核对城市地产（不会领取奖励）。",
-                          "Check City Estate in Read Only mode (no rewards claimed).")
+            run_tip = _tr("只读预览只核对城市地产，不领取奖励，也不执行历练。",
+                          "Read-only preview checks City Estate only; no rewards or training.")
+        elif self._training_selection_missing(task):
+            run_tip = _tr(
+                "已启用自动历练，但还没选好副本。请选择副本分类和具体副本。",
+                "Auto Training is on but no dungeon is ready. Choose a category and dungeon.",
+            )
         else:
             run_tip = _tr("按当前顺序运行已启用的步骤。",
                           "Run the enabled steps in their saved order.")
@@ -387,6 +447,7 @@ class DailyTasksPage(CustomTab):
 
     def _refresh_detail(self, task) -> None:
         selected = self._selected_step(task)
+        self.training_panel.setVisible(selected is not None and selected.id == "training")
         self.overview_row.set_selected(selected is None)
         if selected is None:
             self.detail_title.setText(_tr("日常任务", "Daily Tasks"))
@@ -427,6 +488,20 @@ class DailyTasksPage(CustomTab):
     def _on_plan_changed(self, *_args) -> None:
         self._refresh()
 
+    def _on_training_changed(self) -> None:
+        self._refresh()
+
+    def _on_read_only_changed(self, state) -> None:
+        if self._syncing_read_only or self._plan is None:
+            return
+        task = self._task
+        if task is None or self._is_busy(task):
+            return
+        self._plan.config["Read Only (No Claim)"] = (
+            Qt.CheckState(state) == Qt.CheckState.Checked
+        )
+        self._refresh()
+
     def _on_reset_plan(self) -> None:
         task = self._task
         if task is None or self._plan is None or self._is_busy(task):
@@ -437,10 +512,10 @@ class DailyTasksPage(CustomTab):
             self,
             _tr("恢复默认日常计划", "Reset daily plan"),
             _tr(
-                "把六个步骤的开关和执行顺序恢复为默认值？"
-                "只读等运行选项不会改变。",
-                "Restore the six step switches and their order to defaults? "
-                "Run options such as Read Only stay unchanged.",
+                "把七个步骤的开关和执行顺序恢复为默认值？"
+                "只读选项和历练的副本、模式等设置不会改变。",
+                "Restore the seven step switches and their order to defaults? "
+                "Read Only and training settings such as the dungeon and mode stay unchanged.",
             ),
             _tr("恢复默认", "Reset"),
         ):

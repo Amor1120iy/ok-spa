@@ -1,14 +1,24 @@
-<img src="icons/icon.png" width="148" alt="ok-spa icon">
+<p align="center">
+  <img src="icons/icon.png" width="148" height="148" alt="ok-spa icon">
+</p>
+<h1 align="center">ok-spa</h1>
 
-# ok-spa
+<p align="center"><strong>A Windows desktop automation assistant for <em>Silver Palace</em></strong></p>
 
-**A Windows desktop automation assistant for *Silver Palace***
+<p align="center">
+  <a href="https://github.com/yiboTvT/ok-spa/releases/latest"><img src="https://img.shields.io/github/v/release/yiboTvT/ok-spa" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="License: AGPL-3.0-or-later"></a>
+  <a href="https://yibotvt.github.io/en/docs/getting-started/"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11"></a>
+</p>
 
-[![GitHub release](https://img.shields.io/github/v/release/yiboTvT/ok-spa)](https://github.com/yiboTvT/ok-spa/releases/latest)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
-[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/en/docs/getting-started/)
+<p align="center">QQ group <a href="https://qm.qq.com/q/gkZUCKG3x6"><strong>230128311</strong></a></p>
 
-[Official website](https://yibotvt.github.io/en/) · [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) · [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6) · [简体中文](README.md) · [Latest release](https://github.com/yiboTvT/ok-spa/releases/latest)
+<p align="center"><strong>English</strong> · <a href="README.md">简体中文</a></p>
+<p align="center">
+  <a href="https://yibotvt.github.io/en/">Official website</a> ·
+  <a href="https://yibotvt.github.io/en/docs/getting-started/">Quick Start</a> ·
+  <a href="https://github.com/yiboTvT/ok-spa/releases/latest">Latest release</a>
+</p>
 
 ok-spa turns repetitive in-game actions into tasks you can pause and stop at any time. It runs locally, recognizes what is on the screen, and operates the game with mouse and keyboard input. The full user guide, task reference, and FAQ are on the [official website](https://yibotvt.github.io/en/).
 
@@ -18,8 +28,8 @@ ok-spa turns repetitive in-game actions into tasks you can pause and stop at any
 
 ### Daily activities and resources
 
-- **Daily Tasks**: run six independently switchable steps in your chosen order from the dedicated **Daily Tasks** sidebar page (drag the handles to reorder): ordinary City Estate income, plus the free rewards on 城中漫游, 侦探行令, and 阶段计划 (ported from ok-sp). It previews read-only by default and saves a report for every run. The optional OCR sign-in and mail claim-all sections are off by default pending live calibration and share the fail-closed claim guard.
-- **Auto Training**: a separate manual task, not one of the six Daily Tasks steps. After picking a dungeon category and an ordinary dungeon (the default `暂未选择` does not run), it navigates to the dungeon, takes the highest unlocked difficulty, and runs to a fixed completed-round target or until stamina runs out, verifying the bill, multiplier, and reward receipt. It has no read-only mode: starting it actually spends stamina and claims rewards. It never chooses a party, buys stamina, or offers the weekly party-page flow. Offline test coverage exists, but it has not been verified end to end on the live game.
+- **Daily Tasks**: run seven independently switchable steps in your chosen order from the dedicated **Daily Tasks** sidebar page (drag the handles to reorder): Auto Training (off by default), ordinary City Estate income, plus the free rewards on 城中漫游, 侦探行令, and 阶段计划 (ported from ok-sp). It previews read-only by default and saves a report for every run. To include training, switch off Read Only and choose a dungeon; otherwise the page explains what is missing and will not start. The optional OCR sign-in and mail claim-all sections are off by default pending live calibration and share the fail-closed claim guard.
+- **Auto Training**: the separate manual task entry and its own settings are retained, and the same feature is also the seventh step on the Daily Tasks page. After picking a dungeon category and an ordinary dungeon (the default `暂未选择` does not run), it navigates to the dungeon, takes the highest unlocked difficulty, and runs until stamina runs out, for a fixed completed-round target, or according to the configured claim multiplier, verifying the bill, multiplier, and reward receipt. The standalone entry has no read-only mode: starting it actually spends stamina and claims rewards. Training on the Daily Tasks page is gated by its Read-only preview and is skipped by default. It never chooses a party, buys stamina, or offers the weekly party-page flow. Offline test coverage exists, but it has not been verified end to end on the live game.
 - **City Estate Income**: reads the forecast, balance, and cooldown of ordinary income. It only previews by default; after checking the readings, you can enable claiming.
 - **Coffee Workshop**: from the open world or main menu, it navigates to the entrance and enters the service screen; if you are already inside, it starts directly. Daily, Fast, and Peak modes automatically prepare drinks, handle minigames, settle, and claim rewards. It never buys or refills stamina.
 - **Redvine Card Game**: from the open world or main menu, it navigates to the entrance; if you are already inside, it starts directly and resumes existing progress. It reads your hand and handles plays, discards, in-game shop trades, and settlement. Rewards are skipped by default, so no 5 travel passes are spent, and it never selects "Redvine's End". Play and shop strategies are synced with upstream v1.0.14: multi-step simulated planning, two-play finish planning, and prioritizing upgrades for frequently played hand types.

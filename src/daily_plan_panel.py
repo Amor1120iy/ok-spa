@@ -68,6 +68,12 @@ def _step_text(step_id: str) -> tuple[str, str, str, str]:
             "Mail claim-all",
             "Experimental OCR: one 领取全部 / 一键领取 button only; no single attachments. Calibrate first.",
         ),
+        "training": (
+            "自动历练",
+            "选择副本、模式与倍率后执行；会真实消耗体力并按计划领取奖励，只读预览开启时跳过。",
+            "Auto Training",
+            "Run the selected dungeon, mode and multiplier; spends stamina and claims rewards. Skipped in read-only preview.",
+        ),
     }[step_id]
 
 

@@ -91,7 +91,7 @@ If downloads from GitHub are slow, open **GitHub Mirror** and enter either a mir
 | --- | --- |
 | `configs/` | App settings, task switches, progress, and related data |
 | `ok_templates/` | Template images, annotations, and template groups |
-| `reports/daily/` | Daily Tasks run reports, keeping the 30 most recent |
+| `reports/daily/` | Daily Tasks run reports, including the training result when that step is enabled and actually runs; the 30 most recent are kept |
 | `reports/training/` | Standalone Auto Training reports, keeping the 30 most recent |
 | `screenshots/` | Diagnostic screenshots saved when a task stops or needs manual review, if any |
 | `logs/` | Run logs and development diagnostics |

@@ -362,6 +362,18 @@ class AutoDailyTask(AutoEstateTask):
             return self._module_result(bool(estate_ok))
         if kind == "rewards":
             return self._run_rewards(members)
+        if kind == "training":
+            report, result = self._run_training()
+            if result is not None:
+                return result
+            return ModuleResult(
+                module="auto_training",
+                status=("not_applicable" if report.outcome == "not_applicable" else "failed"),
+                success=False, outcome=report.outcome,
+                returned_home=bool(report.returned_home),
+                claim_confirmed=False, notes=list(report.notes),
+                report=training_report_text(report),
+            )
         return self._run_extras(members)
 
     def _publish_plan_step(self, step_id, state):
@@ -383,6 +395,7 @@ class AutoDailyTask(AutoEstateTask):
         read_only = bool(self.config.get("Read Only (No Claim)", True))
         read_only_skips = []
         skip_messages = []
+        notices = []
         results = []
         completed_steps = 0
         active_total = sum(
@@ -396,89 +409,62 @@ class AutoDailyTask(AutoEstateTask):
         self.info_set(PROGRESS_DONE_KEY, 0)
         self.info_set(PROGRESS_TOTAL_KEY, active_total)
         self.info_set(PROGRESS_CURRENT_KEY, "")
-        training_note = None
-        training_halted = False
-        if bool(self.config.get("Run Auto Training", False)):
-            if read_only:
-                training_note = ("Auto Training was skipped because "
-                                 "Read Only (No Claim) is on.")
-            else:
-                self.info_set(PROGRESS_CURRENT_KEY, "auto_training")
-                try:
-                    training_report, training_result = self._run_training()
-                except Exception as error:
-                    logger.exception(error)
-                    training_report = None
-                    training_result = ModuleResult(
-                        module="auto_training", status="failed", success=False,
-                        outcome="error",
-                        report=(f"Auto Training stopped after {type(error).__name__}. "
-                                "No retry was made."),
-                    )
-                if (training_report is not None
-                        and training_report.outcome == "not_applicable"):
-                    training_note = training_report_text(training_report)
-                elif training_result is not None:
-                    results.append(training_result)
-                    if training_result.status != "completed":
-                        training_halted = True
-        if training_halted:
-            # Training is a prerequisite: an unsafe or incomplete attempt stops
-            # every later daily step instead of retrying or claiming rewards.
-            skip_messages.append(
-                "City Estate and daily rewards were skipped because Auto Training "
-                "did not complete safely. Check the game and training guard before retrying."
-            )
-            for _, members in groups:
+        for index, (kind, members) in enumerate(groups):
+            if kind != "estate" and read_only:
+                # Read-only still allows the estate balance inspection, but no
+                # claim page or training flow is opened. Name skipped switches.
+                read_only_skips.extend(members)
                 self._publish_plan_group(members, "skipped")
-        else:
-            for index, (kind, members) in enumerate(groups):
-                if kind != "estate" and read_only:
-                    # Read-only still allows the estate balance inspection, but no
-                    # claim page is opened. Explicitly name the skipped switches.
-                    read_only_skips.extend(members)
-                    self._publish_plan_group(members, "skipped")
-                    continue
-                self._publish_plan_group(members, "running")
-                self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
-                module = {"estate": "city_estate", "rewards": "daily_rewards",
-                          "extras": "daily_extras"}[kind]
-                label = {"estate": "City Estate", "rewards": "Daily rewards",
-                         "extras": "Daily extras"}[kind]
-                try:
-                    result = self._run_plan_group(kind, members)
-                except Exception as error:  # runners fail closed; never retry
-                    logger.exception(error)
-                    result = ModuleResult(
-                        module=module,
-                        status="failed",
-                        success=False,
-                        outcome="error",
-                        report=(f"{label} stopped after {type(error).__name__}. "
-                                "No retry was made."),
-                    )
-                results.append(result)
-                succeeded = result.status == "completed"
-                self._publish_plan_group(
-                    members, "completed" if succeeded else result.status,
+                continue
+            self._publish_plan_group(members, "running")
+            self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
+            module = {"estate": "city_estate", "rewards": "daily_rewards",
+                      "extras": "daily_extras", "training": "auto_training"}[kind]
+            label = {"estate": "City Estate", "rewards": "Daily rewards",
+                     "extras": "Daily extras", "training": "Auto Training"}[kind]
+            try:
+                result = self._run_plan_group(kind, members)
+            except Exception as error:  # runners fail closed; never retry
+                logger.exception(error)
+                result = ModuleResult(
+                    module=module,
+                    status="failed",
+                    success=False,
+                    outcome="error",
+                    report=(f"{label} stopped after {type(error).__name__}. "
+                            "No retry was made."),
                 )
-                if succeeded:
-                    completed_steps += len(members)
-                    self.info_set(PROGRESS_DONE_KEY, completed_steps)
-                if result.status != "completed":
-                    remaining = [
-                        step_id
-                        for _, later_members in groups[index + 1:]
-                        for step_id in later_members
-                    ]
-                    for _, later_members in groups[index + 1:]:
-                        self._publish_plan_group(later_members, "skipped")
-                    if remaining:
-                        skip_messages.append(
-                            f"Skipped remaining daily steps after {label} ended as "
-                            f"{result.status}: {', '.join(remaining)}."
-                        )
-                    break
+            if result.status == "not_applicable":
+                # An unconfigured or unavailable training dungeon does not block
+                # the independent daily rewards. Keep it visible as skipped,
+                # without counting it as a completed or failed daily module.
+                self._publish_plan_group(members, "skipped")
+                active_total -= len(members)
+                self.info_set(PROGRESS_TOTAL_KEY, active_total)
+                notices.append(result.report or f"{label} was not applicable.")
+                continue
+            results.append(result)
+            succeeded = result.status == "completed"
+            self._publish_plan_group(
+                members, "completed" if succeeded else result.status,
+            )
+            if succeeded:
+                completed_steps += len(members)
+                self.info_set(PROGRESS_DONE_KEY, completed_steps)
+            if result.status != "completed":
+                remaining = [
+                    step_id
+                    for _, later_members in groups[index + 1:]
+                    for step_id in later_members
+                ]
+                for _, later_members in groups[index + 1:]:
+                    self._publish_plan_group(later_members, "skipped")
+                if remaining:
+                    skip_messages.append(
+                        f"Skipped remaining daily steps after {label} ended as "
+                        f"{result.status}: {', '.join(remaining)}."
+                    )
+                break
         self.info_set(PROGRESS_CURRENT_KEY, "")
 
         finished_at = self._wall_now()
@@ -497,8 +483,7 @@ class AutoDailyTask(AutoEstateTask):
                 "Daily rewards were skipped because Read Only (No Claim) is on. "
                 f"Skipped steps: {', '.join(read_only_skips)}."
             )
-        if training_note is not None:
-            parts.append(training_note)
+        parts.extend(notice for notice in notices if notice)
         parts.extend(skip_messages)
         report = build_report(
             run_id=run_id,

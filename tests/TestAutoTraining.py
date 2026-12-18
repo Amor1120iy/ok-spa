@@ -1486,7 +1486,8 @@ class TestAutoTrainingIntegration(unittest.TestCase):
         report = self.saved_report()
         self.assertEqual(report["status"], "failed")
         self.assertEqual([m["module"] for m in report["modules"]], ["auto_training"])
-        self.assertIn("City Estate and daily rewards were skipped", report["message"])
+        self.assertIn("Skipped remaining daily steps after Auto Training ended as failed: "
+                      "estate, roam, pass, plan.", report["message"])
 
     def test_wrong_start_page_is_explained_and_normal_daily_still_runs(self):
         task = self.make_task()
@@ -1600,6 +1601,19 @@ class TestAutoTrainingIntegration(unittest.TestCase):
 
 
 class TestAutoTrainingTask(unittest.TestCase):
+    def test_standalone_is_visible_in_manual_task_list(self):
+        from types import SimpleNamespace
+        from ok.ui.qt.tasks.tasks_page import visible_tasks
+
+        training = AutoTrainingTask(Mock(), None)
+        daily = AutoDailyTask(Mock(), None)
+        other = SimpleNamespace(visible=True)
+        executor = SimpleNamespace(onetime_tasks=[daily, training, other], trigger_tasks=[])
+
+        self.assertTrue(training.visible)
+        self.assertFalse(daily.visible)
+        self.assertEqual(visible_tasks(executor), ([training, other], []))
+
     def test_standalone_exposes_only_training_configuration_and_no_estate(self):
         task = AutoTrainingTask(Mock(), None)
         self.assertEqual(task.name, "Auto Training")

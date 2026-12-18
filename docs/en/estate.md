@@ -32,7 +32,7 @@ Before clicking to claim, the task writes a record to `configs/estate-guard.json
 
 The reward sections on the **Daily Tasks** page (城中漫游, 侦探行令, 阶段计划) use a separate `configs/daily-guard.json` in the same directory under the same rules: while a pending record exists, the reward part does not run and the report is marked Blocked. Check the matching in-game page first, then delete the matching file; the estate guard and the reward guard do not replace each other.
 
-Auto Training uses `configs/training-guard.json` to protect charges and settlement: while a pending record exists, neither the embedded training compatibility module nor standalone Auto Training runs. Confirm the actual stamina and reward state on the dungeon claim page first, then handle that file. It does not replace the estate or reward guard.
+Auto Training uses `configs/training-guard.json` to protect charges and settlement: while a pending record exists, training does not run through the Daily Tasks step, the standalone Auto Training entry, or even a read-only preview. Confirm the actual stamina and reward state on the dungeon claim page first, then handle that file. It does not replace the estate or reward guard.
 
 The record is kept when:
 
