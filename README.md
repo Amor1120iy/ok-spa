@@ -8,7 +8,7 @@
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 [![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/docs/getting-started/)
 
-[官网](https://yibotvt.github.io/) · [快速开始](https://yibotvt.github.io/docs/getting-started/) · [QQ 交流群 230128311](https://qm.qq.com/q/MJX2YzO9uS) · [English](README_en.md) · [下载最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)
+[官网](https://yibotvt.github.io/) · [快速开始](https://yibotvt.github.io/docs/getting-started/) · [QQ 交流群 230128311](https://qm.qq.com/q/gkZUCKG3x6) · [English](README_en.md) · [下载最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)
 
 ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务。应用在本机运行，通过识别屏幕画面，用鼠标和键盘完成操作。完整的使用指南、任务说明和常见问题都在[官网](https://yibotvt.github.io/)。
 
@@ -66,7 +66,7 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 
 ## 问题与反馈
 
-遇到问题或有功能建议，可以通过 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 或 [QQ 交流群 230128311](https://qm.qq.com/q/MJX2YzO9uS) 反馈。提交问题时请说明 ok-spa 版本、Windows 版本、游戏分辨率、任务名称和复现步骤，并附上 `logs/` 目录中的相关日志；截图请遮挡 UID、角色名和个人路径。
+遇到问题或有功能建议，可以通过 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 或 [QQ 交流群 230128311](https://qm.qq.com/q/gkZUCKG3x6) 反馈。提交问题时请说明 ok-spa 版本、Windows 版本、游戏分辨率、任务名称和复现步骤，并附上 `logs/` 目录中的相关日志；截图请遮挡 UID、角色名和个人路径。
 
 ## 自动更新
 

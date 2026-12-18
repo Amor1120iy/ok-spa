@@ -30,4 +30,4 @@ Automation tools may violate the game's terms of service and lead to account pen
 
 ## How do I report a problem?
 
-Open an issue on [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or [join QQ group 230128311](https://qm.qq.com/q/MJX2YzO9uS) (you can also click the “QQ群” button on the app’s About page). Include the ok-spa version, Windows version, game resolution, task name and reproduction steps, and attach the relevant logs from the `logs/` folder. Mask your UID, character name and personal paths in screenshots.
+Open an issue on [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or [join QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6) (you can also click the “QQ群” button on the app’s About page). Include the ok-spa version, Windows version, game resolution, task name and reproduction steps, and attach the relevant logs from the `logs/` folder. Mask your UID, character name and personal paths in screenshots.

@@ -8,7 +8,7 @@
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 [![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/en/docs/getting-started/)
 
-[Official website](https://yibotvt.github.io/en/) · [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) · [QQ group 230128311](https://qm.qq.com/q/MJX2YzO9uS) · [简体中文](README.md) · [Latest release](https://github.com/yiboTvT/ok-spa/releases/latest)
+[Official website](https://yibotvt.github.io/en/) · [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) · [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6) · [简体中文](README.md) · [Latest release](https://github.com/yiboTvT/ok-spa/releases/latest)
 
 ok-spa turns repetitive in-game actions into tasks you can pause and stop at any time. It runs locally, recognizes what is on the screen, and operates the game with mouse and keyboard input. The full user guide, task reference, and FAQ are on the [official website](https://yibotvt.github.io/en/).
 
@@ -66,7 +66,7 @@ Chinese documentation is available on the official website at [简体中文](htt
 
 ## Feedback
 
-Found a problem or have a feature suggestion? Reach us through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/MJX2YzO9uS). When reporting a problem, include the ok-spa version, Windows version, game resolution, task name, and steps to reproduce, along with the relevant logs from `logs/`. Mask UIDs, character names, and personal paths in screenshots.
+Found a problem or have a feature suggestion? Reach us through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6). When reporting a problem, include the ok-spa version, Windows version, game resolution, task name, and steps to reproduce, along with the relevant logs from `logs/`. Mask UIDs, character names, and personal paths in screenshots.
 
 ## Automatic updates
 
