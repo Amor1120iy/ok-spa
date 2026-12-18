@@ -92,11 +92,18 @@ class TestReleasePackaging(unittest.TestCase):
 
         release = steps[release_index]
         body_lines = [line for line in release["with"]["body"].splitlines() if line.strip()]
-        self.assertEqual(
-            body_lines[-1],
+        mirror_line = (
             "[已有 Mirror酱 CDK？前往 Mirror 酱 高速下载]"
-            "(https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)",
+            "(https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)"
         )
+        guide_start = next(i for i, line in enumerate(body_lines) if line.startswith("> **下载指引**"))
+        guide_lines = []
+        for line in body_lines[guide_start:]:
+            if not line.startswith(">"):
+                break
+            guide_lines.append(line.removeprefix("> "))
+        self.assertIn(mirror_line, guide_lines)
+        self.assertNotEqual(body_lines[-1], mirror_line)
         trigger = steps[trigger_index]
         self.assertEqual(trigger["if"], "github.repository_owner == 'yiboTvT'")
         self.assertIn('mirrorchyan.yml -f tag="$RELEASE_TAG"', trigger["run"])
