@@ -9,6 +9,7 @@ from src.shortcut_policy import disable_auto_shortcuts
 from src.screenshot_privacy import install_screenshot_privacy
 from src.startup_policy import disable_auto_start_game
 from src.update_mirror import install_update_mirror, install_update_mirror_ui
+from src.update_source_ui import install_update_source_ui
 from src.update_versions import install_update_versions
 from src.wgc_compat import install_wgc_compat
 
@@ -44,6 +45,7 @@ if __name__ == '__main__':
     install_update_mirror()
     install_update_versions()
     install_dev_update_source(config.get('mirrorchyan_rid'))
+    install_update_source_ui()
     install_update_mirror_ui()
     from src.task_ui_i18n import install_task_ui_i18n
     from src.template_groups_ui import install_template_groups
