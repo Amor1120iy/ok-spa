@@ -1,9 +1,10 @@
-"""Optional OCR-driven sign-in and mailbox modules for Daily Automation.
+"""Optional sign-in and mailbox modules for Daily Automation.
 
-These are deliberately separate from the template-backed reward pages.  They
-use no upstream-private assets or code: navigation relies on visible Chinese
-menu labels and claims require a second confirmation of the page state.  Both
-modules are opt-in in the task configuration until validated on the live UI.
+Sign-in uses visible Chinese labels and its existing OCR flow.  The mailbox
+uses calibrated visual evidence for its icon-only envelope shortcut and for
+the enabled/disabled claim-all control, because OCR cannot distinguish the
+greyed button from a bright one.  Both modules require repeated fresh readings,
+leave a durable guard before clicking, and verify the result before closing it.
 """
 from time import monotonic
 

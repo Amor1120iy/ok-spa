@@ -26,6 +26,7 @@ from src.action_gateway import ActionDenied, ActionGateway
 from src.daily_rewards_reader import (HEIGHT, PASS, WIDTH, RewardsReader,
                                       gray, normalize_frame)
 from src.estate import HOME
+from src.runtime_clock import active_monotonic, wait_while_paused
 
 DEFAULT_DAILY_GUARD_PATH = Path("configs/daily-guard.json")
 
@@ -78,6 +79,10 @@ class TaskRewardsSession:
         return bool(self.task.exit_is_set())
 
     def foreground(self):
+        # A focus pause is temporary.  Do not turn it into a terminal claim
+        # error: wait until the controller resumes (or the task is stopped).
+        if not wait_while_paused(self.task):
+            return False
         return bool(self.task._is_foreground())
 
     def input_ready(self, *, owned_controls=()):
@@ -115,7 +120,7 @@ class DailyRewardsRunner:
     SECTION_LABELS = {"roam": "城中漫游", "pass": "侦探行令", "plan": "阶段计划"}
 
     def __init__(self, session, reader=None, stability_timeout=7.0, poll=0.13, sections=None,
-                 gateway=None, report_unselected=True):
+                 gateway=None, report_unselected=True, clock=None):
         self.session = session
         self.reader = reader if reader is not None else RewardsReader(
             task=getattr(session, "task", None))
@@ -145,6 +150,8 @@ class DailyRewardsRunner:
         #: click and only a proven receipt opens the gate again.
         self.gateway = gateway
         self._active_claim = None
+        task = getattr(session, "task", None)
+        self._clock = clock or (lambda: active_monotonic(task))
 
     # ---- primitives -------------------------------------------------
     def _note(self, text):
@@ -226,9 +233,9 @@ class DailyRewardsRunner:
 
     def _stable(self, read, reason, timeout=None):
         """Return the first non-None reading that two consecutive fresh frames agree on."""
-        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
+        deadline = self._clock() + (self.timeout if timeout is None else timeout)
         previous = None
-        while time.monotonic() < deadline:
+        while self._clock() < deadline:
             if self.session.stopped():
                 raise RewardsError("The task was stopped; no further input was sent.", code="stopped")
             value = read(self._capture())

@@ -24,6 +24,9 @@ from src.daily_plan import (
 from src.daily_plan_panel import DailyPlanPanel, DailyOverviewRow, Separator, _tr
 from src.daily_training_panel import DailyTrainingOptions
 from src.task_icons import task_icon
+from src.task_evidence import (
+    ALLOW_OFFLINE_ACTIONS_KEY, evidence_detail, evidence_label,
+)
 from src import training_options
 from src.ui_polish import _confirm_dialog, config_has_changes
 
@@ -38,6 +41,7 @@ def _default_display_config() -> dict:
         VERSION_KEY: PLAN_VERSION,
         training_options.TRAINING_DUNGEON_CATEGORY: training_options.NOT_SELECTED,
         "Training Mode": "Until Stamina Runs Out",
+        ALLOW_OFFLINE_ACTIONS_KEY: False,
         "Training Runs": 3,
         "Training Claim Multiplier": "Auto",
         "Training Combat Timeout (s)": 300.0,
@@ -64,6 +68,7 @@ class DailyTasksPage(CustomTab):
         self._disposed = False
         self._syncing_select_all = False
         self._syncing_read_only = False
+        self._syncing_allow_offline = False
 
         self._build_ui()
         self._apply_theme()
@@ -150,6 +155,11 @@ class DailyTasksPage(CustomTab):
 
         self.detail_title = Label(_tr("日常任务", "Daily Tasks"), "title", self.detail_card)
         detail.addWidget(self.detail_title)
+        self.detail_evidence = Label(
+            "", "secondary", self.detail_card, word_wrap=True,
+        )
+        self.detail_evidence.hide()
+        detail.addWidget(self.detail_evidence)
         self.detail_description = Label("", "secondary", self.detail_card, word_wrap=True)
         self.detail_description.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -170,6 +180,21 @@ class DailyTasksPage(CustomTab):
         self.read_only_checkbox.setObjectName("dailyReadOnlyPreview")
         self.read_only_checkbox.stateChanged.connect(self._on_read_only_changed)
         detail.addWidget(self.read_only_checkbox)
+        self.allow_offline_checkbox = QCheckBox(
+            _tr("允许仅离线验证的步骤实际操作",
+                "Allow offline-verified steps to take actions"),
+            self.detail_card,
+        )
+        self.allow_offline_checkbox.setObjectName("dailyAllowOfflineActions")
+        self.allow_offline_checkbox.stateChanged.connect(self._on_allow_offline_changed)
+        self.allow_offline_checkbox.setToolTip(_tr(
+            "仅用于明确标注为「仅离线验证」的步骤。它们没有完成当前客户端的端到端真机验证；"
+            "开启后会真实点击。标记为受阻或未登记证据的步骤仍会被拒绝。",
+            "Only for steps marked 'Offline verified'. They have no complete end-to-end "
+            "real-client verification; enabling this performs real clicks. Blocked or "
+            "unregistered steps are still refused.",
+        ))
+        detail.addWidget(self.allow_offline_checkbox)
         detail.addWidget(Separator(self.detail_card, spacing=8))
         self.action_bar = QFrame(self.detail_card)
         self.action_bar.setObjectName("dailyActionBar")
@@ -357,6 +382,16 @@ class DailyTasksPage(CustomTab):
                 "When checked, only City Estate is checked; no rewards are claimed and Auto Training is skipped.",
             )
         )
+        self._syncing_allow_offline = True
+        try:
+            blocker = QSignalBlocker(self.allow_offline_checkbox)
+            self.allow_offline_checkbox.setChecked(
+                bool(plan.config.get(ALLOW_OFFLINE_ACTIONS_KEY, False)),
+            )
+            del blocker
+        finally:
+            self._syncing_allow_offline = False
+        self.allow_offline_checkbox.setEnabled(editing)
 
         enabled_count = len(self._effective_steps())
         self._syncing_select_all = True
@@ -451,6 +486,7 @@ class DailyTasksPage(CustomTab):
         self.overview_row.set_selected(selected is None)
         if selected is None:
             self.detail_title.setText(_tr("日常任务", "Daily Tasks"))
+            self.detail_evidence.hide()
             self.detail_description.setText(_tr(
                 "按自己的顺序勾选并安排每天要执行的步骤。拖动左侧手柄调整先后，"
                 "点击一行查看说明；更改会自动保存。",
@@ -460,6 +496,13 @@ class DailyTasksPage(CustomTab):
             return
         row = self._plan.rows[selected.id]
         self.detail_title.setText(row.title)
+        zh_badge, en_badge = evidence_label(selected.id)
+        zh_detail, en_detail = evidence_detail(selected.id)
+        self.detail_evidence.setText(
+            _tr(f"证据等级：{zh_badge}。{zh_detail}",
+                f"Evidence level: {en_badge}. {en_detail}")
+        )
+        self.detail_evidence.show()
         self.detail_description.setText(row.help_text)
 
     # -- actions -------------------------------------------------------------
@@ -498,6 +541,17 @@ class DailyTasksPage(CustomTab):
         if task is None or self._is_busy(task):
             return
         self._plan.config["Read Only (No Claim)"] = (
+            Qt.CheckState(state) == Qt.CheckState.Checked
+        )
+        self._refresh()
+
+    def _on_allow_offline_changed(self, state) -> None:
+        if self._syncing_allow_offline or self._plan is None:
+            return
+        task = self._task
+        if task is None or self._is_busy(task):
+            return
+        self._plan.config[ALLOW_OFFLINE_ACTIONS_KEY] = (
             Qt.CheckState(state) == Qt.CheckState.Checked
         )
         self._refresh()

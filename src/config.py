@@ -3,6 +3,7 @@
 import os
 
 from src.quick_launch import game_launch_option
+from src.screenshot_privacy import privacy_mask_option
 
 version = "dev"
 # version 保持 dev，由打包流程在发布时注入版本号
@@ -22,7 +23,7 @@ config = {
     'debug': False,
     'gui': gui_config,
     'config_folder': 'configs',
-    'global_configs': [game_launch_option],
+    'global_configs': [game_launch_option, privacy_mask_option],
     'gui_icon': 'icons/icon.png',
     'wait_until_before_delay': 0,
     'wait_until_check_delay': 0,

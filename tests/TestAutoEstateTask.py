@@ -102,7 +102,7 @@ class TestAutoEstateTask(unittest.TestCase):
         task.click_relative.assert_called_once_with(371 / 1920, 120 / 1080, after_sleep=0.35)
         task.send_key.assert_not_called()
 
-    def test_execute_refuses_when_income_changed_before_click(self):
+    def test_execute_allows_income_ticking_before_click_and_guards_fresh_preview(self):
         task = self.make_task()
         task._guard = EstateGuard(self.temp_guard())
         run = EstateRun(0, step_timeout=10)
@@ -110,7 +110,55 @@ class TestAutoEstateTask(unittest.TestCase):
         run.pending = INCOME
         changed = EstateView(ESTATE, amount=(34, 0), rate=(1, 0),
                              balance=(90, 40), available=True)
+        task._observe = Mock(return_value=reading(changed, {INCOME: (371, 120)}))
+        self.assertTrue(task._execute(EstateAction("click", INCOME, (370, 116), ESTATE), run))
+        self.assertEqual(run.before, changed)
+        self.assertEqual(task._guard.pending()["before"]["amount"], [34, 0])
+        task.click_relative.assert_called_once_with(371 / 1920, 120 / 1080, after_sleep=0.35)
+        self.assertIn("Preview refreshed immediately before the claim", run.report())
+        task._observe.assert_called_once()
+
+    def test_execute_tolerates_one_unreadable_fresh_frame_without_skipping_recheck(self):
+        task = self.make_task()
+        task._guard = EstateGuard(self.temp_guard())
+        run = EstateRun(0, step_timeout=10)
+        run.before = READY
+        run.pending = INCOME
+        changed = EstateView(ESTATE, amount=(34, 0), rate=(1, 0),
+                             balance=(90, 40), available=True)
+        task._observe = Mock(side_effect=[
+            reading(EstateView(), reason="panel_animating"),
+            reading(changed, {INCOME: (371, 120)}),
+        ])
+        self.assertTrue(task._execute(EstateAction("click", INCOME, (370, 116), ESTATE), run))
+        self.assertEqual(task._observe.call_count, 2)
+        task.sleep.assert_called_once_with(0.15)
+        self.assertEqual(run.before, changed)
+        task.click_relative.assert_called_once_with(371 / 1920, 120 / 1080, after_sleep=0.35)
+
+    def test_execute_refuses_when_income_rate_changed_before_click(self):
+        task = self.make_task()
+        task._guard = EstateGuard(self.temp_guard())
+        run = EstateRun(0, step_timeout=10)
+        run.before = READY
+        run.pending = INCOME
+        changed = EstateView(ESTATE, amount=(34, 0), rate=(2, 0),
+                             balance=(90, 40), available=True)
         task._observe = lambda: reading(changed, {INCOME: (371, 120)})
+        self.assertFalse(task._execute(EstateAction("click", INCOME, (370, 116), ESTATE), run))
+        self.assertEqual(run.outcome, "confirmation_failed")
+        self.assertIsNone(task._guard.pending())
+        task.click_relative.assert_not_called()
+
+    def test_execute_does_not_click_if_income_is_no_longer_claimable(self):
+        task = self.make_task()
+        task._guard = EstateGuard(self.temp_guard())
+        run = EstateRun(0, step_timeout=10)
+        run.before = READY
+        run.pending = INCOME
+        claimed = EstateView(ESTATE, amount=(0, 0), rate=(1, 0),
+                             balance=(123, 40), cooldown=298)
+        task._observe = lambda: reading(claimed, {INCOME: (371, 120)})
         self.assertFalse(task._execute(EstateAction("click", INCOME, (370, 116), ESTATE), run))
         self.assertEqual(run.outcome, "confirmation_failed")
         self.assertIsNone(task._guard.pending())

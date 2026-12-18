@@ -20,6 +20,7 @@ from src.daily_plan import (
     DAILY_STEPS, DEFAULT_PLAN_ORDER, ORDER_KEY, DailyStep,
     migrate_plan, normalize_order, place_step, shift_step,
 )
+from src.task_evidence import evidence_detail, evidence_label, evidence_value
 
 
 def _tr(zh: str, en: str) -> str:
@@ -208,6 +209,20 @@ class DailyPlanRow(QFrame):
         self.title_label.setSizePolicy(policy)
         self.title_label.setToolTip(self.title)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        zh_badge, en_badge = evidence_label(step.id)
+        zh_detail, en_detail = evidence_detail(step.id)
+        self.evidence_label = QLabel(_tr(zh_badge, en_badge), self)
+        self.evidence_label.setObjectName("dailyEvidenceBadge")
+        self.evidence_label.setProperty("evidence", evidence_value(step.id))
+        self.evidence_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.evidence_label.setToolTip(_tr(zh_detail, en_detail))
+        self.evidence_label.setAccessibleName(_tr(
+            f"证据等级：{zh_badge}。{zh_detail}",
+            f"Evidence level: {en_badge}. {en_detail}",
+        ))
+        self.evidence_label.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True,
+        )
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 6, 12, 6)
@@ -215,6 +230,7 @@ class DailyPlanRow(QFrame):
         layout.addWidget(self.handle, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.title_label, 1)
+        layout.addWidget(self.evidence_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def _toggled(self, checked: bool) -> None:
         self.enabled_changed.emit(self.step.id, bool(checked))
@@ -400,6 +416,10 @@ class DailyPlanPanel(QWidget):
             f" background: {rgba(accent, 0.12)}; border-color: {rgba(accent, 0.24)}; }}"
             f"QFrame#dailyRoutineRow:focus, QFrame#dailyRoutineOverview:focus {{"
             f" border-color: {accent.name()}; }}"
+            "QLabel#dailyEvidenceBadge {"
+            f" color: {theme.color('text_secondary').name()};"
+            f" background: {rgba(theme.color('text_secondary'), 0.12)};"
+            " border: none; border-radius: 8px; padding: 2px 6px; font-size: 11px; }"
         )
 
     # -- data -----------------------------------------------------------------

@@ -1,6 +1,6 @@
 """Route built-in application updates through a GitHub mirror.
 
-pyappify 1.0.28 hard-codes ``github.com`` download URLs.  This module rebinds
+pyappify hard-codes ``github.com`` download URLs.  This module rebinds
 its HTTP entry points at startup so every package update request (release
 index, delta/full package and ranged reads) is sent to the mirror prefix the
 user configured in the GitHub Mirror field of the App update card.  Version

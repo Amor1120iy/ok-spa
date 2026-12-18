@@ -18,7 +18,8 @@ jobs:
         include:
           - os: win
             arch: x64
-            filename: 'ok-spa-win32-Global-setup-*.exe'
+            # The HTTP setup is the installer recommended to users: it needs no Git or pip.
+            filename: 'ok-spa-win32-Global-setup-*-http-update.exe'
           # PyAppify uses the full ZIP for updates and omits arch.
           - os: win
             arch: ''

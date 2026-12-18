@@ -16,6 +16,9 @@ from src.event_log import record_event
 from src.diagnostic_log import record_diagnostic
 from src.daily import ModuleResult, build_report, report_filename, write_report
 from src.training import training_report_text
+from src.task_evidence import (
+    ALLOW_OFFLINE_ACTIONS_KEY, evidence_by_step, evidence_gate_reason, evidence_value,
+)
 from src import training_options
 from src.tasks.AutoDailyTask import AutoDailyTask
 
@@ -40,12 +43,14 @@ class AutoTrainingTask(AutoDailyTask):
             "历练, selects the matching category tab and dungeon card, travels to the entrance, "
             "chooses the highest unlocked difficulty, fights and claims the planned reward. "
             "Weekly bosses with a separate party flow are not supported. Choose a fixed number "
-            "of completed rounds or spend down to the last affordable bill; each charge and "
-            "receipt is verified before continuing. It never buys stamina or changes your team. "
+            "of completed battles or spend down to the last affordable bill; a doubled claim "
+            "still counts as one run. Each charge and receipt is verified before continuing. "
+            "It never buys stamina or changes your team. "
             "Foreground, Simplified Chinese UI and 16:9 only."
         )
         keys = (*training_options.SELECTION_KEYS, "Training Mode", "Training Runs",
-                "Training Claim Multiplier", "Training Combat Timeout (s)")
+                "Training Claim Multiplier", "Training Combat Timeout (s)",
+                ALLOW_OFFLINE_ACTIONS_KEY)
         # The standalone task should not show the daily switches or City Estate
         # options inherited from its runner helper parent.
         self.default_config = {key: self.default_config[key] for key in keys}
@@ -60,6 +65,9 @@ class AutoTrainingTask(AutoDailyTask):
             entry = dict(inherited_types[key])
             entry.pop("hidden", None)
             self.config_type[key] = entry
+        self.config_type[ALLOW_OFFLINE_ACTIONS_KEY] = dict(
+            inherited_types.get(ALLOW_OFFLINE_ACTIONS_KEY, {}),
+        )
 
     def _reports_dir(self):
         return TRAINING_REPORTS_DIR
@@ -67,8 +75,19 @@ class AutoTrainingTask(AutoDailyTask):
     def run(self):
         started_at = datetime.now().astimezone()
         started_clock = time.monotonic()
+        allow_offline = bool((self.config or {}).get(ALLOW_OFFLINE_ACTIONS_KEY, False))
+        gate_reason = evidence_gate_reason("training", allow_offline=allow_offline)
         try:
-            report, outcome = self._run_training()
+            if gate_reason is not None:
+                report, outcome = None, ModuleResult(
+                    module="auto_training", status="blocked", success=False,
+                    outcome="evidence_gate", returned_home=True,
+                    notes=[gate_reason], report=gate_reason,
+                    evidence=evidence_value("training"),
+                    evidence_by_step=evidence_by_step(["training"]),
+                )
+            else:
+                report, outcome = self._run_training()
             if outcome is None:
                 # ModuleResult's aggregate statuses are completed/blocked/
                 # partial/failed.  A task opened on the wrong page is a
@@ -77,6 +96,8 @@ class AutoTrainingTask(AutoDailyTask):
                     module="auto_training", status="failed", success=False,
                     outcome="not_applicable", returned_home=True,
                     report=training_report_text(report),
+                    evidence=evidence_value("training"),
+                    evidence_by_step=evidence_by_step(["training"]),
                 )
         except Exception as error:
             report = None
@@ -84,6 +105,8 @@ class AutoTrainingTask(AutoDailyTask):
                 module="auto_training", status="failed", success=False, outcome="error",
                 report=(f"Auto Training stopped after {type(error).__name__}. "
                         "No retry was made."),
+                evidence=evidence_value("training"),
+                evidence_by_step=evidence_by_step(["training"]),
             )
         text = outcome.report or (training_report_text(report) if report is not None else "")
         finished_at = datetime.now().astimezone()
@@ -94,6 +117,7 @@ class AutoTrainingTask(AutoDailyTask):
             task_name="AutoTrainingTask",
         )
         success = bool(payload["success"])
+        payload["evidence"] = evidence_by_step(["training"])
         message = payload["message"]
         self.info_set("Task Result", message)
         if success:

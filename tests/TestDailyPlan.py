@@ -214,13 +214,14 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
 
     def test_task_uses_each_switch_and_requested_order_even_when_kinds_interleave(self):
         from src.tasks.AutoDailyTask import AutoDailyTask
+        from src.task_evidence import ALLOW_OFFLINE_ACTIONS_KEY
 
         task = self.make_task()
         order = ["plan", "estate", "signin", "roam", "mail", "pass"]
         task.config.update({
             ORDER_KEY: order, VERSION_KEY: 1, "Read Only (No Claim)": False,
             "Claim Mail Rewards": True, "Claim Sign-in Rewards": True,
-            "Run Auto Training": True,
+            "Run Auto Training": True, ALLOW_OFFLINE_ACTIONS_KEY: True,
         })
         from src.training import TrainingReport
         task._run_training = Mock(return_value=(TrainingReport(
@@ -294,11 +295,13 @@ class TestAutoDailyPlanIntegration(unittest.TestCase):
 
     def test_first_incomplete_group_stops_all_later_groups(self):
         from src.tasks.AutoDailyTask import AutoDailyTask
+        from src.task_evidence import ALLOW_OFFLINE_ACTIONS_KEY
 
         task = self.make_task()
         task.config.update({ORDER_KEY: ["mail", "pass", "signin", "estate", "roam", "plan", "training"],
                             VERSION_KEY: 1, "Read Only (No Claim)": False,
-                            "Claim Mail Rewards": True, "Claim Sign-in Rewards": True})
+                            "Claim Mail Rewards": True, "Claim Sign-in Rewards": True,
+                            ALLOW_OFFLINE_ACTIONS_KEY: True})
         calls = []
         partial = RewardsReport(outcome="partial", returned_home=True,
                                 claim_confirmed=True, sections={"mail": "nothing_ready"})
@@ -666,6 +669,10 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert page.run_button.isEnabled() and not page.stop_button.isEnabled()
                 assert not page.reset_button.isEnabled()
                 assert not hasattr(page._plan.rows['estate'], 'state_label')
+                from src.task_evidence import ALLOW_OFFLINE_ACTIONS_KEY, evidence_label
+                for step in DAILY_STEPS:
+                    assert page._plan.rows[step.id].evidence_label.text() == evidence_label(step.id)[0]
+                assert not page.allow_offline_checkbox.isChecked()
                 assert '只读预览只核对城市地产' in page.run_button.toolTip()
                 assert not page.grab().isNull()
 
@@ -705,6 +712,8 @@ class TestDailyTasksPage(unittest.TestCase):
                 app.processEvents()
                 assert page.detail_title.text() == page._plan.rows['mail'].title
                 assert page.detail_description.text() == page._plan.rows['mail'].help_text
+                assert page.detail_evidence.isVisible()
+                assert '证据等级：仅离线验证' in page.detail_evidence.text()
                 from ok.ui.qt.kit import Label
                 visible_detail = ' '.join(
                     label.text() for label in page.detail_card.findChildren(Label)
@@ -722,6 +731,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 page._plan.select_step(None)
                 app.processEvents()
                 assert page.detail_title.text() == '日常任务'
+                assert page.detail_evidence.isHidden()
 
                 # Read Only does not run enabled claims, and no-estate means no run.
                 page._plan.rows['estate'].switch.click()
@@ -768,6 +778,9 @@ class TestDailyTasksPage(unittest.TestCase):
                 app.processEvents()
                 panel = page.training_panel
                 assert panel.isVisible() and page.read_only_checkbox.isVisible()
+                assert page.detail_evidence.isVisible()
+                assert '证据等级：仅离线验证' in page.detail_evidence.text()
+                assert page.allow_offline_checkbox.isVisible()
                 assert panel.category_combo.currentText() == training_options.NOT_SELECTED
                 assert panel.dungeon_combo.currentText() == training_options.CHOOSE
                 assert not panel.dungeon_combo.isEnabled()
@@ -790,6 +803,11 @@ class TestDailyTasksPage(unittest.TestCase):
                 pick(panel.dungeon_combo, dungeon)
                 assert task.config[category] == dungeon
                 assert page.run_button.isEnabled()
+                page.allow_offline_checkbox.click()
+                app.processEvents()
+                assert task.config[ALLOW_OFFLINE_ACTIONS_KEY] is True
+                assert page.allow_offline_checkbox.isChecked()
+                assert page.run_button.isEnabled()
                 pick(panel.mode_combo, 'Fixed Number of Runs')
                 assert task.config['Training Mode'] == 'Fixed Number of Runs'
                 assert panel.runs_input.isVisible() and panel.runs_input.isEnabled()
@@ -800,6 +818,9 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert task.config['Training Runs'] == 5
                 assert task.config['Training Claim Multiplier'] == '2x'
                 assert task.config['Training Combat Timeout (s)'] == 180.0
+                assert '偶数' not in panel.note.text()
+                assert '消耗体力' in panel.note.text()
+                assert '只读预览不执行历练' in panel.note.text()
 
                 # Read-only preview gates the real run but keeps the training
                 # choices untouched for the next non-preview run.
@@ -811,6 +832,15 @@ class TestDailyTasksPage(unittest.TestCase):
                 page.read_only_checkbox.click()
                 app.processEvents()
                 assert task.config['Read Only (No Claim)'] is False
+                # Fixed odd/even targets are both valid with 2x: one doubled
+                # claim is still one battle and one completed run.
+                assert page.run_button.isEnabled()
+                assert '偶数' not in page.run_button.toolTip()
+                panel.runs_input.setValue(1)
+                app.processEvents()
+                assert task.config['Training Runs'] == 1
+                assert page.run_button.isEnabled()
+                assert '偶数' not in panel.note.text()
 
                 # Run/Stop use the framework drivers; busy state locks the plan.
                 started = []
@@ -843,6 +873,7 @@ class TestDailyTasksPage(unittest.TestCase):
                     assert not panel.multiplier_combo.isEnabled()
                     assert not panel.timeout_input.isEnabled()
                     assert not page.read_only_checkbox.isEnabled()
+                    assert not page.allow_offline_checkbox.isEnabled()
                     # A queued/running plan cannot be modified through stale controls.
                     before = dict(task.config)
                     page._plan.rows['roam'].switch.click()

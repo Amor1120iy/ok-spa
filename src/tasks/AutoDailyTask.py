@@ -30,6 +30,10 @@ from src.event_log import record_event
 from src import training_options
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
+from src.task_evidence import (
+    ALLOW_OFFLINE_ACTIONS_KEY, can_take_actions, evidence_by_step,
+    evidence_gate_reason, evidence_value, worst_evidence,
+)
 from src.tasks.AutoEstateTask import AutoEstateTask
 
 logger = Logger.get_logger(__name__)
@@ -65,6 +69,7 @@ class AutoDailyTask(AutoEstateTask):
             ORDER_KEY: list(DEFAULT_PLAN_ORDER),
             VERSION_KEY: 0,
             "Run Auto Training": False,
+            ALLOW_OFFLINE_ACTIONS_KEY: False,
             "Training Mode": "Until Stamina Runs Out",
             "Training Runs": 3,
             "Training Claim Multiplier": "Auto",
@@ -99,13 +104,20 @@ class AutoDailyTask(AutoEstateTask):
                                  "and refuses to run. Never buys stamina, changes the team, "
                                  "or enters a weekly boss. The standalone Auto Training task "
                                  "runs the same module without the daily routine.",
-            "Training Mode": "Until Stamina Runs Out spends in whole bills down to the last "
-                             "affordable run. Fixed Number of Runs stops after the specified "
-                             "completed rounds, including doubled receipts.",
-            "Training Runs": "Target completed rounds for Fixed Number of Runs (1–99). With "
-                             "Auto multiplier, pairs use 2x and an odd final round uses 1x.",
-            "Training Claim Multiplier": "Auto prefers doubled rewards for pairs and 1x for "
-                                         "a single remaining run. 1x/2x never switch billing.",
+            ALLOW_OFFLINE_ACTIONS_KEY: "Explicit opt-in for steps marked "
+                                     "'offline_verified' only. Those steps have offline tests "
+                                     "but no complete real-game verification. Steps marked "
+                                     "blocked or unregistered are never allowed by this option.",
+            "Training Mode": "Until Stamina Runs Out spends down to the last affordable "
+                             "battle. Fixed Number of Runs stops after the specified number "
+                             "of battles/claims. A doubled claim is still one run.",
+            "Training Runs": "Target number of completed battles/claims for Fixed Number of "
+                             "Runs (1–99). One battle claimed with 2x counts as one run, so "
+                             "any target is valid; each battle must still have enough stamina "
+                             "for the selected multiplier.",
+            "Training Claim Multiplier": "Auto uses 2x whenever the current stamina can pay "
+                                         "the doubled bill and otherwise 1x. Explicit 1x/2x "
+                                         "never switch billing.",
             "Training Combat Timeout (s)": "Maximum seconds per fight before releasing the "
                                            "held mouse button and stopping (30–900).",
         })
@@ -147,6 +159,9 @@ class AutoDailyTask(AutoEstateTask):
             return None
         if key == "Run Auto Training":
             return None if isinstance(value, bool) else "Run Auto Training must be true or false."
+        if key == ALLOW_OFFLINE_ACTIONS_KEY:
+            return (None if isinstance(value, bool)
+                    else f"{ALLOW_OFFLINE_ACTIONS_KEY} must be true or false.")
         if key == "Training Mode" and value not in (
                 "Until Stamina Runs Out", "Fixed Number of Runs"):
             return "Training Mode must select a supported mode."
@@ -214,6 +229,7 @@ class AutoDailyTask(AutoEstateTask):
         if guard_pending and run.succeeded:
             report += ("\nThe claim guard is still pending; the next daily run will be blocked "
                        "until the guard file is removed after a balance check.")
+        guard = getattr(self, "_guard", None)
         return ModuleResult(
             module="city_estate",
             status=status,
@@ -224,6 +240,10 @@ class AutoDailyTask(AutoEstateTask):
             guard_pending=guard_pending,
             notes=notes,
             report=report,
+            evidence=evidence_value("estate"),
+            evidence_by_step=evidence_by_step(["estate"]),
+            actions=int(getattr(guard, "actions", 0)),
+            verified_actions=int(getattr(guard, "verified_actions", 0)),
         )
 
     def _reward_sections(self):
@@ -249,9 +269,9 @@ class AutoDailyTask(AutoEstateTask):
 
     def _run_rewards(self, sections=None):
         gateway = self._make_rewards_gateway()
+        selected = list(self._reward_sections() if sections is None else sections)
         runner = DailyRewardsRunner(TaskRewardsSession(self),
-                                    sections=list(self._reward_sections()
-                                                  if sections is None else sections),
+                                    sections=selected,
                                     gateway=gateway, report_unselected=False)
         report = runner.run()
         guard_pending = bool(getattr(report, "guard_pending", False))
@@ -270,13 +290,16 @@ class AutoDailyTask(AutoEstateTask):
             guard_pending=guard_pending,
             notes=list(report.notes),
             report=report_text(report),
+            evidence=worst_evidence(selected),
+            evidence_by_step=evidence_by_step(selected),
+            **gateway.stats(),
         )
 
     def _run_extras(self, sections=None):
         gateway = self._make_rewards_gateway()
+        selected = list(self._extra_sections() if sections is None else sections)
         runner = DailyExtrasRunner(TaskRewardsSession(self),
-                                   sections=list(self._extra_sections()
-                                                 if sections is None else sections),
+                                   sections=selected,
                                    gateway=gateway, report_unselected=False)
         report = runner.run()
         guard_pending = bool(getattr(report, "guard_pending", False))
@@ -295,6 +318,9 @@ class AutoDailyTask(AutoEstateTask):
             guard_pending=guard_pending,
             notes=list(report.notes),
             report=report_text(report),
+            evidence=worst_evidence(selected),
+            evidence_by_step=evidence_by_step(selected),
+            **gateway.stats(),
         )
 
     def _rewards_guard_path(self):
@@ -333,14 +359,15 @@ class AutoDailyTask(AutoEstateTask):
                 reason=("Choose a training dungeon category and a dungeon before running; "
                         "no click was sent."),
             ), None
+        gateway = ActionGateway(ActionJournal(self._training_guard_path()),
+                                runtime_check=self._runtime_guard_check)
         runner = TrainingRunner(
             TaskRewardsSession(self), mode=mode,
             limit_runs=int(self.config.get("Training Runs", 3)),
             multiplier=multiplier,
             dungeon=dungeon,
             combat_timeout=float(self.config.get("Training Combat Timeout (s)", 300.0)),
-            gateway=ActionGateway(ActionJournal(self._training_guard_path()),
-                                  runtime_check=self._runtime_guard_check))
+            gateway=gateway)
         report = runner.run()
         if report.outcome == "not_applicable":
             return report, None
@@ -352,6 +379,9 @@ class AutoDailyTask(AutoEstateTask):
             outcome=report.outcome, returned_home=bool(report.returned_home),
             claim_confirmed=bool(report.claim_confirmed), guard_pending=pending,
             notes=list(report.notes), report=training_report_text(report),
+            evidence=evidence_value("training"),
+            evidence_by_step=evidence_by_step(["training"]),
+            **gateway.stats(),
         )
 
     def _run_plan_group(self, kind, members):
@@ -373,6 +403,8 @@ class AutoDailyTask(AutoEstateTask):
                 returned_home=bool(report.returned_home),
                 claim_confirmed=False, notes=list(report.notes),
                 report=training_report_text(report),
+                evidence=evidence_value("training"),
+                evidence_by_step=evidence_by_step(["training"]),
             )
         return self._run_extras(members)
 
@@ -416,12 +448,38 @@ class AutoDailyTask(AutoEstateTask):
                 read_only_skips.extend(members)
                 self._publish_plan_group(members, "skipped")
                 continue
-            self._publish_plan_group(members, "running")
-            self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
             module = {"estate": "city_estate", "rewards": "daily_rewards",
                       "extras": "daily_extras", "training": "auto_training"}[kind]
             label = {"estate": "City Estate", "rewards": "Daily rewards",
                      "extras": "Daily extras", "training": "Auto Training"}[kind]
+            allow_offline = bool(self.config.get(ALLOW_OFFLINE_ACTIONS_KEY, False))
+            gate_reasons = [
+                reason for step_id in members
+                if (reason := evidence_gate_reason(step_id, allow_offline=allow_offline))
+            ]
+            if gate_reasons:
+                # The evidence gate refuses the whole adjacent group before any
+                # input. It is a real blocked result, not a not-applicable skip.
+                self._publish_plan_group(members, "blocked")
+                results.append(ModuleResult(
+                    module=module, status="blocked", success=False,
+                    outcome="evidence_gate", returned_home=True,
+                    notes=gate_reasons, report="\n".join(gate_reasons),
+                    evidence=worst_evidence(members),
+                    evidence_by_step=evidence_by_step(members),
+                ))
+                remaining = []
+                for _, later_members in groups[index + 1:]:
+                    self._publish_plan_group(later_members, "skipped")
+                    remaining.extend(later_members)
+                if remaining:
+                    skip_messages.append(
+                        f"Skipped remaining daily steps after {label} was blocked by the "
+                        f"evidence gate: {', '.join(remaining)}."
+                    )
+                break
+            self._publish_plan_group(members, "running")
+            self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
             try:
                 result = self._run_plan_group(kind, members)
             except Exception as error:  # runners fail closed; never retry
@@ -485,6 +543,12 @@ class AutoDailyTask(AutoEstateTask):
             )
         parts.extend(notice for notice in notices if notice)
         parts.extend(skip_messages)
+        if steps:
+            parts.append(
+                "Evidence: " + ", ".join(
+                    f"{step.id}={evidence_value(step.id)}" for step in steps
+                ) + "."
+            )
         report = build_report(
             run_id=run_id,
             started_at=started_at,
@@ -496,6 +560,7 @@ class AutoDailyTask(AutoEstateTask):
         status = report["status"]
         message = f"Daily Automation · {status}\n" + "\n".join(parts[1:])
         report["message"] = message
+        report["evidence"] = evidence_by_step(step.id for step in steps)
         # Keep the task return value tied to the aggregate report, not just one click.
         success = bool(report["success"])
         self.info_set("Task Result", message)

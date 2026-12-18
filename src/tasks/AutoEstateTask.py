@@ -3,7 +3,7 @@ import time
 
 from ok import Logger
 
-from src.estate import (ESTATE, INCOME, EstateAction, EstateRun)
+from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun)
 from src.estate_guard import DEFAULT_PATH, EstateGuard
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
 from src.diagnostic_log import record_diagnostic
@@ -101,27 +101,31 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
 
     def _execute(self, action, run):
         """Recheck the action on a brand-new frame, then (and only then) input."""
-        fresh = self._observe()
-        if fresh.reason in FATAL_READER_REASONS or fresh.reason.startswith("reader_error"):
-            run.abort("reader_error", f"Could not recheck the click on a fresh frame ({fresh.reason}); "
-                      "no input was sent.")
-            return False
-        if fresh.view.page != action.source:
-            run.abort("confirmation_failed", "The page changed before the action was confirmed; "
-                      "no input was sent.")
-            return False
+        if action.kind == "click" and action.target == INCOME:
+            action = self._confirm_income_click(run)
+            if action is None:
+                return False
+            fresh = None
+        else:
+            fresh = self._observe()
+            if fresh.reason in FATAL_READER_REASONS or fresh.reason.startswith("reader_error"):
+                run.abort("reader_error", f"Could not recheck the click on a fresh frame ({fresh.reason}); "
+                          "no input was sent.")
+                return False
+            if fresh.view.page != action.source:
+                run.abort("confirmation_failed", "The page changed before the action was confirmed; "
+                          "no input was sent.")
+                return False
 
         if action.kind == "click":
-            point = fresh.buttons.get(action.target)
-            if point is None:
-                run.abort("confirmation_failed", f"'{action.target}' was not unique on the fresh "
-                          "frame; no click was sent.")
-                return False
-            if action.target == INCOME:
-                if run.before is None or fresh.view != run.before or not fresh.view.ready:
-                    run.abort("confirmation_failed", "The income state changed before the claim "
-                              "click could be confirmed; nothing was submitted.")
+            if fresh is not None:
+                point = fresh.buttons.get(action.target)
+                if point is None:
+                    run.abort("confirmation_failed", f"'{action.target}' was not unique on the fresh "
+                              "frame; no click was sent.")
                     return False
+            else:
+                point = action.point
             action = EstateAction("click", action.target, point, action.source)
 
         if not self._wait_foreground(run.step_timeout):
@@ -146,6 +150,45 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
                       "retrying. An armed claim guard is left in place if a click may have been sent.")
             return False
         return True
+
+    def _confirm_income_click(self, run):
+        """Confirm the claim on fresh frames, tolerating brief OCR/panel noise."""
+        attempts = 0
+        deadline = self._now() + min(1.5, max(0.0, float(run.step_timeout)))
+        while True:
+            attempts += 1
+            fresh = self._observe()
+            if fresh.reason in FATAL_READER_REASONS or fresh.reason.startswith("reader_error"):
+                run.abort("reader_error", f"Could not recheck the click on a fresh frame ({fresh.reason}); "
+                          "no input was sent.")
+                return None
+            view = fresh.view
+            if view.page != ESTATE:
+                if view.page != UNKNOWN:
+                    run.abort("confirmation_failed", "The page changed before the action was confirmed; "
+                              "no input was sent.")
+                    return None
+                problem = "the estate page was not readable on the fresh frame"
+            elif view.conflict or view.cooldown is not None or not view.available:
+                run.abort("confirmation_failed", "The income is no longer claimable on the fresh frame; "
+                          "no click was sent.")
+                return None
+            elif not view.ready or None in view.balance:
+                problem = "the income reading was incomplete on the fresh frame"
+            elif fresh.buttons.get(INCOME) is None:
+                problem = f"'{INCOME}' was not unique on the fresh frame"
+            elif not run.accept_fresh_claim(view):
+                run.abort("confirmation_failed", "The income rate changed before the claim click could "
+                          "be confirmed; nothing was submitted.")
+                return None
+            else:
+                return EstateAction("click", INCOME, fresh.buttons[INCOME], ESTATE)
+
+            if attempts >= 12 or self._now() >= deadline:
+                run.abort("confirmation_failed", f"Could not reconfirm the claim on a fresh frame "
+                          f"({problem}); no input was sent.")
+                return None
+            self.sleep(0.15)
 
     def _report(self, run):
         report = run.report()

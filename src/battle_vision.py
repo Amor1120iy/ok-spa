@@ -68,14 +68,17 @@ _COMBAT_HUD_ANCHORS = {
         ("legend", _BATTLE_ASSETS / "hud_16x10_legend_2304x1440.png", 2090, 775),
     ),
 }
-# Some simplified-combat layouts push the right-hand legend outwards.  A real
-# capture puts the same legend 73 canvas pixels to the right, leaving its last
-# few columns outside the frame.  Full-template matching cannot start that far
-# to the right because OpenCV requires the entire template to fit.  The first
-# 120 columns still contain the text that makes the legend distinctive, and
-# leave room for the search margin.  In that layout the lower part of the
-# player strip is repainted with combat effects, so only its fixed bright core
-# is matched.  Both anchors must pass together, just like the primary layout.
+# Some simplified-combat layouts move or occlude HUD regions independently.  A
+# real capture pushes the right-hand legend 73 canvas pixels outwards, leaving
+# its last few columns outside the frame.  Full-template matching cannot start
+# that far to the right because OpenCV requires the entire template to fit.
+# The first 120 columns still contain the text that makes the legend
+# distinctive, and leave room for the search margin.  Another real Boss
+# capture keeps the legend in its primary position while combat effects
+# repaint the lower part of the player strip, so only its fixed bright core can
+# be matched.  Entries here are alternative observations for the same named
+# anchor, not a second all-or-nothing layout.  Every required anchor must still
+# pass, using its strongest compatible observation.
 _COMBAT_HUD_FALLBACK_ANCHORS = {
     _PROFILE_16X9: (
         ("legend", _BATTLE_ASSETS / "hud_16x9_legend_2304x1296.png", 2161, 581, 0, 204, 120),
@@ -140,6 +143,9 @@ _PROMPT_REGION_KEYS = ("Left", "Top", "Right", "Bottom")
 # normalised score below the default threshold on real recordings.
 _PROMPT_CONTRAST_SIGMA = 1.5
 _PROMPT_PREBLUR_SIGMA = 0.5
+# Both Gaussian kernels reach at most 6 px into the search rectangle.  A wider
+# margin therefore gives the same pixels as filtering the whole canvas.
+_PROMPT_FILTER_MARGIN = 12
 # TM_CCOEFF_NORMED is scale-invariant: a prompt icon that is only a faint ghost
 # (a few percent opacity during a black fade transition) still scores ~1.0
 # against the template.  Real prompts keep most of the template's local
@@ -391,7 +397,7 @@ def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
 
 
 def _combat_hud_anchor_scores(high_pass, anchors):
-    """Score one complete HUD layout near its calibrated positions."""
+    """Score compatible HUD anchor observations near their calibrated positions."""
     canvas_height, canvas_width = high_pass.shape[:2]
     scores = []
     weakest = 1.0
@@ -418,21 +424,32 @@ def _combat_hud_anchor_scores(high_pass, anchors):
 
 
 def _combat_hud_scores(high_pass, profile):
-    """Return the strongest complete HUD layout, without mixing its anchors."""
-    layouts = [_COMBAT_HUD_ANCHORS.get(profile, ())]
-    fallback = _COMBAT_HUD_FALLBACK_ANCHORS.get(profile)
-    if fallback:
-        layouts.append(fallback)
-    scored_layouts = []
-    for anchors in layouts:
-        if not anchors:
-            continue
-        scored = _combat_hud_anchor_scores(high_pass, anchors)
-        if scored is not None:
-            scored_layouts.append(scored)
-    if not scored_layouts:
+    """Return the strongest compatible score for each required HUD anchor."""
+    anchors = _COMBAT_HUD_ANCHORS.get(profile, ())
+    if not anchors:
         return None
-    return max(scored_layouts, key=lambda scored: scored[1])
+    alternatives = _COMBAT_HUD_FALLBACK_ANCHORS.get(profile, ())
+    scores = []
+    weakest = 1.0
+    for anchor in anchors:
+        name = anchor[0]
+        candidates = (anchor,) + tuple(
+            alternative for alternative in alternatives
+            if alternative[0] == name
+        )
+        scored_candidates = []
+        for candidate in candidates:
+            scored = _combat_hud_anchor_scores(high_pass, (candidate,))
+            if scored is not None:
+                scored_candidates.append(scored)
+        if not scored_candidates:
+            return None
+        best_scores, best_score = max(
+            scored_candidates, key=lambda scored: scored[1]
+        )
+        scores.append(best_scores[0])
+        weakest = min(weakest, best_score)
+    return tuple(scores), weakest
 
 
 @lru_cache(maxsize=1)
@@ -447,10 +464,12 @@ def find_combat_hud(frame, threshold=_DEFAULT_HUD_THRESHOLD):
     """Return combat-HUD evidence, or ``None`` outside simplified combat.
 
     The fixed right-hand combat legend (and, for 16:9, the static left part of
-    the bottom player status strip) must both match at their calibrated
-    positions.  These anchors are absent from exploration, story, login and
-    menu captures, so the auto-battle hold can fail closed instead of reacting
-    to a reticle-like bright object while the player is simply walking around.
+    the bottom player status strip) must both match at one of their calibrated
+    positions.  Different parts of the HUD may move or be occluded
+    independently, so each anchor uses its strongest compatible observation.
+    These anchors are absent from exploration, story, login and menu captures,
+    so the auto-battle hold can fail closed instead of reacting to a
+    reticle-like bright object while the player is simply walking around.
     """
     array = np.asarray(frame) if frame is not None else None
     if array is None or array.ndim < 2 or array.shape[0] < 2 or array.shape[1] < 2:
@@ -670,6 +689,22 @@ def _prompt_search_region(canvas_shape, region):
     return x0, y0, x1, y1
 
 
+def _prompt_search_image(canvas, bounds):
+    """High-pass the prompt neighbourhood only and return the search rectangle."""
+    x0, y0, x1, y1 = bounds
+    height, width = canvas.shape[:2]
+    margin = _PROMPT_FILTER_MARGIN
+    left = max(0, x0 - margin)
+    top = max(0, y0 - margin)
+    right = min(width, x1 + margin)
+    bottom = min(height, y1 + margin)
+    region = canvas[top:bottom, left:right]
+    gray = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray = cv2.GaussianBlur(gray, (0, 0), _PROMPT_PREBLUR_SIGMA)
+    high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
+    return high_pass[y0 - top:y1 - top, x0 - left:x1 - left]
+
+
 def prompt_region_from_config(config):
     """Return the configured prompt region, migrating the old wide default.
 
@@ -711,10 +746,7 @@ def find_prompt(frame, kind, threshold=_DEFAULT_PROMPT_THRESHOLD, region=_DEFAUL
     if bounds is None:
         return None
     x0, y0, x1, y1 = bounds
-    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    gray = cv2.GaussianBlur(gray, (0, 0), _PROMPT_PREBLUR_SIGMA)
-    high_pass = gray - cv2.GaussianBlur(gray, (0, 0), _PROMPT_CONTRAST_SIGMA)
-    search = high_pass[y0:y1, x0:x1]
+    search = _prompt_search_image(canvas, bounds)
     best = None
     for path in template_paths:
         template = _prompt_template(path)

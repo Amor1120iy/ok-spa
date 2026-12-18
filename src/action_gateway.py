@@ -27,6 +27,8 @@ class ActionGateway:
         self.journal = journal
         self.runtime_check = runtime_check or (lambda: GuardDecision.allow())
         self.active = None
+        self.actions = 0
+        self.verified_actions = 0
 
     def pending(self):
         return self.journal.pending()
@@ -53,6 +55,7 @@ class ActionGateway:
             raise ActionDenied(
                 "guard_failed", f"Could not store the claim guard ({type(error).__name__}); "
                 "nothing was submitted.")
+        self.actions += 1
         self.active = {"section": section, "label": label}
 
     def confirm(self, evidence, note=""):
@@ -68,8 +71,16 @@ class ActionGateway:
                                  note=note or evidence, label=label)
         except OSError as error:
             return f"Claim verified, but the guard file could not be updated ({type(error).__name__}); delete {self.journal.path} after checking."
+        self.verified_actions += 1
         self.active = None
         return True
+
+    def stats(self):
+        """Per-gateway action counters for reports; never inferred from outcomes."""
+        return {
+            "actions": self.actions,
+            "verified_actions": self.verified_actions,
+        }
 
     def uncertain(self, note=""):
         """Outcome could not be proven: keep the gate closed and record why."""

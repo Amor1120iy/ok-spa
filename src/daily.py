@@ -30,6 +30,10 @@ class ModuleResult:
     guard_pending: bool = False
     notes: list[str] = field(default_factory=list)
     report: str = ""
+    evidence: str = ""
+    evidence_by_step: dict[str, str] = field(default_factory=dict)
+    actions: int = 0
+    verified_actions: int = 0
 
     def as_dict(self):
         return asdict(self)
@@ -64,6 +68,10 @@ def build_report(*, run_id, started_at, finished_at, duration_seconds, results, 
         "status": status,
         "success": status == "completed",
         "message": message,
+        "actions": sum(max(0, int(result.actions)) for result in results),
+        "verified_actions": sum(
+            max(0, int(result.verified_actions)) for result in results
+        ),
         "modules": [result.as_dict() for result in results],
     }
 
