@@ -6,11 +6,11 @@
 
 [![GitHub release](https://img.shields.io/github/v/release/yiboTvT/ok-spa)](https://github.com/yiboTvT/ok-spa/releases/latest)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
-[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/ok-spa/en/getting-started/)
+[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/en/docs/getting-started/)
 
-[Official website](https://yibotvt.github.io/ok-spa/en/) · [Quick Start](https://yibotvt.github.io/ok-spa/en/getting-started/) · [简体中文](README.md) · [Latest release](https://github.com/yiboTvT/ok-spa/releases/latest)
+[Official website](https://yibotvt.github.io/en/) · [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) · [简体中文](README.md) · [Latest release](https://github.com/yiboTvT/ok-spa/releases/latest)
 
-ok-spa turns repetitive in-game actions into tasks you can pause and stop at any time. It runs locally, recognizes what is on the screen, and operates the game with mouse and keyboard input. The full user guide, task reference, and FAQ are on the [official website](https://yibotvt.github.io/ok-spa/en/).
+ok-spa turns repetitive in-game actions into tasks you can pause and stop at any time. It runs locally, recognizes what is on the screen, and operates the game with mouse and keyboard input. The full user guide, task reference, and FAQ are on the [official website](https://yibotvt.github.io/en/).
 
 > **Before you start:** Automation tools may violate the game's terms of service and lead to account penalties. Some tasks claim rewards or spend in-game resources, so review their settings first. The project is still in active development and has not been tested over long live sessions for every feature. Start with a read-only preview or a feature that is off by default.
 
@@ -39,30 +39,30 @@ ok-spa turns repetitive in-game actions into tasks you can pause and stop at any
 - The app follows the selected interface language. With Simplified Chinese selected, task names, setting labels and options, validation errors, task results, and run notifications are shown in Chinese. Internal config values, logs, and saved reports remain in English to stay compatible with existing configurations and make troubleshooting easier.
 - Screenshot templates are matched with the original template and threshold first. Only when that direct match fails does recognition retry with grayscale contour matching that tolerates darker, brighter, or slightly scaled renders. Templates, click positions, and task trigger conditions are unchanged.
 
-Task icons, settings search, notification credential masking, and template groups are described under [Settings and Configuration](https://yibotvt.github.io/ok-spa/en/configuration/) on the official website.
+Task icons, settings search, notification credential masking, and template groups are described under [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) on the official website.
 
 ## Download and get started
 
 1. Download the latest Windows installer or full archive from [Releases](https://github.com/yiboTvT/ok-spa/releases/latest).
 2. Run the installer, or extract the full archive completely to a writable folder before launching. Release packages include the required Python runtime and dependencies.
 3. Launch and log in to the game, then open ok-spa. Opening the app neither starts the game nor takes over the foreground.
-4. Follow [Quick Start](https://yibotvt.github.io/ok-spa/en/getting-started/) on the official website to check your settings and run your first task.
+4. Follow [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) on the official website to check your settings and run your first task.
 
-For your first run, take a few minutes to read [Tasks at a Glance](https://yibotvt.github.io/ok-spa/en/tasks/) and learn where each task starts, what it does, and which features claim rewards or spend resources.
+For your first run, take a few minutes to read [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) and learn where each task starts, what it does, and which features claim rewards or spend resources.
 
 ## Official website and documentation
 
-The [official website](https://yibotvt.github.io/ok-spa/en/) hosts the complete documentation in Chinese and English. Common entry points:
+The [official website](https://yibotvt.github.io/en/) hosts the complete documentation in Chinese and English. Common entry points:
 
-- [Official website](https://yibotvt.github.io/ok-spa/en/): project overview and documentation home
-- [Quick Start](https://yibotvt.github.io/ok-spa/en/getting-started/): installation, first run, pausing, and stopping
-- [Settings and Configuration](https://yibotvt.github.io/ok-spa/en/configuration/): game path, display and input, template groups, and updates
-- [Tasks at a Glance](https://yibotvt.github.io/ok-spa/en/tasks/): every task and its default behavior
-- [FAQ](https://yibotvt.github.io/ok-spa/en/faq/): common questions, risk notes, and how to report feedback
-- Task guides: [Daily Tasks and Auto Training](https://yibotvt.github.io/ok-spa/en/daily/) · [City Estate Income](https://yibotvt.github.io/ok-spa/en/estate/) · [Coffee Workshop](https://yibotvt.github.io/ok-spa/en/coffee/) · [Redvine Card Game](https://yibotvt.github.io/ok-spa/en/cardgame/)
-- [Development and Release](https://yibotvt.github.io/ok-spa/en/development/): running from source, testing, template adaptation, MCP debugging, and releases
+- [Official website](https://yibotvt.github.io/en/): project overview and documentation home
+- [Quick Start](https://yibotvt.github.io/en/docs/getting-started/): installation, first run, pausing, and stopping
+- [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/): game path, display and input, template groups, and updates
+- [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/): every task and its default behavior
+- [FAQ](https://yibotvt.github.io/en/docs/faq/): common questions, risk notes, and how to report feedback
+- Task guides: [Daily Tasks and Auto Training](https://yibotvt.github.io/en/docs/daily/) · [City Estate Income](https://yibotvt.github.io/en/docs/estate/) · [Coffee Workshop](https://yibotvt.github.io/en/docs/coffee/) · [Redvine Card Game](https://yibotvt.github.io/en/docs/cardgame/)
+- [Development and Release](https://yibotvt.github.io/en/docs/development/): running from source, testing, template adaptation, MCP debugging, and releases
 
-Chinese documentation is available on the official website at [简体中文](https://yibotvt.github.io/ok-spa/). Sources live under [`docs/`](docs/).
+Chinese documentation is available on the official website at [简体中文](https://yibotvt.github.io/). Sources live under [`docs/`](docs/).
 
 ## Feedback
 
@@ -91,7 +91,7 @@ Run tests, check localization files, and build the documentation strictly:
 .\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-`tools/check.py` runs these checks together. See [Development and Release](https://yibotvt.github.io/ok-spa/en/development/) and [`AGENTS.md`](AGENTS.md) for details.
+`tools/check.py` runs these checks together. See [Development and Release](https://yibotvt.github.io/en/docs/development/) and [`AGENTS.md`](AGENTS.md) for details.
 
 ## License and credits
 

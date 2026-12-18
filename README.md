@@ -6,11 +6,11 @@
 
 [![GitHub release](https://img.shields.io/github/v/release/yiboTvT/ok-spa)](https://github.com/yiboTvT/ok-spa/releases/latest)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
-[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/ok-spa/getting-started/)
+[![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://yibotvt.github.io/docs/getting-started/)
 
-[官网](https://yibotvt.github.io/ok-spa/) · [快速开始](https://yibotvt.github.io/ok-spa/getting-started/) · [English](README_en.md) · [下载最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)
+[官网](https://yibotvt.github.io/) · [快速开始](https://yibotvt.github.io/docs/getting-started/) · [English](README_en.md) · [下载最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)
 
-ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务。应用在本机运行，通过识别屏幕画面，用鼠标和键盘完成操作。完整的使用指南、任务说明和常见问题都在[官网](https://yibotvt.github.io/ok-spa/)。
+ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务。应用在本机运行，通过识别屏幕画面，用鼠标和键盘完成操作。完整的使用指南、任务说明和常见问题都在[官网](https://yibotvt.github.io/)。
 
 > **使用前请留意：** 自动化工具可能违反游戏用户协议并导致账号处罚。部分任务会领取奖励或消耗游戏内资源，请先检查任务设置。项目仍在持续开发，尚未完成所有任务的完整真机长期测试，建议从只读预览或默认关闭的功能开始。
 
@@ -39,30 +39,30 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 - 应用界面会跟随语言设置切换。使用简体中文界面时，任务名称、设置说明与选项、参数校验提示、任务结果和运行通知均显示中文；内部配置值、日志以及保存的报告仍保持英文，便于排查问题并兼容已有配置。
 - 截图模板匹配先用原始模板按原阈值识别；只有直接匹配不到时，才尝试对偏暗、偏亮画面和轻微缩放更稳健的灰度轮廓匹配。原有模板、点击位置和任务触发条件保持不变。
 
-任务图标、设置搜索、通知凭据遮蔽和模板分组等界面说明见官网的[设置与配置](https://yibotvt.github.io/ok-spa/configuration/)。
+任务图标、设置搜索、通知凭据遮蔽和模板分组等界面说明见官网的[设置与配置](https://yibotvt.github.io/docs/configuration/)。
 
 ## 下载与开始
 
 1. 从 [Releases](https://github.com/yiboTvT/ok-spa/releases/latest) 下载最新版 Windows 安装程序或全量压缩包。
 2. 安装程序按向导完成安装；压缩包请完整解压到有写入权限的目录后再启动。发布包已包含运行所需的 Python 和依赖。
 3. 启动游戏并登录，再打开 ok-spa。应用不会自动启动游戏，也不会主动抢占前台。
-4. 按照官网的[快速开始](https://yibotvt.github.io/ok-spa/getting-started/)检查设置并运行第一个任务。
+4. 按照官网的[快速开始](https://yibotvt.github.io/docs/getting-started/)检查设置并运行第一个任务。
 
-第一次使用建议先花几分钟阅读官网的[任务一览](https://yibotvt.github.io/ok-spa/tasks/)，了解每个任务从哪里启动、会做什么，以及哪些功能会领取奖励或消耗资源。
+第一次使用建议先花几分钟阅读官网的[任务一览](https://yibotvt.github.io/docs/tasks/)，了解每个任务从哪里启动、会做什么，以及哪些功能会领取奖励或消耗资源。
 
 ## 官网与文档
 
-[官网](https://yibotvt.github.io/ok-spa/)提供完整的中英文使用文档，常用入口：
+[官网](https://yibotvt.github.io/)提供完整的中英文使用文档，常用入口：
 
-- [官网首页](https://yibotvt.github.io/ok-spa/)：项目介绍与文档总览
-- [快速开始](https://yibotvt.github.io/ok-spa/getting-started/)：安装、首次运行、暂停与停止
-- [设置与配置](https://yibotvt.github.io/ok-spa/configuration/)：游戏路径、画面与输入、模板分组、版本更新
-- [任务一览](https://yibotvt.github.io/ok-spa/tasks/)：全部任务及默认行为
-- [常见问题](https://yibotvt.github.io/ok-spa/faq/)：使用疑问、风险说明与反馈方式
-- 任务详解：[日常任务与自动历练](https://yibotvt.github.io/ok-spa/daily/) · [城市地产收益](https://yibotvt.github.io/ok-spa/estate/) · [咖啡工坊](https://yibotvt.github.io/ok-spa/coffee/) · [红藤卡牌](https://yibotvt.github.io/ok-spa/cardgame/)
-- [开发与发布](https://yibotvt.github.io/ok-spa/development/)：源码运行、测试、模板适配、MCP 调试和发布流程
+- [官网首页](https://yibotvt.github.io/)：项目介绍与文档总览
+- [快速开始](https://yibotvt.github.io/docs/getting-started/)：安装、首次运行、暂停与停止
+- [设置与配置](https://yibotvt.github.io/docs/configuration/)：游戏路径、画面与输入、模板分组、版本更新
+- [任务一览](https://yibotvt.github.io/docs/tasks/)：全部任务及默认行为
+- [常见问题](https://yibotvt.github.io/docs/faq/)：使用疑问、风险说明与反馈方式
+- 任务详解：[日常任务与自动历练](https://yibotvt.github.io/docs/daily/) · [城市地产收益](https://yibotvt.github.io/docs/estate/) · [咖啡工坊](https://yibotvt.github.io/docs/coffee/) · [红藤卡牌](https://yibotvt.github.io/docs/cardgame/)
+- [开发与发布](https://yibotvt.github.io/docs/development/)：源码运行、测试、模板适配、MCP 调试和发布流程
 
-英文文档位于官网的 [English](https://yibotvt.github.io/ok-spa/en/) 页面，文档源文件在 [`docs/`](docs/)。
+英文文档位于官网的 [English](https://yibotvt.github.io/en/) 页面，文档源文件在 [`docs/`](docs/)。
 
 ## 问题与反馈
 
@@ -91,7 +91,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-`tools/check.py` 会一起执行上述检查。更多说明见[开发与发布](https://yibotvt.github.io/ok-spa/development/)和 [`AGENTS.md`](AGENTS.md)。
+`tools/check.py` 会一起执行上述检查。更多说明见[开发与发布](https://yibotvt.github.io/docs/development/)和 [`AGENTS.md`](AGENTS.md)。
 
 ## 许可证与致谢
 
