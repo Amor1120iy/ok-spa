@@ -27,6 +27,8 @@ from src.daily_rewards import (DEFAULT_DAILY_GUARD_PATH, DailyRewardsRunner,
                                TaskRewardsSession, report_text)
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
+from src import training_options
+from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
 from src.tasks.AutoEstateTask import AutoEstateTask
 
@@ -51,7 +53,9 @@ class AutoDailyTask(AutoEstateTask):
             "income, 城中漫游 rewards, 侦探行令 rewards, 阶段计划 rewards, sign-in, and mailbox "
             "claim-all. Sign-in and mail are opt-in OCR steps. The first incomplete step "
             "stops later steps; every claim remains fail-closed and never buys levels, "
-            "passes or bundles. Foreground, Simplified Chinese UI and 16:9 only."
+            "passes or bundles. The optional Run Auto Training module runs a chosen "
+            "training dungeon before the daily steps and also fails closed. Foreground, "
+            "Simplified Chinese UI and 16:9 only."
         )
         self.default_config.update({
             step.config_key: step.default_enabled for step in DAILY_STEPS
@@ -60,7 +64,13 @@ class AutoDailyTask(AutoEstateTask):
             LEGACY_MASTER_KEY: True,
             ORDER_KEY: list(DEFAULT_PLAN_ORDER),
             VERSION_KEY: 0,
+            "Run Auto Training": False,
+            "Training Mode": "Until Stamina Runs Out",
+            "Training Runs": 3,
+            "Training Claim Multiplier": "Auto",
+            "Training Combat Timeout (s)": 300.0,
         })
+        training_options.configure(self)
         self.config_description.update({
             "Claim Daily Rewards": "Legacy compatibility setting. It is applied only once "
                                    "during migration to carry an old off state into the "
@@ -83,6 +93,21 @@ class AutoDailyTask(AutoEstateTask):
             "Daily Plan Order": "Ordered list of all daily step ids. Edit in the task's "
                                 "dedicated Daily Tasks page.",
             "Daily Plan Version": "Internal version of the migrated daily plan settings.",
+            "Run Auto Training": "Opt-in training module, executed before the daily plan. "
+                                 "Choose a category under Training Dungeon Category and then "
+                                 "a dungeon in the second-level list. 暂未选择 is the default "
+                                 "and refuses to run. Never buys stamina, changes the team, "
+                                 "or enters a weekly boss. The standalone Auto Training task "
+                                 "runs the same module without the daily routine.",
+            "Training Mode": "Until Stamina Runs Out spends in whole bills down to the last "
+                             "affordable run. Fixed Number of Runs stops after the specified "
+                             "completed rounds, including doubled receipts.",
+            "Training Runs": "Target completed rounds for Fixed Number of Runs (1–99). With "
+                             "Auto multiplier, pairs use 2x and an odd final round uses 1x.",
+            "Training Claim Multiplier": "Auto prefers doubled rewards for pairs and 1x for "
+                                         "a single remaining run. 1x/2x never switch billing.",
+            "Training Combat Timeout (s)": "Maximum seconds per fight before releasing the "
+                                           "held mouse button and stopping (30–900).",
         })
         # Plan-internal fields stay hidden in task settings. The task itself is
         # kept in the executor for scheduling but is not shown as a manual card.
@@ -92,6 +117,21 @@ class AutoDailyTask(AutoEstateTask):
                 LEGACY_MASTER_KEY, "Run City Estate Income", ORDER_KEY, VERSION_KEY,
             )
         })
+        self.config_type.update({
+            "Training Mode": {
+                "options": ["Until Stamina Runs Out", "Fixed Number of Runs"],
+            },
+            "Training Claim Multiplier": {
+                "options": ["Auto", "1x", "2x"],
+            },
+        })
+        # The merged standalone Auto Training task owns the visible training
+        # settings. Keep their schema here for validation but never duplicate
+        # the controls inside the automated Daily runner's settings.
+        for key in (*training_options.SELECTION_KEYS, "Run Auto Training",
+                    "Training Mode", "Training Runs", "Training Claim Multiplier",
+                    "Training Combat Timeout (s)"):
+            self.config_type.setdefault(key, {})["hidden"] = True
         self._last_estate_run = None
 
     def validate_config(self, key, value):
@@ -104,6 +144,24 @@ class AutoDailyTask(AutoEstateTask):
         if key == VERSION_KEY:
             if isinstance(value, bool) or not isinstance(value, int):
                 return f"{key} must be an integer."
+            return None
+        if key == "Run Auto Training":
+            return None if isinstance(value, bool) else "Run Auto Training must be true or false."
+        if key == "Training Mode" and value not in (
+                "Until Stamina Runs Out", "Fixed Number of Runs"):
+            return "Training Mode must select a supported mode."
+        if key == "Training Claim Multiplier" and value not in ("Auto", "1x", "2x"):
+            return "Training Claim Multiplier must be Auto, 1x or 2x."
+        if key in training_options.SELECTION_KEYS:
+            return training_options.validation_error(key, value)
+        if key == "Training Runs":
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 99:
+                return "Training Runs must be an integer from 1 to 99."
+            return None
+        if key == "Training Combat Timeout (s)":
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not 30 <= value <= 900):
+                return "Training Combat Timeout (s) must be between 30 and 900."
             return None
         return super().validate_config(key, value)
 
@@ -257,6 +315,45 @@ class AutoDailyTask(AutoEstateTask):
         return ActionGateway(ActionJournal(self._rewards_guard_path()),
                              runtime_check=self._runtime_guard_check)
 
+    def _training_guard_path(self):
+        guard = getattr(self, "_guard", None)
+        if guard is not None:
+            return guard.path.parent / "training-guard.json"
+        return Path("configs") / "training-guard.json"
+
+    def _run_training(self):
+        mode = ("fixed" if self.config.get("Training Mode", "Until Stamina Runs Out")
+                == "Fixed Number of Runs" else "until_empty")
+        multiplier = {"Auto": "auto", "1x": "1x", "2x": "2x"}[
+            self.config.get("Training Claim Multiplier", "Auto")]
+        dungeon = training_options.selected(self.config)
+        if dungeon is None:
+            return TrainingReport(
+                outcome="not_applicable", mode=mode,
+                reason=("Choose a training dungeon category and a dungeon before running; "
+                        "no click was sent."),
+            ), None
+        runner = TrainingRunner(
+            TaskRewardsSession(self), mode=mode,
+            limit_runs=int(self.config.get("Training Runs", 3)),
+            multiplier=multiplier,
+            dungeon=dungeon,
+            combat_timeout=float(self.config.get("Training Combat Timeout (s)", 300.0)),
+            gateway=ActionGateway(ActionJournal(self._training_guard_path()),
+                                  runtime_check=self._runtime_guard_check))
+        report = runner.run()
+        if report.outcome == "not_applicable":
+            return report, None
+        pending = bool(report.guard_pending)
+        status = ("blocked" if pending else
+                  "failed" if report.outcome in ("failed", "stopped") else report.outcome)
+        return report, ModuleResult(
+            module="auto_training", status=status, success=status == "completed",
+            outcome=report.outcome, returned_home=bool(report.returned_home),
+            claim_confirmed=bool(report.claim_confirmed), guard_pending=pending,
+            notes=list(report.notes), report=training_report_text(report),
+        )
+
     def _run_plan_group(self, kind, members):
         """Run one adjacent group without retrying or swallowing its failure."""
         if kind == "estate":
@@ -299,53 +396,89 @@ class AutoDailyTask(AutoEstateTask):
         self.info_set(PROGRESS_DONE_KEY, 0)
         self.info_set(PROGRESS_TOTAL_KEY, active_total)
         self.info_set(PROGRESS_CURRENT_KEY, "")
-        for index, (kind, members) in enumerate(groups):
-            if kind != "estate" and read_only:
-                # Read-only still allows the estate balance inspection, but no
-                # claim page is opened.  Explicitly name the skipped switches.
-                read_only_skips.extend(members)
-                self._publish_plan_group(members, "skipped")
-                continue
-            self._publish_plan_group(members, "running")
-            self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
-            module = {"estate": "city_estate", "rewards": "daily_rewards",
-                      "extras": "daily_extras"}[kind]
-            label = {"estate": "City Estate", "rewards": "Daily rewards",
-                     "extras": "Daily extras"}[kind]
-            try:
-                result = self._run_plan_group(kind, members)
-            except Exception as error:  # runners fail closed; never retry
-                logger.exception(error)
-                result = ModuleResult(
-                    module=module,
-                    status="failed",
-                    success=False,
-                    outcome="error",
-                    report=(f"{label} stopped after {type(error).__name__}. "
-                            "No retry was made."),
-                )
-            results.append(result)
-            succeeded = result.status == "completed"
-            self._publish_plan_group(
-                members, "completed" if succeeded else result.status,
-            )
-            if succeeded:
-                completed_steps += len(members)
-                self.info_set(PROGRESS_DONE_KEY, completed_steps)
-            if result.status != "completed":
-                remaining = [
-                    step_id
-                    for _, later_members in groups[index + 1:]
-                    for step_id in later_members
-                ]
-                for _, later_members in groups[index + 1:]:
-                    self._publish_plan_group(later_members, "skipped")
-                if remaining:
-                    skip_messages.append(
-                        f"Skipped remaining daily steps after {label} ended as "
-                        f"{result.status}: {', '.join(remaining)}."
+        training_note = None
+        training_halted = False
+        if bool(self.config.get("Run Auto Training", False)):
+            if read_only:
+                training_note = ("Auto Training was skipped because "
+                                 "Read Only (No Claim) is on.")
+            else:
+                self.info_set(PROGRESS_CURRENT_KEY, "auto_training")
+                try:
+                    training_report, training_result = self._run_training()
+                except Exception as error:
+                    logger.exception(error)
+                    training_report = None
+                    training_result = ModuleResult(
+                        module="auto_training", status="failed", success=False,
+                        outcome="error",
+                        report=(f"Auto Training stopped after {type(error).__name__}. "
+                                "No retry was made."),
                     )
-                break
+                if (training_report is not None
+                        and training_report.outcome == "not_applicable"):
+                    training_note = training_report_text(training_report)
+                elif training_result is not None:
+                    results.append(training_result)
+                    if training_result.status != "completed":
+                        training_halted = True
+        if training_halted:
+            # Training is a prerequisite: an unsafe or incomplete attempt stops
+            # every later daily step instead of retrying or claiming rewards.
+            skip_messages.append(
+                "City Estate and daily rewards were skipped because Auto Training "
+                "did not complete safely. Check the game and training guard before retrying."
+            )
+            for _, members in groups:
+                self._publish_plan_group(members, "skipped")
+        else:
+            for index, (kind, members) in enumerate(groups):
+                if kind != "estate" and read_only:
+                    # Read-only still allows the estate balance inspection, but no
+                    # claim page is opened. Explicitly name the skipped switches.
+                    read_only_skips.extend(members)
+                    self._publish_plan_group(members, "skipped")
+                    continue
+                self._publish_plan_group(members, "running")
+                self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
+                module = {"estate": "city_estate", "rewards": "daily_rewards",
+                          "extras": "daily_extras"}[kind]
+                label = {"estate": "City Estate", "rewards": "Daily rewards",
+                         "extras": "Daily extras"}[kind]
+                try:
+                    result = self._run_plan_group(kind, members)
+                except Exception as error:  # runners fail closed; never retry
+                    logger.exception(error)
+                    result = ModuleResult(
+                        module=module,
+                        status="failed",
+                        success=False,
+                        outcome="error",
+                        report=(f"{label} stopped after {type(error).__name__}. "
+                                "No retry was made."),
+                    )
+                results.append(result)
+                succeeded = result.status == "completed"
+                self._publish_plan_group(
+                    members, "completed" if succeeded else result.status,
+                )
+                if succeeded:
+                    completed_steps += len(members)
+                    self.info_set(PROGRESS_DONE_KEY, completed_steps)
+                if result.status != "completed":
+                    remaining = [
+                        step_id
+                        for _, later_members in groups[index + 1:]
+                        for step_id in later_members
+                    ]
+                    for _, later_members in groups[index + 1:]:
+                        self._publish_plan_group(later_members, "skipped")
+                    if remaining:
+                        skip_messages.append(
+                            f"Skipped remaining daily steps after {label} ended as "
+                            f"{result.status}: {', '.join(remaining)}."
+                        )
+                    break
         self.info_set(PROGRESS_CURRENT_KEY, "")
 
         finished_at = self._wall_now()
@@ -364,6 +497,8 @@ class AutoDailyTask(AutoEstateTask):
                 "Daily rewards were skipped because Read Only (No Claim) is on. "
                 f"Skipped steps: {', '.join(read_only_skips)}."
             )
+        if training_note is not None:
+            parts.append(training_note)
         parts.extend(skip_messages)
         report = build_report(
             run_id=run_id,

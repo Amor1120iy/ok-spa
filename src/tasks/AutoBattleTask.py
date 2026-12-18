@@ -226,7 +226,7 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
                 )
                 return False
         try:
-            send_lock_click(button)
+            send_lock_click(button, interaction=getattr(self.executor, "interaction", None))
         except Exception as exc:
             # The left-button hold itself may still work with the game's
             # offensive assistance, so do not abort the attack on lock failure.
@@ -370,6 +370,14 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
         return self._holding_attack
 
     def run(self):
+        if not combat_input.can_drive(self):
+            # Auto Training/Auto Daily own the whole simplified-combat fight
+            # (including lock, skills and prompt responses) in this window.
+            # Yield instead of racing it with another held left button.
+            self._release_attack("training_owns_combat")
+            self.info_set("State", "Auto Training Controls Combat")
+            self._record_state("yielded_to_training", interval=2.0)
+            return False
         if not self._is_foreground():
             self._release_inputs("not_foreground")
             self.info_set("State", "Waiting for Game")

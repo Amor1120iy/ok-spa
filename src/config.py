@@ -50,10 +50,9 @@ config = {
         # 同时限定窗口类名：否则框架会对所有可见顶层窗口调用 psutil 读进程信息，
         # 一旦有残留窗口属于已退出进程就会每 0.2 秒刷出大量错误日志。
         'hwnd_class': 'UnrealWindow',
-        # 实机测试结论：此游戏不接受窗口消息点击（PostMessage 只产生悬停态，前台也一样不触发选中），
-        # 只能在游戏位于前台时用真实鼠标输入；Pynput / PyDirect 都已实测能切换左侧列表条目。
-        # 默认 Pynput（真实输入、无需管理员）；它会抢前台，点击期间会占用鼠标。
-        # 本项目只支持前台点击：PostMessage 等窗口消息方式对此游戏无效，不再放入输入优先级列表。
+        # 默认使用 Pynput，回退到 PyDirect。真机验证表明 PostMessage 只能可靠地
+        # 发送部分键盘输入和普通点击，无法切换历练分类页签，也会让依赖真实前台输入
+        # 的辅助战斗失效；因此恢复原来的前台键鼠方案，不再把它作为默认交互方式。
         'interaction': ['Pynput', 'PyDirect'],
         # 默认截图方式：优先 WGC 按窗口句柄后台抓取画面，失败时回退 GetWindowDC/BitBlt。
         # 注意：BitBlt 回退在游戏被遮挡时可能拿到旧帧；WGC 不可用的机器需保持游戏可见。
@@ -105,6 +104,7 @@ config = {
     ],
     'onetime_tasks': [
         ['src.tasks.AutoDailyTask', 'AutoDailyTask'],
+        ['src.tasks.AutoTrainingTask', 'AutoTrainingTask'],
         ['src.tasks.AutoEstateTask', 'AutoEstateTask'],
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],

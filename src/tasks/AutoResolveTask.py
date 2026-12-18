@@ -83,6 +83,9 @@ class AutoResolveTask(ForegroundGuard, GameTriggerTask):
         return None
 
     def run(self):
+        if not combat_input.can_drive(self):
+            # The one-shot training flow answers this prompt itself.
+            return False
         # Avoid repeated right-clicks while the prompt is still fading out after a successful click.
         cooldown = float(self.config.get("Click Cooldown (s)", 0.8))
         now = time.monotonic()

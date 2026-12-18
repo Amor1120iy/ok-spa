@@ -100,6 +100,9 @@ class AutoDodgeTask(ForegroundGuard, GameTriggerTask):
         return None
 
     def run(self):
+        if not combat_input.can_drive(self):
+            # The one-shot training flow answers this prompt itself.
+            return False
         # Avoid repeated Shift presses while the prompt is still fading out after a dodge.
         cooldown = float(self.config.get("Press Cooldown (s)", 0.8))
         now = time.monotonic()

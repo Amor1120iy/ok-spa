@@ -68,6 +68,20 @@ _COMBAT_HUD_ANCHORS = {
         ("legend", _BATTLE_ASSETS / "hud_16x10_legend_2304x1440.png", 2090, 775),
     ),
 }
+# Some simplified-combat layouts push the right-hand legend outwards.  A real
+# capture puts the same legend 73 canvas pixels to the right, leaving its last
+# few columns outside the frame.  Full-template matching cannot start that far
+# to the right because OpenCV requires the entire template to fit.  The first
+# 120 columns still contain the text that makes the legend distinctive, and
+# leave room for the search margin.  In that layout the lower part of the
+# player strip is repainted with combat effects, so only its fixed bright core
+# is matched.  Both anchors must pass together, just like the primary layout.
+_COMBAT_HUD_FALLBACK_ANCHORS = {
+    _PROFILE_16X9: (
+        ("legend", _BATTLE_ASSETS / "hud_16x9_legend_2304x1296.png", 2161, 581, 0, 204, 120),
+        ("status", _BATTLE_ASSETS / "hud_16x9_status_2304x1296.png", 948, 1208, 44, 56, None),
+    ),
+}
 _HUD_CONTRAST_SIGMA = 2.0
 _HUD_SEARCH_MARGIN = 12
 # Two independent anchors must both match.  Keeping the threshold well above
@@ -255,13 +269,18 @@ def _locked_shape_template(path):
 
 
 @lru_cache(maxsize=None)
-def _hud_anchor_template(path):
+def _hud_anchor_template(path, rows=None, columns=None):
     """Return a cached high-pass template for one fixed HUD anchor."""
     patch = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if patch is None:
         raise FileNotFoundError(f"combat HUD anchor template is missing: {path}")
     gray = patch.astype(np.float32)
-    return gray - cv2.GaussianBlur(gray, (0, 0), _HUD_CONTRAST_SIGMA)
+    contrast = gray - cv2.GaussianBlur(gray, (0, 0), _HUD_CONTRAST_SIGMA)
+    if rows is not None:
+        contrast = contrast[rows[0]:rows[1]]
+    if columns is not None:
+        contrast = contrast[:, :columns]
+    return np.ascontiguousarray(contrast)
 
 
 def _to_marker(location, marker_width, marker_height, confidence, area, original_size, canvas_size):
@@ -372,12 +391,15 @@ def find_locked_marker(frame, threshold=_DEFAULT_LOCK_THRESHOLD):
 
 
 def _combat_hud_anchor_scores(high_pass, anchors):
-    """Score every fixed HUD anchor at its calibrated position."""
+    """Score one complete HUD layout near its calibrated positions."""
     canvas_height, canvas_width = high_pass.shape[:2]
     scores = []
     weakest = 1.0
-    for name, path, expected_x, expected_y in anchors:
-        template = _hud_anchor_template(path)
+    for anchor in anchors:
+        name, path, expected_x, expected_y = anchor[:4]
+        rows = anchor[4:6] or None
+        columns = anchor[6] if len(anchor) > 6 else None
+        template = _hud_anchor_template(path, rows, columns)
         template_height, template_width = template.shape[:2]
         x0 = max(0, expected_x - _HUD_SEARCH_MARGIN)
         y0 = max(0, expected_y - _HUD_SEARCH_MARGIN)
@@ -393,6 +415,24 @@ def _combat_hud_anchor_scores(high_pass, anchors):
         scores.append((name, score))
         weakest = min(weakest, score)
     return tuple(scores), weakest
+
+
+def _combat_hud_scores(high_pass, profile):
+    """Return the strongest complete HUD layout, without mixing its anchors."""
+    layouts = [_COMBAT_HUD_ANCHORS.get(profile, ())]
+    fallback = _COMBAT_HUD_FALLBACK_ANCHORS.get(profile)
+    if fallback:
+        layouts.append(fallback)
+    scored_layouts = []
+    for anchors in layouts:
+        if not anchors:
+            continue
+        scored = _combat_hud_anchor_scores(high_pass, anchors)
+        if scored is not None:
+            scored_layouts.append(scored)
+    if not scored_layouts:
+        return None
+    return max(scored_layouts, key=lambda scored: scored[1])
 
 
 @lru_cache(maxsize=1)
@@ -420,8 +460,7 @@ def find_combat_hud(frame, threshold=_DEFAULT_HUD_THRESHOLD):
     if canvas is None:
         return None
     profile = _vision_profile(array)
-    anchors = _COMBAT_HUD_ANCHORS.get(profile, ())
-    if not anchors:
+    if profile not in _COMBAT_HUD_ANCHORS:
         return None
     gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
     threshold = float(threshold)
@@ -431,7 +470,7 @@ def find_combat_hud(frame, threshold=_DEFAULT_HUD_THRESHOLD):
         high_pass = gray_float - cv2.GaussianBlur(
             gray_float, (0, 0), _HUD_CONTRAST_SIGMA
         )
-        scored = _combat_hud_anchor_scores(high_pass, anchors)
+        scored = _combat_hud_scores(high_pass, profile)
         if scored is None:
             return None, 0.0
         scores, weakest = scored

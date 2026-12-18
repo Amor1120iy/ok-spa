@@ -6,15 +6,15 @@ Read the [Quick Start](getting-started.md). In short: download the latest instal
 
 ## Which systems, resolutions and game languages are supported?
 
-ok-spa is a Windows desktop app for Windows 10 / 11. Templates are calibrated mainly for 16:9, with a game client resolution of at least 1280×720; 16:10 is kept only for legacy templates and not every task is adapted to it. The game interface is supported in Simplified Chinese only. Keep the game window visible and in the foreground while tasks run.
+ok-spa is a Windows desktop app for Windows 10 / 11. Templates are calibrated mainly for 16:9, with a game client resolution of at least 1280×720; 16:10 is kept only for legacy templates and not every task is adapted to it. The game interface is supported in Simplified Chinese only. Keep the game window displayed normally, and do not minimize or fully cover it while tasks run.
 
 ## Which tasks claim rewards or spend resources?
 
-City estate income enables Read Only by default, so it only previews and does not claim. Daily automation is also read-only by default. Redvine Card Game skips rewards by default; enabling Claim Rewards costs 5 travel passes per claim. The Coffee Workshop actually runs, settles and claims rewards once started, but never buys or refills stamina. When Auto Skip Story is enabled, it clicks the skip button and confirms the dialog, skipping story scenes it encounters, including scenes you might want to read for the first time; turn it off on the Tasks page while you want to see the story. Check every task switch and default before starting.
+City estate income enables Read Only by default, so it only previews and does not claim. Daily Tasks is also read-only by default. Standalone Auto Training has no read-only mode: once a dungeon is selected and it is started, it actually spends stamina and claims rewards (experimental; not yet live-verified). Redvine Card Game skips rewards by default; enabling Claim Rewards costs 5 travel passes per claim. The Coffee Workshop actually runs, settles and claims rewards once started, but never buys or refills stamina. When Auto Skip Story is enabled, it clicks the skip button and confirms the dialog, skipping story scenes it encounters, including scenes you might want to read for the first time; turn it off on the Tasks page while you want to see the story. Check every task switch and default before starting.
 
 ## The mouse and keyboard are busy while a task runs. How do I pause or stop?
 
-Tasks send real mouse and keyboard input, so do not operate the game manually at the same time. Press F9 to start, pause or resume execution; press Ctrl+Alt+F8 to stop the current task and clear the pending one-time task queue; you can also use the stop button on the task page. Resident trigger tasks only act while the game is in the foreground and will not keep operating after you switch to another window.
+Tasks send real foreground mouse and keyboard input by default, so do not manually operate the mouse or keyboard inside the game at the same time. Keep the game in the foreground while tasks run; switching to another window pauses or disables Auto Battle, Auto Resolve, Auto Dodge and actions that depend on clicks. Press F9 to start, pause or resume execution; press Ctrl+Alt+F8 to stop the current task and clear the pending one-time task queue; you can also use the stop button on the task page.
 
 ## Why doesn't combat assistance move my character or cast skills?
 

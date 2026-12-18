@@ -68,6 +68,9 @@ class TaskRewardsSession:
     def press(self, key):
         self.task.send_key(key, after_sleep=0.35)
 
+    def scroll(self, x, y, count):
+        self.task.scroll_relative(x / WIDTH, y / HEIGHT, count)
+
     def sleep(self, seconds):
         self.task.sleep(seconds)
 
@@ -77,12 +80,15 @@ class TaskRewardsSession:
     def foreground(self):
         return bool(self.task._is_foreground())
 
-    def input_ready(self):
+    def input_ready(self, *, owned_controls=()):
         """Ask the task's shared input guard (stop / foreground / keys held)."""
         probe = getattr(type(self.task), "_input_guard_check", None)
         if probe is None:
             return True, "", ""
-        decision = probe(self.task)
+        if owned_controls:
+            decision = probe(self.task, owned_controls=owned_controls)
+        else:
+            decision = probe(self.task)
         return decision.ok, decision.code, decision.detail
 
     def world_hint(self, frame):
@@ -145,7 +151,7 @@ class DailyRewardsRunner:
         self.report.notes.append(text)
         self.session.log(text)
 
-    def _check(self):
+    def _check(self, *, owned_controls=()):
         if self.session.stopped():
             raise RewardsError("The task was stopped; no further input was sent.", code="stopped")
         if not self.session.foreground():
@@ -154,7 +160,10 @@ class DailyRewardsRunner:
         ready = getattr(self.session, "input_ready", None)
         if ready is not None:
             try:
-                ok, code, detail = ready()
+                if owned_controls:
+                    ok, code, detail = ready(owned_controls=owned_controls)
+                else:
+                    ok, code, detail = ready()
             except Exception as exc:
                 raise RewardsError(
                     f"The input guard check failed ({type(exc).__name__}); no input was sent.",

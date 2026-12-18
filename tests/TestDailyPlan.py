@@ -482,9 +482,16 @@ class TestDailyPlanPanel(unittest.TestCase):
                 'Claim Mail Rewards': False,
             }
             assert {key: task.default_config[key] for key in original_values} == original_values
-            assert set(task.config_type) == {
+            plan_keys = {
                 LEGACY_MASTER_KEY, 'Run City Estate Income', ORDER_KEY, VERSION_KEY,
             }
+            assert plan_keys.issubset(task.config_type)
+            # Scheduled tasks can embed training too; those controls belong to
+            # the standalone training task and stay out of the manual settings.
+            training_keys = set(task.config_type) - plan_keys
+            assert 'Run Auto Training' in training_keys
+            assert 'Training Dungeon Category' in training_keys
+            assert all(task.config_type[key].get('hidden') for key in training_keys)
             assert all(entry.get('hidden') for entry in task.config_type.values())
             assert 'independent switch for every step' in task.description
             legacy_help = task.config_description['Claim Daily Rewards']
