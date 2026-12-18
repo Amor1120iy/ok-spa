@@ -847,10 +847,12 @@ class TestDailyTasksPage(unittest.TestCase):
             from unittest.mock import Mock
             from PySide6.QtWidgets import QApplication
             from ok import og
+            from ok.ui.qt.common.config import Language, cfg
             from ok.task.TaskExecutor import TaskExecutor
             from ok.ui.qt.tasks.tasks_page import visible_tasks
 
             app = QApplication.instance() or QApplication([])
+            cfg.language = Language.CHINESE_SIMPLIFIED
             from src.tasks.AutoDailyTask import AutoDailyTask
             from src.daily_tasks_page import DailyTasksPage
 
