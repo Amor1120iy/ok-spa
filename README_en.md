@@ -24,6 +24,17 @@ ok-spa turns repetitive in-game actions into tasks you can pause and stop at any
 
 > **Before you start:** Automation tools may violate the game's terms of service and lead to account penalties. Some tasks claim rewards or spend in-game resources, so review their settings first. The project is still in active development and has not been tested over long live sessions for every feature. Start with a read-only preview or a feature that is off by default.
 
+## Download and get started
+
+1. Download the latest Windows installer or full archive from [Releases](https://github.com/yiboTvT/ok-spa/releases/latest). We recommend the installer whose name includes `-http-update`; the original installer and portable archive remain available.
+2. The recommended installer fetches runtime dependencies and future updates over HTTP, so it does not require Git or a locally configured Python environment. The original installer uses a Git source and relies on Git and pip. The two installers have separate shortcuts and uninstall entries: install them in separate folders and do not overwrite one with the other. Extract the portable archive completely to a writable folder before launching. Each release package provides the Python runtime and dependencies appropriate to its install method.
+3. Launch and log in to the game, then open ok-spa. Opening the app neither starts the game nor takes over the foreground.
+4. Follow [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) on the official website to check your settings and run your first task.
+
+For your first run, take a few minutes to read [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) and learn where each task starts, what it does, and which features claim rewards or spend resources.
+
+[Already have a MirrorChyan CDK? Download from MirrorChyan](https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)
+
 ## Features
 
 ### Daily activities and resources
@@ -52,18 +63,8 @@ ok-spa turns repetitive in-game actions into tasks you can pause and stop at any
 - Screenshot templates are matched with the original template and threshold first. Only when that direct match fails does recognition retry with grayscale contour matching that tolerates darker, brighter, or slightly scaled renders. Templates, click positions, and task trigger conditions are unchanged.
 - On Windows 10 version 2004 (build 19041) or newer, ok-spa lets ok-script offer WGC (Windows Graphics Capture) when the system's WinRT capture interface is available. On older systems or when that interface is unavailable, the existing capture backend and fallback remain in place; the ok-script capture backend still decides which available method to use.
 - Automatically saved screenshots, click screenshots, manual captures, MCP screenshots, and images sent by notifications are mosaicked by default in the top bar (nickname/currency), UID/watermark, and chat panel. Game recognition still uses the original frame. You can turn this off or change the regions in Settings, but template captures are not masked automatically, and logs and reports are not redacted; check them before sharing.
-- Every step on the Daily Tasks page shows its verification level (live verified, live partial, offline verified, blocked, or unregistered evidence). Steps that are only offline verified additionally need `Allow Offline-Verified Actions` enabled in the task settings or on the Daily Tasks page before they may send real input; blocked and unregistered steps are always refused. This opt-in does not bypass read-only mode, claim guards, or confirmation logic.
 
-Task icons, settings search, notification credential masking, screenshot privacy masking, and template groups are described under [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) on the official website. Verification levels and the action gate are covered under [Daily Tasks](https://yibotvt.github.io/en/docs/daily/).
-
-## Download and get started
-
-1. Download the latest Windows installer or full archive from [Releases](https://github.com/yiboTvT/ok-spa/releases/latest). We recommend the installer whose name includes `-http-update`; the original installer and portable archive remain available.
-2. The recommended installer fetches runtime dependencies and future updates over HTTP, so it does not require Git or a locally configured Python environment. The original installer uses a Git source and relies on Git and pip. The two installers have separate shortcuts and uninstall entries: install them in separate folders and do not overwrite one with the other. Extract the portable archive completely to a writable folder before launching. Each release package provides the Python runtime and dependencies appropriate to its install method.
-3. Launch and log in to the game, then open ok-spa. Opening the app neither starts the game nor takes over the foreground.
-4. Follow [Quick Start](https://yibotvt.github.io/en/docs/getting-started/) on the official website to check your settings and run your first task.
-
-For your first run, take a few minutes to read [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) and learn where each task starts, what it does, and which features claim rewards or spend resources.
+Task icons, settings search, notification credential masking, screenshot privacy masking, and template groups are described under [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) on the official website.
 
 ## Official website and documentation
 

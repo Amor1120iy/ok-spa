@@ -15,8 +15,6 @@ DEFAULT_PATH = Path("configs/estate-guard.json")
 class EstateGuard(ActionJournal):
     def __init__(self, path=None):
         super().__init__(Path(path) if path is not None else DEFAULT_PATH)
-        self.actions = 0
-        self.verified_actions = 0
 
     def arm(self, before):
         """Close the gate before a click; raises if the state cannot be stored."""
@@ -24,9 +22,7 @@ class EstateGuard(ActionJournal):
         if data.get("pending"):
             raise RuntimeError("A pending estate submission already exists.")
         super().arm("ordinary_income", before)
-        self.actions += 1
 
     def confirm(self, before, after, note):
         """Open the gate and keep a compact last-verified record."""
         super().confirm("ordinary_income", before, after, note)
-        self.verified_actions += 1

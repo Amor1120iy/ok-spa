@@ -1358,13 +1358,3 @@ msgid ""
 "Auto uses 2x whenever the current stamina can pay the doubled bill and "
 "otherwise 1x. Explicit 1x/2x never switch billing."
 msgstr "「自动」在体力足够支付双倍账单时使用 2 倍奖励，否则使用 1 倍；显式选择 1 倍/2 倍时不会切换计费方式。"
-
-msgid "Allow Offline-Verified Actions"
-msgstr "允许仅离线验证的步骤实际操作"
-
-msgid ""
-"Explicit opt-in for steps marked 'offline_verified' only. Those steps have "
-"offline tests but no complete real-game verification. Steps marked blocked "
-"or unregistered are never allowed by this option."
-msgstr ""
-"仅对证据等级为「仅离线验证」的步骤开放：这些步骤已通过脱机测试，但尚未完成当前客户端的完整真机验证。标记为「受阻」或「未登记证据」的步骤即使开启此项也不会执行。"

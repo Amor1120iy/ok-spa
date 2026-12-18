@@ -19,7 +19,6 @@ from src.action_journal import ActionJournal
 from src.daily import ModuleResult
 from src.daily_rewards import RewardsError
 from src.daily_rewards_reader import gray
-from src.task_evidence import ALLOW_OFFLINE_ACTIONS_KEY
 from src.foreground_click import (ForegroundClickError, click_training_point,
                                   normalized_to_raw_point)
 from src.tasks.AutoDailyTask import AutoDailyTask
@@ -1850,8 +1849,7 @@ class TestAutoTrainingIntegration(unittest.TestCase):
         task = AutoDailyTask(Mock(), None)
         task.config = dict(task.default_config)
         task.config.update({"Run Auto Training": True, "Read Only (No Claim)": False,
-                            "Claim Daily Rewards": False,
-                            ALLOW_OFFLINE_ACTIONS_KEY: True})
+                            "Claim Daily Rewards": False})
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()
@@ -2058,7 +2056,6 @@ class TestAutoTrainingTask(unittest.TestCase):
         self.assertEqual(set(task.default_config), {
             TRAINING_DUNGEON_CATEGORY, *SUPPORTED_CATEGORIES, "Training Mode", "Training Runs",
             "Training Claim Multiplier", "Training Combat Timeout (s)",
-            ALLOW_OFFLINE_ACTIONS_KEY,
         })
         self.assertIn("Fixed Number of Runs", task.config_type["Training Mode"]["options"])
         self.assertIn("Auto", task.config_type["Training Claim Multiplier"]["options"])
@@ -2099,7 +2096,6 @@ class TestAutoTrainingTask(unittest.TestCase):
     def test_standalone_success_has_its_own_report_and_never_calls_estate(self):
         task = AutoTrainingTask(Mock(), None)
         task.config = dict(task.default_config)
-        task.config[ALLOW_OFFLINE_ACTIONS_KEY] = True
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()
@@ -2128,7 +2124,6 @@ class TestAutoTrainingTask(unittest.TestCase):
     def test_standalone_wrong_page_is_not_success_and_has_clear_report(self):
         task = AutoTrainingTask(Mock(), None)
         task.config = dict(task.default_config)
-        task.config[ALLOW_OFFLINE_ACTIONS_KEY] = True
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()

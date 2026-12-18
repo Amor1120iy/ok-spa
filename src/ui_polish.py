@@ -1005,8 +1005,10 @@ def install_ui_polish():
     are harmless.
     """
     from src.app_ui_i18n import install_app_ui_i18n
+    from src.window_material import install_native_acrylic
 
     install_app_ui_i18n()
+    install_native_acrylic()
     tile_cls, _ = _task_icon_tile_class()
     row_cls, _ = _task_row_class()
     detail_cls, _ = _task_detail_class()

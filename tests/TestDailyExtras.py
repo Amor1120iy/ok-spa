@@ -12,7 +12,6 @@ from src.action_journal import ActionJournal
 from src.daily_extras import DailyExtrasRunner
 from src.daily_extras_reader import DailyExtrasReader, mail_entry_point
 from src.daily_rewards import RewardsReport
-from src.task_evidence import ALLOW_OFFLINE_ACTIONS_KEY
 from src.tasks.AutoDailyTask import AutoDailyTask
 from tests.TestDailyRewards import (FakeOcrTask, FakeSession, blank, got_large,
                                     menu, ocr_box, world)
@@ -361,7 +360,6 @@ class TestDailyExtrasAggregation(unittest.TestCase):
         task = self.make_task()
         task.config["Read Only (No Claim)"] = False
         task.config["Claim Mail Rewards"] = True
-        task.config[ALLOW_OFFLINE_ACTIONS_KEY] = True
         from src.tasks.AutoDailyTask import ModuleResult
 
         def fake_estate():
