@@ -109,7 +109,7 @@ class DailyRewardsRunner:
     SECTION_LABELS = {"roam": "城中漫游", "pass": "侦探行令", "plan": "阶段计划"}
 
     def __init__(self, session, reader=None, stability_timeout=7.0, poll=0.13, sections=None,
-                 gateway=None):
+                 gateway=None, report_unselected=True):
         self.session = session
         self.reader = reader if reader is not None else RewardsReader(
             task=getattr(session, "task", None))
@@ -118,13 +118,22 @@ class DailyRewardsRunner:
         if sections is None:
             chosen = self.SECTIONS
         else:
-            requested = set(sections)
-            unknown = requested.difference(self.SECTIONS)
+            requested = tuple(sections)
+            unknown = set(requested).difference(self.SECTIONS)
             if unknown:
                 raise ValueError("Unknown reward sections: " + ", ".join(sorted(unknown)))
-            chosen = tuple(name for name in self.SECTIONS if name in requested)
-        #: Sections this runner is allowed to open, in canonical execution order.
+            duplicates = sorted({name for name in requested if requested.count(name) > 1})
+            if duplicates:
+                raise ValueError("Duplicate reward sections: " + ", ".join(duplicates))
+            # Keep the caller's order: the daily plan decides which page to
+            # open first, rather than silently restoring the old fixed order.
+            chosen = requested
+        #: Sections this runner is allowed to open, in requested execution order.
         self.enabled_sections = chosen
+        # A multi-pass daily plan can call the same runner more than once.  In
+        # that case a section outside this call is not "disabled"; the caller
+        # only needs the results for the steps in this pass.
+        self.report_unselected = bool(report_unselected)
         self.report = RewardsReport()
         #: Optional ActionGateway; when present every claim is armed before its
         #: click and only a proven receipt opens the gate again.
@@ -475,14 +484,16 @@ class DailyRewardsRunner:
             self.report.reason = (
                 "A previous reward claim has not been verified. No input was sent. "
                 f"Check the rewards in game, then delete {self.gateway.journal.path} to unlock.")
-            for name in self.SECTIONS:
-                self.report.sections[name] = "blocked" if name in self.enabled_sections else "disabled"
+            for name in self.enabled_sections:
+                self.report.sections[name] = "blocked"
+            if self.report_unselected:
+                for name in self.SECTIONS:
+                    if name not in self.enabled_sections:
+                        self.report.sections[name] = "disabled"
             self.report.notes.append(self.report.reason)
             return self.report
         try:
-            for name in self.SECTIONS:
-                if name not in self.enabled_sections:
-                    continue
+            for name in self.enabled_sections:
                 getattr(self, f"_{name}")()
         except RewardsError as exc:
             error = exc
@@ -517,11 +528,13 @@ class DailyRewardsRunner:
         # Record the switches that were off only after the outcome is decided,
         # so a run that failed before its first enabled section still says failed.
         ordered = {}
-        for name in self.SECTIONS:
+        for name in self.enabled_sections:
             if name in self.report.sections:
                 ordered[name] = self.report.sections[name]
-            elif name not in self.enabled_sections:
-                ordered[name] = "disabled"
+        if self.report_unselected:
+            for name in self.SECTIONS:
+                if name not in self.enabled_sections:
+                    ordered[name] = "disabled"
         self.report.sections = ordered
         return self.report
 

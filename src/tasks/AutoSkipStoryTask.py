@@ -23,6 +23,7 @@ from src.story_vision import (
 )
 from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
@@ -45,6 +46,7 @@ class AutoSkipStoryTask(ForegroundGuard, GameTriggerTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.icon = task_icon("story")
         self.name = "Auto Advance Story"
         self.description = (
             "Automatically advances story dialogue by clicking the advance prompt or sending Space. "

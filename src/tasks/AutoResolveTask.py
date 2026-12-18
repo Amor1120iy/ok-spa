@@ -10,6 +10,7 @@ from src.combat_input import combat_input
 from src.diagnostic_log import record_diagnostic
 from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
@@ -20,6 +21,7 @@ class AutoResolveTask(ForegroundGuard, GameTriggerTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.icon = task_icon("resolve")
         self.name = "Auto Resolve"
         self.description = (
             "Right-click automatically when the right-button + '化解' icon prompt appears. "

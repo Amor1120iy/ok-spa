@@ -5,6 +5,7 @@ from ok import Logger
 from src.diagnostic_log import record_diagnostic
 from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
@@ -77,6 +78,7 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.icon = task_icon("clues")
         self.name = "Auto Collect Clues"
         self.description = (
             "Automatically click visible clue markers only while the clue-collection screen is detected "

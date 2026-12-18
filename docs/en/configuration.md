@@ -48,6 +48,24 @@ ok-spa reads task progress from screen recognition and sends real mouse and keyb
 
 Auto Battle, Auto Resolve, and Auto Dodge also require the matching assistance options enabled in the game. See [Combat Assistance](tasks.md#combat-assistance).
 
+## Interface and task icons
+
+When the interface language is Simplified Chinese, the Settings page and the headings, groups, buttons, field help, and dropdown choices on Basic Options, Game Launch, App Launcher, and Notification are also shown in Chinese. Configuration keys, stored values, and logs remain in English, so existing configurations need no migration.
+
+A search field at the top of the Settings page filters sections as you type. All entered keywords must match, and the search checks headings, field help, buttons, and dropdown choices. A message appears when nothing matches; clearing the field restores every section and returns to the top.
+
+Credential fields such as notification API tokens, passwords, secrets, and webhook URLs are masked with dots by default so they are not exposed in screenshots or demos. Use the eye button beside the field to reveal them temporarily or hide them again; the stored value is unchanged. Ordinary server hosts, chat IDs, and other non-credential fields remain visible.
+
+Each built-in task has its own line icon, using the same theme palette in the task list and the task detail header. Tile fill, outline, and artwork adapt automatically when you switch between light and dark themes. Custom tasks without artwork keep their initials. Icons always keep their regular theme colors and full contrast; they never turn gray or change color when a task is disabled, waiting, running, or paused, and they carry no badge or dot. Icons identify tasks; the existing status labels, switches, and action buttons communicate state.
+
+Collapsible trigger groups such as Combat Assist use the same fine-line chevrons as the rest of the app. The chevron flips when the group is expanded or collapsed, and hovering uses the standard control background.
+
+Task settings and grouped settings sections show Reset only after their values differ from the defaults. Resetting first explains what will be lost and asks for confirmation.
+
+## Notification channels
+
+The Notification page groups delivery providers into separate cards: system tray, Bark, Discord, Telegram, WeCom, QQ Bot, PushPlus, SMTP email, and the unstable QQ / WeChat desktop clients. Each channel keeps its own master switch, and its detail fields appear only after it is enabled. Grouping changes only the presentation; configuration keys and delivery behavior stay the same.
+
 ## Templates and groups
 
 The Templates page organizes screenshots by the UI they represent. A group bar at the top helps manage multiple samples:
@@ -57,7 +75,7 @@ The Templates page organizes screenshots by the UI they represent. A group bar a
 - **Move templates in or out**: select templates and use the group controls to assign them to the current group or return them to ungrouped.
 - **Delete a group**: only removes the group assignment. Template images and recognition data are not deleted.
 
-Template search works together with the current group filter, making it easier to find a particular sample among several similar captures. Templates and groups are stored under `ok_templates/`.
+The group filter and the create, rename, delete, and move actions share the page-title row. The four management actions are icon buttons whose names and purposes appear on hover. When the window narrows, the search field contracts first to leave room for the group controls. Template search works together with the current group filter, making it easier to find a particular sample among several similar captures. Templates and groups are stored under `ok_templates/`.
 
 ## Updates
 

@@ -4,6 +4,7 @@ from ok import Logger
 from src.diagnostic_log import record_diagnostic
 from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
@@ -19,6 +20,7 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.icon = task_icon("login")
         self.name = "Auto Login"
         self.description = (
             "Click the screen automatically when the game login screen is detected after launch."

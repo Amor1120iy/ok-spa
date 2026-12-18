@@ -99,6 +99,10 @@ config = {
     #   并在这里取消注释 resource ID。
     # 'mirrorchyan_rid': 'ok-spa',
     'my_app': ['src.globals', 'Globals'],
+    # 独立日常任务页：全部步骤一屏开关、拖动/方向键排序后直接运行。
+    'custom_tabs': [
+        ['src.daily_tasks_page', 'DailyTasksPage'],
+    ],
     'onetime_tasks': [
         ['src.tasks.AutoDailyTask', 'AutoDailyTask'],
         ['src.tasks.AutoEstateTask', 'AutoEstateTask'],

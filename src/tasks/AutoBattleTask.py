@@ -6,6 +6,7 @@ from src.battle_vision import find_combat_hud, find_locked_marker
 from src.combat_input import combat_input, send_lock_click
 from src.diagnostic_log import record_diagnostic
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
 logger = Logger.get_logger(__name__)
@@ -35,6 +36,7 @@ class AutoBattleTask(ForegroundGuard, GameTriggerTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.icon = task_icon("battle")
         self.name = "Auto Battle"
         self.description = (
             "For in-game simplified combat with offensive assistance enabled: when the combat "

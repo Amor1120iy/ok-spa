@@ -14,7 +14,7 @@ This page shows you how to install ok-spa on Windows and run your first task saf
 2. **Open ok-spa.** The app only opens its own window. It does not start the game or bring it to the foreground automatically.
 3. **Check the basic settings.** If the game is not in its default location, set `Game Path` under [Game Launch settings](configuration.md#game-launch-and-path). Keep the game UI in Simplified Chinese, at a client resolution of at least 1280×720, with a 16:9 aspect ratio.
 4. **Choose the tasks you need.** Background trigger tasks are on by default. For your first run, turn off anything you do not need on the Tasks page and keep only what you are watching.
-5. **Start a task.** For background assistance, enable the appropriate trigger task and keep the game in the foreground. For Daily Automation, City Estate Income, Coffee Workshop, or Redvine Card Game, select the task from the one-time task list and start it manually.
+5. **Start a task.** For background assistance, enable the appropriate trigger task and keep the game in the foreground. To run daily steps, open the **Daily Tasks** page in the game navigation. City Estate Income, Coffee Workshop, and Redvine Card Game still start manually from the one-time task list.
 
 ## Pause, resume, and stop
 

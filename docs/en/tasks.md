@@ -9,11 +9,11 @@ All tasks support Simplified Chinese game UI only and require the game window to
 
 ## One-time tasks
 
-One-time tasks never start just because the app is open. Start them manually from the task list. Only Daily Automation starts from the game's main screen; the others require you to enter their activity screen first.
+One-time tasks never start just because the app is open. Start them manually from the task list after entering the corresponding activity screen. Daily steps are the exception: start them from the **Daily Tasks** page in the game navigation. There is no separate Daily Automation card in the manual task list.
 
 | Task | Start from | What it does |
 | --- | --- | --- |
-| [Daily Automation](daily.md) | Game main screen | Runs the integrated daily modules in sequence: ordinary City Estate income, the free rewards on 城中漫游/侦探行令/阶段计划, and optional OCR sign-in and mail claim-all sections that are off by default |
+| [Daily Tasks (formerly Daily Automation)](daily.md) | The **Daily Tasks** page in the sidebar; before starting, be on the game's main screen | Uses six independent switches to enable and freely reorder the integrated daily steps: ordinary City Estate income, the free rewards on 城中漫游/侦探行令/阶段计划, and optional OCR sign-in and mail claim-all steps that are off by default |
 | [City Estate Income](estate.md) | Game main screen | Reads the forecast, balance, and cooldown of ordinary income. Previews by default; claiming is optional |
 | [Coffee Workshop](coffee.md) | Open world, main menu, or already inside the Coffee Workshop service screen | Navigates to the entrance and presses F to enter (or starts directly when already inside), serves customers, prepares drinks, and handles minigames in Daily, Fast, or Peak mode |
 | [Redvine Card Game](cardgame.md) | Open world, main menu, or already inside the Redvine Card Game screen | Navigates to the entrance (or starts directly and resumes progress when already inside), reads your hand, plays cards, discards, handles in-game shop trades, and settles |
@@ -79,7 +79,7 @@ Once you enter the clue collection screen, recognizes the clue icons currently v
 | Task | Default behavior |
 | --- | --- |
 | City Estate Income | `Read Only (No Claim)` is on by default: it only previews and does not claim. Turn it off to click the claim button |
-| Daily Automation | Uses its own settings and stays read-only by default. Once read-only is off, the `Claim Daily Rewards` master switch and the matching switches select which free rewards are claimed. The three template pages are on by default; `Claim Sign-in Rewards` and `Claim Mail Rewards` are experimental OCR sections that are off by default and should only be enabled after checking the live layout. Reports completion only if every enabled module succeeds |
+| Daily Tasks | Uses its own settings and stays read-only by default; in read-only mode only an enabled City Estate step runs. The six steps have independent switches on the Daily Tasks page; drag a row's handle (or focus it and press ↑ / ↓) to reorder, inspect the selected step on the right, then run from top to bottom. Turn read-only off for enabled steps to actually claim. The first four steps are on by default; Opening sign-in and Mail claim-all are experimental OCR steps that are off by default and should only be enabled after checking the live layout. Reports completion only if every enabled step succeeds |
 | Redvine Card Game | When started from the open world or main menu, it navigates to the entrance; if already inside, it resumes directly. `Claim Rewards` is off by default, so rewards are skipped and no 5 travel passes are spent. Each claim costs 5 passes when enabled |
 | Coffee Workshop | When started from the open world or main menu, it navigates to and enters the service screen; if already inside, it starts directly. It actually serves, settles, and claims rewards, and never buys or refills stamina |
 | Auto Advance Story | Only advances dialogue by default; turn on `Skip Story` in the task settings to skip story |
