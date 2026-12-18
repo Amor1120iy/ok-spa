@@ -85,7 +85,9 @@ Found a problem or have a feature suggestion? Reach us through [GitHub Issues](h
 
 ## Automatic updates
 
-Standalone release packages can receive in-app updates from GitHub Releases or MirrorChyan; choose the update source on the About page and provide a valid CDK for MirrorChyan downloads. The `-http-update` installer downloads package updates over HTTP. When the release provides an incremental patch matching the installed version, the client downloads `*-patch-*.zip` first and replaces only changed files. If no patch matches or verification fails, it falls back to ranged or full updates automatically. `ok-oldking/pyappify` verifies and applies the packages; running from source never self-updates.
+Standalone release packages can receive in-app updates from GitHub Releases or MirrorChyan; choose the update source on the About page and provide a valid CDK for MirrorChyan downloads. The `-http-update` installer downloads package updates over HTTP. When the release provides an incremental patch matching the installed version, the client downloads `*-patch-*.zip` first and replaces only changed files. If no patch matches or verification fails, it falls back to ranged or full updates automatically. `ok-oldking/pyappify` verifies and applies the packages, so a source checkout never applies packaged self-updates.
+
+The About page in a source checkout provides the same update-source picker, MirrorChyan CDK validation, and version check, making it easier to reproduce update issues reported by users during development. Actual source upgrades still use the checkout's Git update flow and never download or apply release packages.
 
 ## Run from source
 

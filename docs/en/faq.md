@@ -22,7 +22,7 @@ ok-spa is not a complete combat AI: it does not move your character, find paths,
 
 ## How do updates work? Will I lose my settings?
 
-Standalone release packages support in-app updates: check for and download new versions in About → App update. Running from source never self-updates. Settings and templates live in the `configs/` and `ok_templates/` folders of the app directory, so you can back them up before upgrading or moving.
+Standalone release packages support in-app updates: check for and download new versions in About → App update, and choose between GitHub and MirrorChyan as the update source. Source runs expose the same update-source picker, CDK validation, and version check to help reproduce problems, but never download or apply release packages; source upgrades still use the existing Git flow. Settings and templates live in the `configs/` and `ok_templates/` folders of the app directory, so you can back them up before upgrading or moving.
 
 ## Can ok-spa get my account banned? Is my data uploaded?
 

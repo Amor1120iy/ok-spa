@@ -100,13 +100,15 @@ The group filter and the create, rename, delete, and move actions share the page
 
 ## Updates
 
-When installing from Releases, use the setup whose filename includes `-http-update`. It fetches runtime dependencies and package updates over HTTP and does not require Git on your computer; the original setup installer still uses a Git source. The two installers have different shortcuts and uninstall entries, so install them in separate folders and do not overwrite one with the other. The full ZIP remains a portable archive. Source checkouts do not participate in these self-update flows.
+When installing from Releases, use the setup whose filename includes `-http-update`. It fetches runtime dependencies and package updates over HTTP and does not require Git on your computer; the original setup installer still uses a Git source. The two installers have different shortcuts and uninstall entries, so install them in separate folders and do not overwrite one with the other. The full ZIP remains a portable archive. Source checkouts never apply these package updates.
 
-Use **About → App update** to check for and download a new version, and choose GitHub or MirrorChyan as the update source. For MirrorChyan downloads, enter your CDK on the About page. Only standalone release packages support in-app updates; a source checkout never updates itself.
+Use **About → App update** to check for and download a new version, and choose GitHub or MirrorChyan as the update source. For MirrorChyan downloads, enter your CDK on the About page. Only standalone release packages can download and apply release packages; a source checkout never updates itself.
+
+In a source checkout, **About → App update** exposes the same update-source picker, MirrorChyan CDK validation, and version check as a release package, so developers can switch between GitHub and MirrorChyan and reproduce reported problems. Only inspection and settings are shared: actual source upgrades still use the checkout's Git update flow and never download or apply release-package ZIPs. Source runs store their choice and CDK separately in `configs/dev_update_source.json` without changing release-package settings; the CDK is used only for local validation and downloads, so never commit or share that file.
 
 When the release provides an incremental patch matching the installed version, the app downloads that patch first and replaces only added or changed files. Files removed by the new version are cleaned up automatically; user configuration and logs are left untouched. If no patch matches, the patch fails verification, or it is not smaller than the full archive, the updater falls back to ranged or full downloads automatically.
 
-If downloads from GitHub are slow, open **GitHub Mirror** and enter either a mirror prefix such as `https://gh-proxy.com/` or a full URL template containing `{url}`. Leave it blank to connect to GitHub directly. The mirror applies only to GitHub downloads, not MirrorChyan. Checking the GitHub version list still contacts `api.github.com`; use only mirrors you trust.
+If downloads from GitHub are slow, open **GitHub Mirror** and enter either a mirror prefix such as `https://gh-proxy.com/` or a full URL template containing `{url}`. Leave it blank to connect to GitHub directly. The mirror applies only to GitHub downloads, not MirrorChyan. Checking the GitHub version list still contacts `api.github.com`; use only mirrors you trust. Checking a MirrorChyan version needs no CDK and does not use any of its daily downloads. Release notes come from MirrorChyan as returned; its version endpoint without a CDK currently may return only a placeholder.
 
 ## Local data
 

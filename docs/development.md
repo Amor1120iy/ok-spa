@@ -130,7 +130,8 @@ py -3.12 -m venv .venv
 - 现有 PyAppify 更新器会优先选择 `deltas` 中 `from` 与已安装版本清单一致的补丁包，下载后校验 SHA-256 和基础文件，再替换变更文件；校验失败或没有匹配补丁时自动回退到按需读取或全量下载。旧版本没有补丁条目也能正常更新，因此客户端无需另写一套更新器。`GitHub Mirror` 同样作用于补丁下载。
 - 发布前应确认真实版本变更和可下载的 Release 资产，不要伪造版本号或随意创建标签。
 - 从 GitHub 下载较慢时，用户可在关于页配置 GitHub Mirror；检查版本列表仍会访问 `api.github.com`。对应设置保存在 `configs/update_mirror.json`，也可用环境变量 `OK_SPA_UPDATE_MIRROR` 指定。
-- 发布前需在上游仓库配置 Actions Secret `MirrorChyanUploadToken`。Release 附件上传完成后，构建工作流会触发上传，将推荐给用户的 HTTP setup（`win/x64`）和全量 ZIP（`win`，架构留空）同步到 Mirror 酱的 `yiboTvT_ok-spa`。应用内更新使用 ZIP，补丁和更新索引保留在 GitHub；Release 正文末尾附有带来源标记的 Mirror 酱入口。
+- 源码运行由 `src/dev_update_source.py` 接入同一套更新源检查体验：仅在 `pyappify.is_package_install()` 为假时，把发布包的更新源选择、Mirror 酱 CDK 校验／保存和版本列表查询适配到源码模式；选择保存在 `configs/dev_update_source.json`，可用 `PYAPPIFY_UPDATE_SOURCE=mirrorchyan` 与 `PYAPPIFY_MIRRORCHYAN_CDK` 覆盖。Mirror 酱版本查询使用与 `pyappify.yml` 一致的 `rid: yiboTvT_ok-spa` 和 `os: win`，不携带 CDK，不占用每日下载次数；查询失败时与发布包一样回退到 GitHub 列表。该适配只绕过 UI 的源码门禁，不伪装成已安装包，也不替换 `update_to_version`，所以源码升级仍由原有 Git 更新流程执行，不会下载或应用发布包。CDN 的未鉴权发布说明可能只是占位提示；不要提交包含 CDK 的本地配置。
+- 发布前需在上游仓库配置 Actions Secret `MirrorChyanUploadToken`。Release 附件上传完成后，构建工作流会触发上传，将推荐给用户的 HTTP setup（`win/x64`）和全量 ZIP（`win`，架构留空）同步到 Mirror 酱的 `yiboTvT_ok-spa`。应用内更新使用 ZIP，补丁和更新索引保留在 GitHub；Release 正文末尾附有带来源标记的 Mirror 酱入口。发布说明由 `MirrorChyan/release-note-action` 从 Release 正文同步；修改 Release 正文触发 `release` 的 `edited` 事件，也可手动触发该工作流，而应用通过未携带 CDK 的版本接口读取说明时可能得到占位内容。
 - GitHub 推送受限时，可使用 `gh api` 或等价的认证方式。不要为此改写提交历史或泄露凭据。
 
 ## 提交前检查

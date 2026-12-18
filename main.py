@@ -3,6 +3,7 @@ import logging
 import ok
 import pyappify
 from src.config import config
+from src.dev_update_source import install_dev_update_source
 from src.mcp_task_guard import install_mcp_task_guard
 from src.shortcut_policy import disable_auto_shortcuts
 from src.screenshot_privacy import install_screenshot_privacy
@@ -42,6 +43,7 @@ if __name__ == '__main__':
     install_mcp_task_guard()
     install_update_mirror()
     install_update_versions()
+    install_dev_update_source(config.get('mirrorchyan_rid'))
     install_update_mirror_ui()
     from src.task_ui_i18n import install_task_ui_i18n
     from src.template_groups_ui import install_template_groups
