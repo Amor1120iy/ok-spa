@@ -48,9 +48,11 @@ ok-spa 通过画面识别判断任务进度，默认使用 `Pynput`（回退 `Py
 
 自动战斗、自动化解和自动闪避还需要在游戏内开启对应辅助设置，详见[任务一览](tasks.md#combat-assistance)。
 
-### Windows 抓屏兼容性
+### 抓屏异常怎么办
 
-ok-spa 启动时会于 ok-script 初始化前检查抓屏能力。在 Windows 10 2004（build 19041）及更新系统上，如果系统提供 ok-script 需要的 WinRT `GraphicsCaptureItem` 接口，会允许 ok-script 将 WGC（Windows Graphics Capture）视为可用；更旧的系统或接口不可用、激活失败时，沿用 ok-script 原有的可用性判断与抓屏回退，不会修改已安装的 ok-script 文件。实际选中 WGC、BitBlt 还是其他后端仍由 ok-script 决定，能否稳定抓帧也取决于显卡驱动、游戏窗口模式和运行会话；如遇问题时请记录 Windows 版本、窗口模式与日志中的抓屏后端信息。
+ok-spa 启动时会自动检查系统支持的抓屏方式，通常不需要手动设置。如果画面长时间不更新或任务无法识别，先确认游戏窗口正常显示、未被最小化或完全遮挡，并检查是否在普通 Windows 桌面会话中运行。反馈问题时请附上 Windows 版本、游戏窗口模式和日志中的抓屏信息。
+
+抓屏后端的实现与兼容性细节见[开发与发布](development.md#screen-capture-compatibility)。
 
 ## 管理员模式
 

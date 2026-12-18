@@ -37,7 +37,12 @@ privacy_mask_option = ConfigOption(
         MASK_ENABLED_KEY: True,
         MASK_REGIONS_KEY: list(DEFAULT_PRIVACY_LABELS),
     },
-    description='Mosaic private areas in screenshots saved by ok-script and images sent by notifications.',
+    description=(
+        'Mosaic private areas in screenshots saved by ok-script and images sent by '
+        'notifications. Game recognition still uses the original image. Template '
+        'captures, logs, and reports are not masked; do not share unmasked '
+        'template-capture images.'
+    ),
     config_type={
         MASK_ENABLED_KEY: {},
         MASK_REGIONS_KEY: {
@@ -46,8 +51,18 @@ privacy_mask_option = ConfigOption(
         },
     },
     config_description={
-        MASK_ENABLED_KEY: '开启后，保存的自动截图、点击截图、手动截图、MCP 截图以及通知外发的图片会先对隐私区域做马赛克。游戏识别仍使用原始画面，不受影响。',
-        MASK_REGIONS_KEY: '选择要打码的区域：顶部栏（昵称/货币）、右下角 UID/水印、左下角聊天框、左上角小地图。默认遮罩顶部栏、UID 和聊天框；小地图默认不遮。',
+        MASK_ENABLED_KEY: (
+            'Masks private areas in auto-saved, click, manual, and MCP screenshots '
+            'and in images sent by notifications. Game recognition still uses the '
+            'original image. Template captures, logs, and reports are not masked; '
+            'do not share unmasked template-capture images.'
+        ),
+        MASK_REGIONS_KEY: (
+            'Choose regions to mosaic: the top bar (nickname / currency), UID / '
+            'watermark in the lower-right corner, chat panel in the lower-left '
+            'corner, and minimap in the upper-left corner. The top bar, UID, and '
+            'chat panel are masked by default; the minimap is not.'
+        ),
     },
 )
 

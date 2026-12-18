@@ -4,9 +4,14 @@
 
 ## 下载与安装
 
-1. 打开 [ok-spa Releases](https://github.com/yiboTvT/ok-spa/releases/latest)，下载最新版本的 Windows 发布包。
-2. 安装程序（`setup`）和全量压缩包（`full`）任选其一。发布包已经包含运行所需的 Python 和依赖，不需要另外安装开发环境。
-3. 使用安装程序时，按向导完成安装；使用全量压缩包时，请先完整解压到一个有写入权限的目录，不要在压缩包预览窗口中直接运行。
+1. 从 [GitHub Releases](https://github.com/yiboTvT/ok-spa/releases/latest) 下载最新版 Windows 发布包，按需选择：
+    - **推荐安装版**（文件名带 `-http-update`）：通过 HTTP 获取运行依赖和后续更新，无需安装 Git 或配置 Python 环境。
+    - **原有安装版**：使用 Git 源，依赖本机 Git 与 pip。
+    - **便携包**（全量压缩包）：完整解压到有写入权限的目录后再启动，不要在压缩包预览窗口中直接运行。
+2. 两种安装程序的入口和卸载项不同，请分别安装到独立目录，不要相互覆盖。各发布包均已按各自方式提供运行所需的 Python 与依赖。
+3. [已有 Mirror酱 CDK？前往 Mirror 酱 高速下载](https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)。
+
+独立发布包可在「关于」页选择 GitHub Releases 或 Mirror 酱作为更新源，使用 Mirror 酱下载需要有效的 CDK。源码运行不会应用发布包自更新。详见[设置与配置](configuration.md)中的版本更新说明。
 
 ## 第一次运行
 

@@ -48,9 +48,11 @@ ok-spa reads task progress from screen recognition and uses real foreground mous
 
 Auto Battle, Auto Resolve, and Auto Dodge also require the matching assistance options enabled in the game. See [Combat Assistance](tasks.md#combat-assistance).
 
-### Windows capture compatibility
+### Screen capture problems
 
-At startup, before ok-script initializes, ok-spa checks screen-capture support. On Windows 10 version 2004 (build 19041) and newer, if the WinRT `GraphicsCaptureItem` interface that ok-script needs is available, ok-spa lets ok-script treat WGC (Windows Graphics Capture) as available. On older systems, or when the interface is unavailable or activation fails, ok-script's original availability check and capture fallback remain in place; no installed ok-script files are changed. The ok-script capture backend still decides whether WGC, BitBlt, or another method is selected, and stable frame capture also depends on the graphics driver, game window mode, and interactive desktop session. If you have capture problems, note the Windows version, window mode, and capture backend from the log.
+ok-spa automatically checks the screen-capture methods supported by the system at startup; manual configuration is usually unnecessary. If frames stop updating or tasks cannot recognize the screen, first make sure the game window is displayed normally, not minimized or fully covered, and running in a normal interactive Windows desktop session. When reporting a problem, include your Windows version, game window mode, and the capture information from the log.
+
+See [Development and Release](development.md#screen-capture-compatibility) for screen-capture backend and compatibility details.
 
 ## Administrator mode
 

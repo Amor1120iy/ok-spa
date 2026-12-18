@@ -1,8 +1,59 @@
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from src.window_material import install_native_acrylic
+from src.window_material import install_default_window_material, install_native_acrylic
+
+
+class TestDefaultWindowMaterial(unittest.TestCase):
+    def setUp(self):
+        from ok.ui.qt.common import config as ui_config_module
+
+        self.module = ui_config_module
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+
+    def _config(self, contents=None):
+        path = Path(self.temp_dir.name) / "ui_config.json"
+        if contents is not None:
+            path.write_text(contents, encoding="utf-8")
+        with patch.object(self.module, "DEFAULT_BACKDROP", "mica"):
+            return self.module.UiConfig(str(path)), path
+
+    def _install(self, config):
+        with (
+            patch.object(self.module, "DEFAULT_BACKDROP", "mica"),
+            patch.object(self.module, "cfg", config),
+        ):
+            install_default_window_material()
+
+    def test_fresh_and_fallback_configs_default_to_acrylic(self):
+        for contents in (None, '{"backdrop": "invalid"}', '{"mica": true}'):
+            with self.subTest(contents=contents):
+                config, path = self._config(contents)
+                self.assertEqual(config.backdrop, "mica")
+                self._install(config)
+                self.assertEqual(config.backdrop, "acrylic")
+                self.assertEqual(path.read_text(encoding="utf-8") if path.exists() else None, contents)
+
+    def test_explicit_saved_material_is_preserved(self):
+        for material in ("mica", "none", "acrylic"):
+            with self.subTest(material=material):
+                config, _ = self._config('{"backdrop": "%s"}' % material)
+                self._install(config)
+                self.assertEqual(config.backdrop, material)
+
+    def test_legacy_disabled_material_stays_disabled(self):
+        config, _ = self._config('{"mica": false}')
+        self.assertEqual(config.backdrop, "none")
+        self._install(config)
+        self.assertEqual(config.backdrop, "none")
+
+    def test_unknown_preferred_material_is_rejected(self):
+        with self.assertRaises(ValueError):
+            install_default_window_material("glass")
 
 
 class TestNativeAcrylic(unittest.TestCase):

@@ -47,7 +47,8 @@ class TestPrivacyPolicy(unittest.TestCase):
         self.assertTrue(privacy_mask_option.default_config[MASK_ENABLED_KEY])
         self.assertEqual(privacy_mask_option.default_config[MASK_REGIONS_KEY], DEFAULT_PRIVACY_LABELS)
         self.assertIn(MASK_ENABLED_KEY, privacy_mask_option.config_description)
-        self.assertIn('马赛克', privacy_mask_option.config_description[MASK_ENABLED_KEY])
+        self.assertIn('Game recognition still uses the original image.', privacy_mask_option.config_description[MASK_ENABLED_KEY])
+        self.assertIn('Template captures, logs, and reports are not masked', privacy_mask_option.description)
 
     def test_default_mask_covers_private_regions_and_keeps_input_unmodified(self):
         frame = _noise()

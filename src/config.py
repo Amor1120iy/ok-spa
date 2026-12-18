@@ -77,9 +77,11 @@ config = {
     'links': {
         'default': {
             'github': 'https://github.com/yiboTvT/ok-spa',
+            'download': 'https://github.com/yiboTvT/ok-spa/releases/latest',
             'qq_group': 'https://qm.qq.com/q/gkZUCKG3x6',
-            'share': 'Download from https://github.com/yiboTvT/ok-spa',
-            'faq': 'https://github.com/yiboTvT/ok-spa#readme',
+            'faq': 'https://yibotvt.github.io/docs/faq/',
+            # ok-script 的 share 按钮会直接复制这个值，而不是打开网页。
+            'share': 'https://github.com/yiboTvT/ok-spa',
         }
     },
     # 本地开发调试 MCP（仅绑定 127.0.0.1，token 写在 logs/mcp/connections 下）。

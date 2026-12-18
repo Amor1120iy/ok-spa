@@ -23,6 +23,36 @@ from __future__ import annotations
 import sys
 
 
+DEFAULT_WINDOW_MATERIAL = "acrylic"
+
+
+def install_default_window_material(material: str = DEFAULT_WINDOW_MATERIAL) -> None:
+    """Make Acrylic ok-spa's default without overriding an explicit choice.
+
+    ok-script reads its module-level ``DEFAULT_BACKDROP`` when
+    ``configs/ui_config.json`` has no valid ``backdrop``.  Keep that fallback on
+    Acrylic even if a framework update changes it, and update the live config
+    when it was built from the default.  Saved Mica/None choices (including
+    legacy MicaEnabled=false) stay untouched.  The preference is not written
+    back as if the user had selected it.
+    """
+    from ok.ui.qt.common import config as ui_config_module
+
+    if material not in ui_config_module.BACKDROPS:
+        raise ValueError(f"Unsupported window material: {material!r}")
+    ui_config_module.DEFAULT_BACKDROP = material
+    current = ui_config_module.cfg
+    data = current._read()
+    saved = str(data.get("backdrop", "")).lower()
+    if saved in ui_config_module.BACKDROPS:
+        return
+    legacy_on = data.get("mica", (data.get("MainWindow") or {}).get("MicaEnabled", True))
+    if not legacy_on or current.backdrop == material:
+        return
+    current.backdrop = material
+    current.theme_changed.emit()
+
+
 def install_native_acrylic() -> bool:
     """Stop ok-script painting Mica over the window's Acrylic backdrop.
 
