@@ -1,6 +1,6 @@
 """Single startup boundary for ok-script and pyappify compatibility patches.
 
-ok-script is pinned to 3.0.23 and some adapters necessarily touch private or
+ok-script is pinned to 3.0.27b7 and some adapters necessarily touch private or
 semi-private framework surfaces.  Keep those adapters in their focused modules,
 but install them through :func:`install` so entry points do not grow their own
 ordered copy of the compatibility list.
@@ -63,12 +63,14 @@ def _install_updates(rid):
     from src.update_versions import install_update_versions
     from src.dev_update_source import install_dev_update_source
     from src.update_source_ui import install_update_source_ui
+    from src.update_changelog_ui import install_update_changelog_ui
 
     install_update_mirror()
     install_update_versions()
     install_dev_update_source(rid)
     install_update_source_ui()
     install_update_mirror_ui()
+    install_update_changelog_ui()
 
 
 def _install_ui():

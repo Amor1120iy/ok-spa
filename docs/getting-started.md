@@ -11,7 +11,7 @@
 2. 两种安装程序的入口和卸载项不同，请分别安装到独立目录，不要相互覆盖。各发布包均已按各自方式提供运行所需的 Python 与依赖。
 3. [已有 Mirror酱 CDK？前往 Mirror 酱 高速下载](https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)。
 
-独立发布包可在「关于」页选择 GitHub Releases 或 Mirror 酱作为更新源，使用 Mirror 酱下载需要有效的 CDK。源码运行不会应用发布包自更新。详见[设置与配置](configuration.md)中的版本更新说明。
+独立发布包在「关于 → App update」中检查更新：保存了有效的 Mirror 酱 CDK 时优先走 Mirror 酱，失败后回退 GitHub；没有 CDK 时走 GitHub，可配置自定义 GitHub 镜像站，留空则直连。源码运行不会应用发布包自更新。详见[设置与配置](configuration.md)中的版本更新说明。
 
 ## 第一次运行
 

@@ -1049,6 +1049,100 @@ class TestDailyTasksPage(unittest.TestCase):
         out = self._run_script(script)
         self.assertIn("HIDDEN_DAILY_PAGE_RUN_OK", out)
 
+    def test_idle_refresh_skips_unchanged_widgets_and_training_combo_rebuilds(self):
+        script = r'''
+            from types import SimpleNamespace
+            from unittest.mock import Mock
+            from PySide6.QtWidgets import QApplication
+            from ok import og
+            from ok.ui.qt.common.config import Language, cfg
+            from ok.task.TaskExecutor import TaskExecutor
+
+            app = QApplication.instance() or QApplication([])
+            cfg.language = Language.CHINESE_SIMPLIFIED
+            from src import training_options
+            from src.daily_tasks_page import DailyTasksPage
+            from src.tasks.AutoDailyTask import AutoDailyTask
+
+            task = AutoDailyTask(Mock(), None)
+            task.config = dict(task.default_config)
+            task.first_run_alert = None
+            category = training_options.SUPPORTED_CATEGORIES[0]
+            dungeon = training_options.dungeons_in(category)[0]
+            task.config[training_options.TRAINING_DUNGEON_CATEGORY] = category
+            task.config[category] = dungeon
+            task.config['Run Auto Training'] = True
+
+            executor = TaskExecutor.__new__(TaskExecutor)
+            executor.onetime_tasks = [task]
+            executor.trigger_tasks = []
+            executor._exclusive_owner = None
+            previous_executor, previous_app = og.executor, getattr(og, 'app', None)
+            og.executor = executor
+            og.app = SimpleNamespace(start_controller=SimpleNamespace(start=lambda task: None))
+            page = DailyTasksPage()
+            page.resize(1000, 850)
+            page.show()
+            try:
+                app.processEvents()
+                panel = page.training_panel
+                assert task.config['Training Runs'] != 4
+                # Patch the real widget methods so the assertions cover what
+                # Qt would have been asked to repaint, not an internal cache.
+                clear_mock = Mock(wraps=panel.dungeon_combo.clear)
+                add_mock = Mock(wraps=panel.dungeon_combo.addItems)
+                reload_mock = Mock(wraps=panel.reload)
+                text_mock = Mock(wraps=page.run_button.setText)
+                enable_mock = Mock(wraps=page.run_button.setEnabled)
+                panel.dungeon_combo.clear = clear_mock
+                panel.dungeon_combo.addItems = add_mock
+                panel.reload = reload_mock
+                page.run_button.setText = text_mock
+                page.run_button.setEnabled = enable_mock
+
+                # The page timer and task events both land in _refresh(). An
+                # idle refresh must not repaint widgets or reload the form.
+                page._refresh()
+                page._refresh()
+                assert reload_mock.call_count == 0
+                assert clear_mock.call_count == 0
+                assert add_mock.call_count == 0
+                assert text_mock.call_count == 0
+                assert enable_mock.call_count == 0
+
+                # Editing a training field still commits and reloads the form,
+                # but the unchanged dungeon list is not cleared/rebuilt.
+                panel.runs_input.setValue(4)
+                app.processEvents()
+                assert task.config['Training Runs'] == 4
+                assert reload_mock.call_count == 1
+                assert clear_mock.call_count == 0
+                assert add_mock.call_count == 0
+
+                page._refresh()
+                assert reload_mock.call_count == 1
+                assert clear_mock.call_count == 0
+
+                # A real category change does change the dungeon list, so that
+                # one path must still rebuild the combo.
+                new_category = training_options.SUPPORTED_CATEGORIES[1]
+                index = panel.category_combo.findText(new_category)
+                assert index >= 0
+                panel.category_combo.setCurrentIndex(index)
+                app.processEvents()
+                assert task.config[training_options.TRAINING_DUNGEON_CATEGORY] == new_category
+                assert clear_mock.call_count == 1
+                assert add_mock.call_count == 1
+                print('DAILY_PAGE_DIFF_REFRESH_OK')
+            finally:
+                page.dispose()
+                page.close()
+                og.executor, og.app = previous_executor, previous_app
+                app.processEvents()
+            '''
+        out = self._run_script(script)
+        self.assertIn("DAILY_PAGE_DIFF_REFRESH_OK", out)
+
 
 if __name__ == "__main__":
     unittest.main()

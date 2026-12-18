@@ -36,7 +36,7 @@ ok-spa turns repetitive in-game actions into tasks you can pause and stop at any
 
 [Already have a MirrorChyan CDK? Download from MirrorChyan](https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release)
 
-> **Automatic updates:** Standalone release packages can choose GitHub Releases or MirrorChyan as their update source on the About page; MirrorChyan downloads require a valid CDK. A source checkout does not apply packaged self-updates. See [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) for update options and notes.
+> **Automatic updates:** Standalone release packages check for updates under About → App update. A saved, valid MirrorChyan CD-KEY prefers MirrorChyan and falls back to GitHub on failure; without one, updates use GitHub, optionally through a custom GitHub mirror and otherwise directly. A source checkout does not apply packaged self-updates. See [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) for update options and notes.
 
 ## Features
 
@@ -66,7 +66,7 @@ The main capabilities are listed below. See [Tasks at a Glance](https://yibotvt.
 - In the default foreground mode, losing game focus automatically pauses automation and releases held keyboard keys and mouse buttons; returning to the game resumes it. A pause or stop triggered by `F9` or the UI stops further clicks and retries from the running task and stays stopped until you resume it manually; returning focus does not restart it. Minimizing or fully covering the game may stop frame updates, so it is not a substitute for Stop or pause.
 - A claim operation may pause when its result cannot be confirmed and blocks further claims until you check it. Follow the [claim guard instructions](https://yibotvt.github.io/en/docs/estate/#claim-guard) if this happens.
 - The interface follows the selected language. With Simplified Chinese selected, task names, setting descriptions and options, validation messages, task results, and run notifications are shown in Chinese; internal config values, logs, and saved reports remain in English.
-- Saved automatic, click, manual, and MCP screenshots, as well as images sent by notifications, are mosaicked by default in the top bar (nickname/currency), UID/watermark, and chat panel. Game recognition still uses the original frame. You can turn this off or adjust the regions in Settings, but template captures are not masked and logs and reports are not redacted; check them before sharing.
+- Saved automatic, click, manual, and MCP screenshots, as well as images sent by notifications, have the bottom-left UID covered with solid black by default. Game recognition still uses the original frame. You can turn this off in Settings, but template captures are not masked and logs and reports are not redacted; check them before sharing.
 
 See [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/) for details on input and capture compatibility, template management, and privacy settings.
 

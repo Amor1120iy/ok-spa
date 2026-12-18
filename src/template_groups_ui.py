@@ -30,6 +30,7 @@ from src.template_groups import (
     groups_path_for_coco,
     validate_group_name,
 )
+from src.ui_patch_guard import TEMPLATE_GROUPS_REQUIREMENTS, guard_ui_patch
 from src.ui_text import uses_simplified_chinese as _uses_simplified_chinese
 
 # ok-script's bundled Qt translations only cover its own sources, so the strings
@@ -588,6 +589,8 @@ class GroupedTemplateTab(TemplateTab):
 
 def install_template_groups():
     """Install the grouped tab before ok-script lazily imports TemplateTab."""
+    if not guard_ui_patch("template groups UI", TEMPLATE_GROUPS_REQUIREMENTS):
+        return None
     _ensure_ui_translator()
     module = importlib.import_module("ok.ui.qt.tasks.TemplateTab")
     module.TemplateTab = GroupedTemplateTab

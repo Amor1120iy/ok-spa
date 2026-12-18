@@ -57,6 +57,10 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
             "src.update_source_ui": _module(
                 "src.update_source_ui", install_update_source_ui=self._installer("source_ui")
             ),
+            "src.update_changelog_ui": _module(
+                "src.update_changelog_ui",
+                install_update_changelog_ui=self._installer("changelog_ui"),
+            ),
             "src.task_ui_i18n": _module(
                 "src.task_ui_i18n", install_task_ui_i18n=self._installer("task_i18n")
             ),
@@ -95,6 +99,7 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
                 ("dev_source", ("test-rid",), {}),
                 ("source_ui", (), {}),
                 ("mirror_ui", (), {}),
+                ("changelog_ui", (), {}),
                 ("task_i18n", (), {}),
                 ("template_groups", (), {}),
                 ("ui_polish", (), {}),
@@ -135,6 +140,7 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
             "install_update_versions",
             "install_dev_update_source",
             "install_update_source_ui",
+            "install_update_changelog_ui",
             "install_task_ui_i18n",
             "install_template_groups",
             "install_ui_polish",

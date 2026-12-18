@@ -11,7 +11,7 @@ This page shows you how to install ok-spa on Windows and run your first task saf
 2. The two installers have separate shortcuts and uninstall entries: install them in separate folders and do not overwrite one with the other. Every release package provides the Python runtime and dependencies appropriate to its install method.
 3. [Already have a MirrorChyan CDK? Download from MirrorChyan](https://mirrorchyan.com/zh/projects?rid=yiboTvT_ok-spa&source=ok-spa-release).
 
-Standalone release packages can choose GitHub Releases or MirrorChyan as their update source on the About page; MirrorChyan downloads require a valid CDK. A source checkout does not apply packaged self-updates. See [Settings and Configuration](configuration.md) for update details.
+Standalone release packages check for updates under About → App update. A saved, valid MirrorChyan CD-KEY prefers MirrorChyan and falls back to GitHub on failure; without one, updates use GitHub, optionally through a custom GitHub mirror and otherwise directly. A source checkout does not apply packaged self-updates. See [Settings and Configuration](configuration.md) for update details.
 
 ## First run
 
