@@ -126,7 +126,7 @@ py -3.12 -m venv .venv
 - 现有 PyAppify 更新器会优先选择 `deltas` 中 `from` 与已安装版本清单一致的补丁包，下载后校验 SHA-256 和基础文件，再替换变更文件；校验失败或没有匹配补丁时自动回退到按需读取或全量下载。旧版本没有补丁条目也能正常更新，因此客户端无需另写一套更新器。`GitHub Mirror` 同样作用于补丁下载。
 - 发布前应确认真实版本变更和可下载的 Release 资产，不要伪造版本号或随意创建标签。
 - 从 GitHub 下载较慢时，用户可在关于页配置 GitHub Mirror；检查版本列表仍会访问 `api.github.com`。对应设置保存在 `configs/update_mirror.json`，也可用环境变量 `OK_SPA_UPDATE_MIRROR` 指定。
-- MirrorChyan 发布为可选功能，需要申请资源 ID 并配置 `vars.MIRRORCHYAN_RID` 与 `secrets.MirrorChyanUploadToken`。目前尚未开通，未配置时相关上传工作流会自动跳过。
+- 在上游仓库配置 Actions Secret `MirrorChyanUploadToken`。Release 附件上传完成后，构建工作流会同步更新日志，并将安装程序（`win/x64`）和全量 ZIP（`win`，架构留空）上传到 Mirror 酱的 `yiboTvT_ok-spa`。应用内更新使用 ZIP，补丁和更新索引保留在 GitHub。
 - GitHub 推送受限时，可使用 `gh api` 或等价的认证方式。不要为此改写提交历史或泄露凭据。
 
 ## 提交前检查

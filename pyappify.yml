@@ -9,11 +9,10 @@ profiles:
     pip_args: "--no-deps"
     use_pythonw: true
     show_add_defender: true
-    update: # packages built with package_update: true; GitHub Releases is the only source for now
+    update:
       sources:
         - type: github
           repo: "yiboTvT/ok-spa"
-    # MirrorChyan (not enabled yet, no RID/token): after registering the project add
-    #   - type: mirrorchyan
-    #     rid: "<MIRRORCHYAN_RID>"
-    # at the top of update.sources above.
+        - type: mirrorchyan
+          rid: "yiboTvT_ok-spa"
+          os: win

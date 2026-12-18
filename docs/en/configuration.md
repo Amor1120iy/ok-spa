@@ -79,7 +79,7 @@ The group filter and the create, rename, delete, and move actions share the page
 
 ## Updates
 
-Use **About → App update** to check for and download a new version. Only standalone release packages support in-app updates; a source checkout never updates itself.
+Use **About → App update** to check for and download a new version. Choose GitHub or MirrorChyan as the update source. For MirrorChyan downloads, enter your CDK on the About page. The GitHub Mirror setting applies only to GitHub downloads. Only standalone release packages support in-app updates; a source checkout never updates itself.
 
 When the release provides an incremental patch matching the installed version, the app downloads that patch first and replaces only added or changed files. Files removed by the new version are cleaned up automatically; user configuration and logs are left untouched. If no patch matches, the patch fails verification, or it is not smaller than the full archive, the updater falls back to ranged or full downloads automatically.
 

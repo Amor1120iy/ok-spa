@@ -126,7 +126,7 @@ Documentation changes must update `README.md`, `README_en.md`, `docs/*.md`, and 
 - The existing PyAppify updater prefers a `deltas` patch whose `from` matches the installed package manifest, verifies its SHA-256 and base files, and replaces only the changed files. A failed check or a missing matching patch falls back to ranged or full updates automatically. Older releases without patch entries still update normally, so the desktop client needs no separate updater. `GitHub Mirror` also applies to patch downloads.
 - Before a release, confirm there is a real version change and downloadable Release assets. Do not fabricate version numbers or create tags casually.
 - If GitHub downloads are slow, users can configure GitHub Mirror on the About page; checking the version list still contacts `api.github.com`. The setting is stored in `configs/update_mirror.json` and can also be set with the `OK_SPA_UPDATE_MIRROR` environment variable.
-- MirrorChyan is an optional upload destination. It requires a resource ID and `vars.MIRRORCHYAN_RID` plus `secrets.MirrorChyanUploadToken`. It is not enabled yet; without those values the upload workflow skips automatically.
+- Set the Actions secret `MirrorChyanUploadToken` in the upstream repository. Once the release assets are ready, the build workflow syncs the release notes and uploads the installer (`win/x64`) and full ZIP (`win` with no architecture) to MirrorChyan under `yiboTvT_ok-spa`. In-app updates use the ZIP. Patches and the update index stay on GitHub.
 - When GitHub pushes are restricted, use `gh api` or equivalent authenticated methods. Never rewrite commit history or expose credentials to work around it.
 
 ## Before committing
