@@ -37,11 +37,8 @@ def _default_display_config() -> dict:
         ORDER_KEY: list(DEFAULT_PLAN_ORDER),
         VERSION_KEY: PLAN_VERSION,
         training_options.TRAINING_DUNGEON_CATEGORY: training_options.NOT_SELECTED,
-        "Training Mode": "Until Stamina Runs Out",
-        "Training Runs": 3,
-        "Training Claim Multiplier": "Auto",
-        "Training Combat Timeout (s)": 300.0,
     })
+    config.update(training_options.TRAINING_DEFAULTS)
     for category in training_options.SUPPORTED_CATEGORIES:
         config[category] = training_options.CHOOSE
     return config
@@ -486,7 +483,19 @@ class DailyTasksPage(CustomTab):
             self.logger.warning(f"Could not stop AutoDailyTask: {error}")
         self._refresh()
 
-    def _on_plan_changed(self, *_args) -> None:
+    def _on_plan_changed(self, key=None) -> None:
+        # Turning training on is not enough to run it: its dungeon choices must
+        # be configured.  Reveal those controls immediately instead of leaving
+        # the user with a disabled Start button and no indication of what to do.
+        # Turning it off (or changing another step) leaves the current detail
+        # selection alone.
+        if key == "Run Auto Training" and self._plan is not None:
+            config = self._plan.config
+            if config.get(key, False):
+                self._plan.select_step("training")
+            else:
+                self._refresh()
+            return
         self._refresh()
 
     def _on_training_changed(self) -> None:

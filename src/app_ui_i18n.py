@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QTranslator
 
-from src.task_ui_i18n import uses_simplified_chinese_ui
+from src.ui_text import uses_simplified_chinese_ui
 
 # Static controls on settings_page.py.  The first block is its own QTranslator
 # context; the remaining entries use ok-script's ``app`` context.

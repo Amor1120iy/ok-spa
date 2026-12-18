@@ -63,7 +63,7 @@ The main capabilities are listed below. See [Tasks at a Glance](https://yibotvt.
 
 - All tasks target the Simplified Chinese game UI and a normally displayed 16:9 game window. Keep the game in the foreground while running and do not operate the game mouse or keyboard at the same time. Background trigger tasks are enabled by default; turn off any you do not need on the Tasks page.
 - The Windows title bar shows whether ok-spa is currently running as administrator. With ordinary rights, click **Restart as administrator** beside the status and confirm the Windows User Account Control prompt; cancelling the prompt leaves the app running.
-- In the default foreground mode, losing game focus automatically pauses automation and releases held keyboard keys and mouse buttons; returning to the game resumes it. A pause triggered by `F9` or the UI stays paused until you resume it manually. Minimizing or fully covering the game may stop frame updates, so it is not a substitute for Stop or pause.
+- In the default foreground mode, losing game focus automatically pauses automation and releases held keyboard keys and mouse buttons; returning to the game resumes it. A pause or stop triggered by `F9` or the UI stops further clicks and retries from the running task and stays stopped until you resume it manually; returning focus does not restart it. Minimizing or fully covering the game may stop frame updates, so it is not a substitute for Stop or pause.
 - A claim operation may pause when its result cannot be confirmed and blocks further claims until you check it. Follow the [claim guard instructions](https://yibotvt.github.io/en/docs/estate/#claim-guard) if this happens.
 - The interface follows the selected language. With Simplified Chinese selected, task names, setting descriptions and options, validation messages, task results, and run notifications are shown in Chinese; internal config values, logs, and saved reports remain in English.
 - Saved automatic, click, manual, and MCP screenshots, as well as images sent by notifications, are mosaicked by default in the top bar (nickname/currency), UID/watermark, and chat panel. Game recognition still uses the original frame. You can turn this off or adjust the regions in Settings, but template captures are not masked and logs and reports are not redacted; check them before sharing.
@@ -77,7 +77,7 @@ The [official website](https://yibotvt.github.io/en/) hosts the complete documen
 - Task guides: [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) · [Daily Tasks and Auto Training](https://yibotvt.github.io/en/docs/daily/) · [City Estate Income](https://yibotvt.github.io/en/docs/estate/) · [Coffee Workshop](https://yibotvt.github.io/en/docs/coffee/) · [Redvine Card Game](https://yibotvt.github.io/en/docs/cardgame/)
 - [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/): game path, display and input, templates, privacy mask, and updates
 - [FAQ](https://yibotvt.github.io/en/docs/faq/): common questions, risk notes, and how to report feedback
-- [Development and Release](https://yibotvt.github.io/en/docs/development/): running from source, testing, template adaptation, MCP debugging, and releases
+- [Development and Release](https://yibotvt.github.io/en/docs/development/): running from source, testing, architecture boundaries, template adaptation, MCP debugging, and releases
 
 Chinese documentation is available on the official website at [简体中文](https://yibotvt.github.io/). Sources live under [`docs/`](docs/).
 

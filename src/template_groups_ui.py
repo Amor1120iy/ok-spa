@@ -11,7 +11,7 @@ import importlib
 import os
 from typing import Callable
 
-from PySide6.QtCore import QCoreApplication, QLocale, QPoint, QTranslator
+from PySide6.QtCore import QCoreApplication, QPoint, QTranslator
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QWidget
 
@@ -30,6 +30,7 @@ from src.template_groups import (
     groups_path_for_coco,
     validate_group_name,
 )
+from src.ui_text import uses_simplified_chinese as _uses_simplified_chinese
 
 # ok-script's bundled Qt translations only cover its own sources, so the strings
 # added by this module need their own catalog.  Simplified Chinese is the
@@ -91,13 +92,6 @@ _GROUP_UI_CONTEXTS = frozenset({"GroupedTemplateTab", "_GroupNameDialog", "_Move
 # Group values are user text, so the "Ungrouped" filter cannot use a name that
 # a group is allowed to have. NUL is rejected by validate_group_name().
 _UNGROUPED_FILTER = "\x00ungrouped"
-
-
-def _uses_simplified_chinese(locale: QLocale) -> bool:
-    return locale.language() == QLocale.Language.Chinese and locale.script() in (
-        QLocale.Script.SimplifiedHanScript,
-        QLocale.Script.AnyScript,
-    )
 
 
 class _GroupUiTranslator(QTranslator):

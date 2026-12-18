@@ -252,10 +252,9 @@ def is_credential_setting(key: str, title: str = "") -> bool:
 
 def _tr(zh: str, en: str) -> str:
     """Pick dialog copy that matches the current ok-script UI language."""
-    from ok.ui.qt.common.config import cfg
-    from src.task_ui_i18n import _uses_simplified_chinese
+    from src.ui_text import tr
 
-    return zh if _uses_simplified_chinese(cfg.language.value) else en
+    return tr(zh, en)
 
 
 def _confirm_dialog(parent, title: str, message: str, ok_text: str) -> bool:

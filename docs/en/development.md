@@ -11,12 +11,26 @@ The project uses Python 3.12, ok-script 3 (`ok-script==3.0.23`), and a PySide6 d
 | `src/config.py` | App defaults, task registration, and trigger branches |
 | `src/tasks/` | One-time tasks and background trigger tasks |
 | `src/` | Vision, input, estate flow, template groups, updates, diagnostics, and related modules |
+| `src/run_coordinator.py` | Coordination entry point for runs, focus pauses, and explicit stops |
+| `src/foreground_session.py` | Shared foreground-session lifecycle for Coffee Workshop and Redvine Card Game |
+| `src/frame_geometry.py` | Client-area cropping, 16:9 validation, and reference-resolution scaling |
+| `src/compat/ok_script/` | Single installation entry point for ok-script / pyappify compatibility adapters |
 | `assets/` | Combat, Coffee Workshop, Redvine Card Game, activity navigation, and shared template assets |
 | `tests/` | Offline unit and task tests, plus samples under `images/` and `fixtures/` |
 | `tools/` | Check scripts and the MCP debugging client |
 | `i18n/` | Gettext catalogs for `zh_CN` and `en_US` |
 | `docs/` | Chinese and English documentation sources built with MkDocs |
 | `.github/workflows/` | Test, packaging, release, and optional upload workflows |
+
+## Architecture boundaries
+
+- Run coordination: `RunCoordinator` owns the project-initiated focus-pause and explicit-stop decisions. `FocusPauseController` is only a Qt timer adapter, and the stop hotkey and start controller cooperate through the same coordinator. ok-script's executor still performs the actual pause and resume; external states such as manual pause or MCP exclusivity remain authoritative and are never overridden by focus restoration.
+- Foreground sessions: Coffee Workshop and Redvine Card Game share the stop/pause/focus checks, frame acquisition, input, timing, and screenshot lifecycle in `ForegroundSession`; feature adapters supply their exit exception, frame normalization, and input details. Client-area cropping, 16:9 validation, and reference-resolution scaling live in `src/frame_geometry.py`.
+- Framework compatibility: every ok-script / pyappify private-interface adapter is installed through `install()` in `src/compat/ok_script/__init__.py`. `main.py` uses `full` mode, while `main_debug.py` and `web_main.py` use `minimal` mode. Check that entry point and `tests/TestCompatibilityFacade.py` before upgrading ok-script.
+- Flow decomposition: the public `TrainingFlow` methods stay unchanged, while the training navigation and combat loops are split into separately testable steps. Regression tests cover the original branches and input-release order.
+- Redvine Card Game: `CardGameRunner` keeps session, OCR, and campaign logic while delegating persistence, shop trading, and turn play to `src/cardgame/store.py`, `shop.py`, and `pilot.py`. Existing runner method names remain as compatibility entry points for tests and incremental migration.
+- Daily tasks: `src/daily_plan.py` is the single source for step/group metadata and Chinese/English titles and help, while `src/training_options.py` owns training defaults, options, and limits; panels only render them. Inline bilingual UI copy chooses its language through `src/ui_text.py`.
+- Diagnostic log: `src/diagnostic_log.py` reuses one rotating file handler and closes it when the target changes, on reset, and at process exit. Write failures still never interrupt a task.
 
 ## Running locally
 

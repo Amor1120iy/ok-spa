@@ -152,7 +152,7 @@ MIRROR_TOOLTIP_EN = (
 
 
 def _uses_simplified_chinese_ui():
-    from src.task_ui_i18n import uses_simplified_chinese_ui
+    from src.ui_text import uses_simplified_chinese_ui
 
     return uses_simplified_chinese_ui()
 

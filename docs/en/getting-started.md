@@ -29,7 +29,7 @@ Standalone release packages can choose GitHub Releases or MirrorChyan as their u
 | Stop and clear the queue | `Ctrl+Alt+F8` | Stops the current task and clears any one-time tasks waiting to run |
 | Stop the current task | Stop button on the Tasks page | Stops only the task that is currently running |
 
-When a task is paused or stopped, it immediately releases any keyboard keys or mouse buttons it was holding. In the default foreground mode, switching to another window or minimizing the game pauses the task automatically and returning to the game resumes it; the pause does not count against task waits or recognition timeouts. A manual pause stays paused when you return and requires `F9` or the resume control. Use Stop to end a run; switching away from or minimizing the game is not a substitute.
+When a task is paused or stopped, it immediately releases any keyboard keys or mouse buttons it was holding. An in-progress Card Game or Coffee Workshop run will not keep selecting cards, clicking, retrying, or starting another round. In the default foreground mode, switching to another window or minimizing the game pauses the task automatically and returning to the game resumes it; the pause does not count against task waits or recognition timeouts. A manual pause stays paused when you return and requires `F9` or the resume control. A manual pause or stop takes priority over automatic focus pausing: returning focus never switches it back to running. Use Stop to end a run; switching away from or minimizing the game is not a substitute.
 
 ## Keeping runs stable
 

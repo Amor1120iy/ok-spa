@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import numpy as np
+from ok.task.exceptions import FinishedException, TaskDisabledException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -397,6 +398,22 @@ class CampaignSafetyTests(RunnerTestBase):
 
 
 class ExceptionAndRetryTests(RunnerTestBase):
+    def test_task_cancellation_is_terminal_not_a_retryable_error(self):
+        for error_type in (TaskDisabledException, FinishedException):
+            with self.subTest(error=error_type.__name__):
+                self.s = FakeSession(state_dir=self.tmp)
+                error = error_type()
+                self.s.screen_script = [error]
+                runner = self.new_runner(mode="campaign")
+                with self.assertRaises(error_type) as caught:
+                    runner.run()
+                self.assertIs(caught.exception, error)
+                self.assertEqual(self.s.screen_calls, 1)
+                self.assertEqual(self.s.sleeps, [])
+                self.assertEqual(self.s.clicks, [])
+                self.assertFalse(any("异常" in log for log in self.s.logs))
+                self.assertEqual(len(self.s.logs), 1)  # only the normal start banner
+
     def test_stop_exception_is_propagated_by_campaign_without_retry(self):
         err = CardGameExit("F8 停止")
         self.s.screen_script = [err]
@@ -1251,6 +1268,30 @@ class AdaptiveWaitTests(RunnerTestBase):
                 r._look()
                 self.assertEqual(self.s.screen_calls, 2)
 
+    def test_slow_play_acknowledgement_waits_without_failing_or_clicking_again(self):
+        """Real scoring animations hid the new count beyond the old 2.4 s limit."""
+        r = self.new_runner(mode="pilot")
+        r.st.update(plays=3, disc=1)
+        old_lines = [
+            L("回合1/12", 900, 150), L("出牌4", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        new_lines = [
+            L("回合1/12", 900, 150), L("出牌3", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        # Simulate OCR only becoming readable about 3.6 s after the click.
+        self.s.ocr_handler = lambda frame: [dict(item) for item in (old_lines if self.s.clock < 3.6 else new_lines)]
+
+        r._settle_action("play")
+
+        self.assertEqual(self.s.clicks, [])
+        self.assertGreaterEqual(self.s.clock, 3.6)
+        self.assertLess(self.s.clock, 3.6 + runner._ACTION_POLL)
+        self.assertEqual(self.s.sleeps, [runner._ACTION_POLL] * 30)
+        self.assertEqual(r._next_lines, new_lines)
+        self.assertNotIn("异常", self.s.texts())
+
     def test_missing_button_ocr_is_not_an_action_acknowledgement(self):
         r = self.new_runner(mode="pilot")
         r.st.update(plays=0, disc=2)
@@ -1258,12 +1299,33 @@ class AdaptiveWaitTests(RunnerTestBase):
             L("回合1/5", 900, 150), L("出牌1", 1400, 250),
             L("对方", 1700, 300), L("回合", 500, 150),
         ])
-        with self.assertRaisesRegex(CardGameExit, "出牌结果未确认"):
+        with self.assertRaisesRegex(runner._Stop, "出牌结果长时间未确认，已停止"):
             r._settle_action("play")
         self.assertEqual(self.s.clicks, [])
-        self.assertEqual(self.s.sleeps, [0.12] * 20)
+        self.assertEqual(self.s.sleeps, [0.12] * 84)
         self.assertIsNone(r._next_lines)
-        self.assertAlmostEqual(self.s.clock, 2.4)
+        self.assertAlmostEqual(self.s.clock, 10.08)
+
+    def test_unconfirmed_play_is_terminal_and_not_retried_by_campaign(self):
+        r = self.new_runner(mode="campaign")
+        r.st.update(plays=0, disc=2)
+        self.s.set_page([
+            L("回合1/12", 900, 150), L("出牌1", 1400, 250), L("弃牌2", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ])
+
+        def run_pilot():
+            r._settle_action("play")
+            return "idle"
+
+        with mock.patch.object(r, "_pilot_run", side_effect=run_pilot):
+            with self.assertRaisesRegex(runner._Stop, "已停止"):
+                r.run()
+        # One initial page read, then polling only: no generic-error retry
+        # sleep (2 s), no new strategy round, and no second PLAY click.
+        self.assertEqual(self.s.sleeps, [0.12] * 84)
+        self.assertEqual(self.s.clicks, [])
+        self.assertNotIn("本轮异常", self.s.texts())
 
     def test_campaign_click_requires_two_consecutive_confirmations(self):
         r = self.new_runner(mode="campaign")
