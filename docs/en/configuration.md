@@ -9,6 +9,8 @@ Most options can be changed on the Settings and Tasks pages in ok-spa. There is 
 | Start, pause, or resume execution | `F9` |
 | Stop execution and clear one-time tasks in the queue | `Ctrl+Alt+F8` |
 
+Pressing `F9` to start, pause, resume, or cancel a launch also shows a system tray notification stating whether ok-spa is **On** or **Off**. Clicking the run button in the window does not send this notification. No tray notification appears when system tray notifications are turned off in the notification settings.
+
 Background trigger tasks each have their own switch. Once turned off, a trigger stays off and does not turn back on just because the executor is still running.
 
 ## Game Launch and Path {#game-launch-and-path}

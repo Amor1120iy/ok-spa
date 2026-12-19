@@ -25,11 +25,11 @@ Standalone release packages check for updates under About → App update. A save
 
 | Action | Shortcut or location | Effect |
 | --- | --- | --- |
-| Start, pause, or resume | `F9` | Toggles whether the executor is running |
+| Start, pause, or resume | `F9` | Toggles whether the executor is running and shows a system notification saying **On** or **Off** |
 | Stop and clear the queue | `Ctrl+Alt+F8` | Stops the current task and clears any one-time tasks waiting to run |
 | Stop the current task | Stop button on the Tasks page | Stops only the task that is currently running |
 
-When a task is paused or stopped, it immediately releases any keyboard keys or mouse buttons it was holding. An in-progress Card Game or Coffee Workshop run will not keep selecting cards, clicking, retrying, or starting another round. In the default foreground mode, switching to another window or minimizing the game pauses the task automatically and returning to the game resumes it; the pause does not count against task waits or recognition timeouts. A manual pause stays paused when you return and requires `F9` or the resume control. A manual pause or stop takes priority over automatic focus pausing: returning focus never switches it back to running. Use Stop to end a run; switching away from or minimizing the game is not a substitute.
+When a task is paused or stopped, it immediately releases any keyboard keys or mouse buttons it was holding. An in-progress Card Game or Coffee Workshop run will not keep selecting cards, clicking, retrying, or starting another round. In the default foreground mode, switching to another window or minimizing the game pauses the task automatically and returning to the game resumes it; the pause does not count against task waits or recognition timeouts. A manual pause stays paused when you return and requires `F9` or the resume control. A manual pause or stop takes priority over automatic focus pausing: returning focus never switches it back to running. Use Stop to end a run; switching away from or minimizing the game is not a substitute. After each `F9` press, a system tray notification reports whether ok-spa is **On** or **Off**; clicking the run button in the window does not send this notification.
 
 ## Keeping runs stable
 
