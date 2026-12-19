@@ -57,7 +57,7 @@ The main capabilities are listed below. See [Tasks at a Glance](https://yibotvt.
 - **Combat Assistance**: includes Auto Battle, Auto Resolve, and Auto Dodge. Enable Simplified Combat and Offensive Assist in the game first. By default, Auto Battle locks a target with a middle click and holds left click for combos; the lock button and automatic locking can be changed in task settings. Auto Resolve and Auto Dodge react to prompts automatically. It does not move your character, find paths, or cast active skills.
 - **Auto Login**: clicks `CLICK TO START` on the login title screen.
 - **Auto Advance Story**: clicks advance prompts or sends Space when none is clickable; Skip Story is a separate setting and is off by default.
-- **Auto Collect Clues**: clicks the currently visible clues, briefly moves the camera when searching is still active but no clue is visible, and clicks "End Observation" once everything has been collected.
+- **Auto Collect Clues**: clicks the currently visible clues, briefly moves the camera when searching is still active but no clue is visible, and clicks "End Observation" once everything has been collected; before clicking, it verifies the button itself contains the "End Observation" text so similar gold buttons on other screens, such as a monthly card shop, are not mistaken for it.
 
 ## How it runs
 
@@ -83,7 +83,7 @@ Chinese documentation is available on the official website at [简体中文](htt
 
 ## Feedback
 
-Found a problem or have a feature suggestion? Reach us through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6). When reporting a problem, include the ok-spa version, Windows version, game resolution, task name, and steps to reproduce, along with the relevant logs from `logs/`. Mask UIDs, character names, and personal paths in screenshots.
+Found a problem or have a feature suggestion? Reach us through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6). When reporting a problem, include the ok-spa version, Windows version, game resolution, task name, and steps to reproduce, along with the relevant logs from `logs/`, or export the log archive directly on the Logs page: when a task stops on an exception ok-spa automatically saves the game frame to `screenshots/error/` and writes its path to the log, and the error screenshot is packed into the exported archive. Mask UIDs, character names, and personal paths in screenshots.
 
 ## Run from source
 

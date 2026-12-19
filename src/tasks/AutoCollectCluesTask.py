@@ -23,6 +23,11 @@ END_OBSERVATION_TEMPLATE = "结束观察"
 # 「线索已集齐」也可能同时显示「继续观察」和「结束观察」两个按钮，右侧按钮较窄、位置偏右。
 END_OBSERVATION_TWO_BUTTON_TEMPLATE = "结束观察双按钮"
 END_OBSERVATION_TEMPLATES = (END_OBSERVATION_TEMPLATE, END_OBSERVATION_TWO_BUTTON_TEMPLATE)
+# 月卡等界面的金色「续订」按钮与结束观察按钮外形相近，只匹配整按钮轮廓会在月卡界面误触发。
+# 整按钮命中后再在按钮区域内匹配一次「结束观察」文字，确认确实是要点的按钮。
+END_OBSERVATION_TEXT_TEMPLATE = "结束观察文字"
+# 即使把 Match Threshold 调得很低，文字确认也不能低于该值，否则月卡界面的误命中仍可能通过。
+END_OBSERVATION_TEXT_MIN_THRESHOLD = 0.6
 # 只在右下角查找结束按钮：避免其它界面上的同名文字或相似按钮误触发。
 END_OBSERVATION_SEARCH_X = 0.70
 END_OBSERVATION_SEARCH_Y = 0.80
@@ -318,8 +323,10 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
         # 结束时界面标题会从「点击收集线索」变为「线索已集齐」，线索收集界面标记可能同时消失；
         # 因此结束观察不依赖该标记，但仍要求画面上没有可见线索，且只在右下角搜索。
         end_box = None
+        end_text_box = None
+        end_text_threshold = max(threshold, END_OBSERVATION_TEXT_MIN_THRESHOLD)
         for template in END_OBSERVATION_TEMPLATES:
-            end_box = self.find_one(
+            candidate = self.find_one(
                 template,
                 threshold=threshold,
                 frame=frame,
@@ -328,8 +335,24 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
                 to_x=1,
                 to_y=1,
             )
-            if end_box:
-                break
+            if not candidate:
+                continue
+            # 整按钮外观可能被「续订」等金色按钮命中；只接受按钮内确实有「结束观察」文字的命中。
+            text_box = self.find_one(
+                END_OBSERVATION_TEXT_TEMPLATE,
+                threshold=end_text_threshold,
+                frame=frame,
+                box=candidate,
+            )
+            if not text_box:
+                record_poll(
+                    self, "end_observation_text_miss", interval=1.0,
+                    threshold=end_text_threshold, box=describe_box(candidate),
+                )
+                continue
+            end_box = candidate
+            end_text_box = text_box
+            break
         if not end_box:
             if searching_interface:
                 # 标题或右下提示确认还在寻找线索，但没有可见线索，也未出现结束按钮：按住 S 转动镜头继续找。
@@ -360,10 +383,11 @@ class AutoCollectCluesTask(ForegroundGuard, GameTriggerTask):
             self, "end_observation_ready",
             interface_box=describe_box(interface_box) if interface_box else None,
             box=describe_box(end_box),
+            text_box=describe_box(end_text_box),
         )
         logger.info(
             f"Clue collection finished; End Observation button detected "
-            f"(confidence {end_box.confidence:.2f})."
+            f"(confidence {end_box.confidence:.2f}, text confidence {end_text_box.confidence:.2f})."
         )
         if not self._is_foreground():  # 匹配期间切到其他窗口则丢弃结果。
             record_poll(

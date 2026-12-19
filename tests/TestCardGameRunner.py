@@ -1292,40 +1292,157 @@ class AdaptiveWaitTests(RunnerTestBase):
         self.assertEqual(r._next_lines, new_lines)
         self.assertNotIn("异常", self.s.texts())
 
-    def test_missing_button_ocr_is_not_an_action_acknowledgement(self):
+    def test_play_acknowledgement_after_9_12_20_or_30_seconds_clicks_only_once(self):
+        """The clicked action is observed, never clicked again, even when slow."""
+        old_lines = [
+            L("回合1/12", 900, 150), L("出牌4", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        new_lines = [
+            L("回合1/12", 900, 150), L("出牌3", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        for confirmed_at in (9.0, 12.0, 20.0, 30.0):
+            with self.subTest(confirmed_at=confirmed_at):
+                self.s = FakeSession(state_dir=self.tmp)
+                r = self.new_runner(mode="pilot")
+                r.st.update(plays=3, disc=1)
+                fake = self.s
+                fake.ocr_handler = lambda frame: [
+                    dict(item) for item in (old_lines if fake.clock < confirmed_at else new_lines)
+                ]
+
+                fake.click(*PLAY_BTN, 0.2)
+                r._settle_action("play")
+
+                self.assertEqual(len(fake.clicks), 1)
+                self.assertGreaterEqual(fake.clock, confirmed_at)
+                self.assertLess(fake.clock, confirmed_at + runner._SETTLE_SLOW_POLL)
+                self.assertEqual(r._next_lines, new_lines)
+                self.assertTrue(set(fake.sleeps) <= {runner._ACTION_POLL, runner._SETTLE_SLOW_POLL})
+                if confirmed_at > runner._PLAY_SETTLE + 0.2:
+                    self.assertIn(runner._SETTLE_SLOW_POLL, fake.sleeps)
+                    self.assertIn("改为低频观察", fake.texts())
+                else:
+                    self.assertNotIn(runner._SETTLE_SLOW_POLL, fake.sleeps)
+                self.assertNotIn("警告", fake.texts())
+                self.assertNotIn("异常", fake.texts())
+
+    def test_discard_uses_short_normal_phase_then_low_frequency_polling(self):
+        r = self.new_runner(mode="pilot")
+        r.st.update(plays=3, disc=2)
+        old_lines = [
+            L("回合1/12", 900, 150), L("出牌3", 1400, 250), L("弃牌3", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        new_lines = [
+            L("回合1/12", 900, 150), L("出牌3", 1400, 250), L("弃牌2", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        self.s.ocr_handler = lambda frame: [
+            dict(item) for item in (old_lines if self.s.clock < 8.2 else new_lines)
+        ]
+
+        self.s.click(*DISC_BTN, 0.2)
+        r._settle_action("discard")
+
+        self.assertEqual(len(self.s.clicks), 1)
+        self.assertEqual(self.s.sleeps.count(runner._ACTION_POLL), 25)
+        self.assertEqual(self.s.sleeps.count(runner._SETTLE_SLOW_POLL), 5)
+        self.assertGreaterEqual(self.s.clock, 8.2)
+        self.assertLess(self.s.clock, 8.2 + runner._SETTLE_SLOW_POLL)
+        self.assertEqual(r._next_lines, new_lines)
+        self.assertIn("弃牌仍在等待结果，改为低频观察", self.s.texts())
+        self.assertNotIn("警告", self.s.texts())
+
+    def test_warning_after_sixty_seconds_keeps_observing_until_late_acknowledgement(self):
+        r = self.new_runner(mode="pilot")
+        r.st.update(plays=3, disc=1)
+        old_lines = [
+            L("回合1/12", 900, 150), L("出牌4", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        new_lines = [
+            L("回合1/12", 900, 150), L("出牌3", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        self.s.ocr_handler = lambda frame: [
+            dict(item) for item in (old_lines if self.s.clock < 75.0 else new_lines)
+        ]
+
+        self.s.click(*PLAY_BTN, 0.2)
+        r._settle_action("play")
+
+        self.assertEqual(len(self.s.clicks), 1)
+        self.assertGreaterEqual(self.s.clock, 75.0)
+        self.assertLess(self.s.clock, 75.0 + runner._SETTLE_SLOW_POLL)
+        self.assertEqual(r._next_lines, new_lines)
+        self.assertEqual(self.s.sleeps.count(runner._ACTION_POLL), 84)
+        self.assertGreaterEqual(self.s.sleeps.count(runner._SETTLE_SLOW_POLL), 64)
+        self.assertEqual(self.s.texts().count("改为低频观察"), 1)
+        self.assertEqual(self.s.texts().count("警告："), 1)
+        self.assertIn("警告：出牌结果等待已超过60秒，继续低频观察（不会重复出牌）", self.s.texts())
+        self.assertNotIn("异常", self.s.texts())
+
+    def test_missing_button_ocr_is_not_acknowledgement_and_wait_never_reclicks(self):
         r = self.new_runner(mode="pilot")
         r.st.update(plays=0, disc=2)
-        self.s.set_page([
+        old_lines = [
             L("回合1/5", 900, 150), L("出牌1", 1400, 250),
             L("对方", 1700, 300), L("回合", 500, 150),
-        ])
-        with self.assertRaisesRegex(runner._Stop, "出牌结果长时间未确认，已停止"):
-            r._settle_action("play")
-        self.assertEqual(self.s.clicks, [])
-        self.assertEqual(self.s.sleeps, [0.12] * 84)
-        self.assertIsNone(r._next_lines)
-        self.assertAlmostEqual(self.s.clock, 10.08)
+        ]
 
-    def test_unconfirmed_play_is_terminal_and_not_retried_by_campaign(self):
+        class _StopWatching(Exception):
+            pass
+
+        def still_unconfirmed(frame):
+            if self.s.clock >= 65.0:
+                raise _StopWatching
+            return [dict(item) for item in old_lines]
+
+        self.s.ocr_handler = still_unconfirmed
+        self.s.click(*PLAY_BTN, 0.2)
+        with self.assertRaises(_StopWatching):
+            r._settle_action("play")
+
+        self.assertEqual(len(self.s.clicks), 1)
+        self.assertGreaterEqual(self.s.clock, 65.0)
+        self.assertEqual(self.s.sleeps.count(runner._ACTION_POLL), 84)
+        self.assertGreater(self.s.sleeps.count(runner._SETTLE_SLOW_POLL), 50)
+        self.assertIsNone(r._next_lines)
+        self.assertIn("警告：出牌结果等待已超过60秒，继续低频观察（不会重复出牌）", self.s.texts())
+        self.assertNotIn("异常", self.s.texts())
+
+    def test_unconfirmed_play_is_not_retried_by_campaign_and_user_stop_still_works(self):
         r = self.new_runner(mode="campaign")
         r.st.update(plays=0, disc=2)
-        self.s.set_page([
+        old_lines = [
             L("回合1/12", 900, 150), L("出牌1", 1400, 250), L("弃牌2", 400, 250),
             L("对方", 1700, 300), L("回合", 500, 150),
-        ])
+        ]
+
+        def unconfirmed_until_user_stops(frame):
+            if self.s.clock >= 65.0:
+                raise KeyboardInterrupt
+            return [dict(item) for item in old_lines]
+
+        self.s.ocr_handler = unconfirmed_until_user_stops
 
         def run_pilot():
+            self.s.click(*PLAY_BTN, 0.2)
             r._settle_action("play")
             return "idle"
 
         with mock.patch.object(r, "_pilot_run", side_effect=run_pilot):
-            with self.assertRaisesRegex(runner._Stop, "已停止"):
+            with self.assertRaisesRegex(CardGameExit, "用户已停止（F8）"):
                 r.run()
-        # One initial page read, then polling only: no generic-error retry
+        # One initial PLAY click, then observation only: no generic-error retry
         # sleep (2 s), no new strategy round, and no second PLAY click.
-        self.assertEqual(self.s.sleeps, [0.12] * 84)
-        self.assertEqual(self.s.clicks, [])
+        self.assertEqual(len(self.s.clicks), 1)
+        self.assertGreaterEqual(self.s.clock, 65.0)
+        self.assertIn(runner._SETTLE_SLOW_POLL, self.s.sleeps)
         self.assertNotIn("本轮异常", self.s.texts())
+        self.assertIn("警告：出牌结果等待已超过60秒", self.s.texts())
 
     def test_campaign_click_requires_two_consecutive_confirmations(self):
         r = self.new_runner(mode="campaign")

@@ -59,7 +59,7 @@ py -3.12 -m venv .venv
 - 16:10 模板仅作历史兼容。旧的 16:10 模板在重新拍摄并标定前，按尚未适配 16:9 处理。
 - 模板页的分组用于整理同一界面的不同外观样本或不同用途的截图，例如同一线索图标的多个变体。分组保存在 `ok_templates/template_groups.json`，不会修改原始模板图片或 COCO 标注，也不代表任意新截图都能被识别。`TemplateGroupBook` 维护按不区分大小写的文件名建立的反向索引，查询图片所属分组为常数时间；增删、改名、移动和清理时同步维护该索引。
 - 修改识别规则后，应分别验证正面样本、外观变体、遮挡、失焦和不匹配画面，确认不会在普通界面上误触发。
-- 固定截图模板统一走 `src/template_vision.py`：先按原模板、原阈值做普通彩色匹配，命中即原样返回；仅有未命中时才用灰度高通轮廓响应参与兜底，并只在 0.9～1.1 的轻微缩放范围内搜索。特征模板查询由 `RobustFeatureMixin` 接入，自定义预处理、掩码、内联模板和非默认匹配方法仍走 ok-script 原流程。咖啡工坊的定位复用上述灰度兜底。卡牌点数先按原二值字形做原始模板相关匹配，低分时沿用原有的二值差分稳健评分；仍低于接受阈值时，才对原始灰度字形做一次有限的亮度和轻微缩放兜底，只有高分且明显领先第二候选才采信。该兜底不修改模板，也不放宽最终置信度，偏暗、发灰或低对比的手牌仍须通过原有的 `rank_conf` / `suit_conf` 校验。`src/battle_vision.py` 已有自己的稳健匹配，不改用此流程。新增模板或识别入口时应复用这些适配器，并补充原路径命中、缩放/亮度退化命中与负例测试。
+- 固定截图模板统一走 `src/template_vision.py`：先按原模板、原阈值做普通彩色匹配，命中即原样返回；仅有未命中时才用灰度高通轮廓响应参与兜底，并只在 0.9～1.1 的轻微缩放范围内搜索。特征模板查询由 `RobustFeatureMixin` 接入，自定义预处理、掩码、内联模板和非默认匹配方法仍走 ok-script 原流程。咖啡工坊的定位复用上述灰度兜底。卡牌点数先按原二值字形做原始模板相关匹配，低分时沿用原有的二值差分稳健评分；仍低于接受阈值时，才对原始灰度字形做一次有限的亮度和轻微缩放兜底，只有高分且明显领先第二候选才采信。该兜底不修改模板，也不放宽最终置信度，偏暗、发灰或低对比的手牌仍须通过原有的 `rank_conf` / `suit_conf` 校验。卡牌花色先按原高饱和颜色投票识别；低饱和图案未达阈值时，才在固定花色区域内检查颜色差掩码的领先幅度及放宽色相后的占比，证据不足仍返回不确定。`src/battle_vision.py` 已有自己的稳健匹配，不改用此流程。新增模板或识别入口时应复用这些适配器，并补充原路径命中、缩放/亮度退化命中与负例测试。
 
 ### Windows 抓屏兼容性 {#screen-capture-compatibility}
 
@@ -82,6 +82,7 @@ ok-spa 启动时会于 ok-script 初始化前检查抓屏能力。在 Windows 10
 - 领取类任务共用的安全机制分为两层：`src/input_guard.py` 在每次输入前以只读方式检查任务是否已停止、游戏窗口是否有效、执行器是否暂停；当游戏实际位于前台时，还会检查用户是否正按着修饰键或鼠标键。任何一项无法确认都拒绝发送输入；`src/action_journal.py` 与 `src/action_gateway.py` 则在点击领取前把意图持久化写入守卫文件，只有画面给出预期回执后才清除，崩溃、超时或读数不确定时会保留记录并阻止下一次领取。城市地产使用 `configs/estate-guard.json`，「日常任务」页的奖励章节使用同目录下的 `configs/daily-guard.json`，自动历练的扣费与结算使用同目录下的 `configs/training-guard.json`。新增领取入口应复用这两层，而不是各自实现重试。
 - `tests/TestSyntheticWindow.py` 在离屏 Qt 画布上用代码绘制合成界面，再交给真实识别器读取，用于验证「界面渲染 → 抓图 → 识别」链路而不依赖游戏窗口；合成样本只补充真实截图，不能替代真机验证。`tests/TestInputGuard.py` 与 `tests/TestDailyClaimGuard.py` 覆盖用户按键占用、失焦、守卫文件损坏与重复运行等拒绝路径。
 - 截图隐私逻辑在 `src/screenshot_privacy.py`：默认开启的 `Mask Private Info in Screenshots` 开关只控制一个固定区域——按 1920×1080 实机截图标定的左下角 UID 框，用黑色纯色填充，不再提供其他区域选项。它包装 `Screenshot.to_pil_image` 与 `NotificationManager._send` 并实时读取全局设置，不修改识别用的原始帧，也不处理模板采集；模板采集需要原始像素，遮挡会破坏模板资产，所以只能在设置说明中提醒用户不要分享未打码模板。不要把遮罩放到识别链路的帧源里，也不要把日志或报告称为已脱敏。`tools/diagnose_screenshot.py` 的独立遮罩参数也是另一条路径，预设只保留 `uid`，自定义相对坐标矩形仅供离线诊断使用。`tests/TestScreenshotPrivacy.py` 覆盖 UID 位置与纯黑填充、旧区域配置被忽略、显式关闭、原图不变和通知遮挡；`tests/TestWgcCompat.py` 覆盖构建号门槛、接口探测与安装。模板/截图相关测试不依赖真实游戏窗口。
+- 错误截图与日志导出由 `src/error_screenshots.py` 和 `src/log_export.py` 接管 ok-script 的扩展点：`TaskExecutor.error_screenshot_name` 只记录任务类名与异常类名，`Screenshot.add_task` 对 `screenshots/error/` 改为在回调内同步调用 `generate_screen_shot`（保留隐私遮挡与标注框），并把相对路径写入 `ok-script.log`、诊断日志和事件日志；`Screenshot._cleanup_folders` 在老化或清空其他截图时保留 `error/`，只把它裁剪到最新 40 张。`install_log_export()` 替换 `ok.util.log_export.build_log_archive`：错误截图最先写入且不受 24 小时限制（最多 8 张、不超过 20 MB 预算的一半，最新一张始终保留），`logs/` 下的 PNG 等二进制文件不再按文本日志处理而只在剩余空间里加入，随后是文本日志与其他近期截图。`tests/TestErrorScreenshots.py` 与 `tests/TestLogExport.py` 离线覆盖这些规则；不要改回依赖异步队列保存错误截图，也不要让普通截图清理清空 `error/`。
 
 ### 离线截图诊断 {#offline-screenshot-diagnosis}
 

@@ -5,7 +5,7 @@ import re
 
 try:  # imported as ``src.cardgame.pilot``
     from . import planner
-    from .errors import CardGameExit, _Stop
+    from .errors import CardGameExit
     from .runner import (
         DISC_BTN,
         ME_BOX,
@@ -16,6 +16,8 @@ try:  # imported as ``src.cardgame.pilot``
         _CLICK_POLL,
         _DISCARD_SETTLE,
         _PLAY_SETTLE,
+        _SETTLE_SLOW_POLL,
+        _SETTLE_WARN_AFTER,
         _UNKNOWN_PAGE_POLL,
         _UNSURE_POLL,
         _UNSURE_READS,
@@ -26,7 +28,7 @@ try:  # imported as ``src.cardgame.pilot``
     )
 except ImportError:  # pragma: no cover - direct script-style import
     import planner  # type: ignore
-    from errors import CardGameExit, _Stop  # type: ignore
+    from errors import CardGameExit  # type: ignore
     from runner import (  # type: ignore
         DISC_BTN,
         ME_BOX,
@@ -37,6 +39,8 @@ except ImportError:  # pragma: no cover - direct script-style import
         _CLICK_POLL,
         _DISCARD_SETTLE,
         _PLAY_SETTLE,
+        _SETTLE_SLOW_POLL,
+        _SETTLE_WARN_AFTER,
         _UNKNOWN_PAGE_POLL,
         _UNSURE_POLL,
         _UNSURE_READS,
@@ -54,20 +58,24 @@ class CardGamePilot:
         self.runner = runner
 
     def settle_action(self, action):
-        """Wait until OCR acknowledges the clicked action, or stop safely.
+        """Wait until OCR acknowledges the clicked action, without clicking again.
 
         An unchanged old frame still showing the same remaining plays/discards is
-        not an acknowledgement.  Polling ends as soon as the new count or a named
-        page appears, but keeps its generous upper bound so slow scoring and
-        victory animations are not mistaken for failures.  If even that bound is
-        exhausted, raise a terminal ``_Stop``: the campaign loop must neither
-        count it as a retryable error nor click PLAY/DISCARD a second time.
+        not an acknowledgement. Polling ends as soon as the new count or a named
+        page appears. Keep normal polling during the initial grace period, then
+        switch to low-frequency observation. Reaching the warning threshold only
+        logs a warning: waiting continues, and neither the task nor the action is
+        retried or disabled. Pause and stop still propagate immediately.
         """
         r = self.runner
         st = r.st
         key, target = ("plays", st.get("plays")) if action == "play" else ("discards", st.get("disc"))
-        timeout = _PLAY_SETTLE if action == "play" else _DISCARD_SETTLE
-        deadline = r.session.now() + timeout
+        name = "出牌" if action == "play" else "弃牌"
+        started = r.session.now()
+        slow_at = started + (_PLAY_SETTLE if action == "play" else _DISCARD_SETTLE)
+        warn_at = started + _SETTLE_WARN_AFTER
+        slow_logged = False
+        warn_logged = False
         r._sleep(_ACTION_POLL)
         while True:
             lines = r._look()
@@ -85,10 +93,17 @@ class CardGamePilot:
             if acknowledged or page_changed:
                 r._next_lines = lines
                 return
-            if r.session.now() >= deadline:
-                name = "出牌" if action == "play" else "弃牌"
-                raise _Stop(f"{name}结果长时间未确认，已停止（不会重复{name}）")
-            r._sleep(_ACTION_POLL)
+            now = r.session.now()
+            if not slow_logged and now >= slow_at:
+                slow_logged = True
+                r._log(f"{name}仍在等待结果，改为低频观察（不会重复{name}）")
+            if not warn_logged and now >= warn_at:
+                warn_logged = True
+                r._log(
+                    f"警告：{name}结果等待已超过{int(_SETTLE_WARN_AFTER)}秒，"
+                    f"继续低频观察（不会重复{name}）"
+                )
+            r._sleep(_SETTLE_SLOW_POLL if slow_logged else _ACTION_POLL)
 
     def wait_markers_gone(self, markers, timeout):
         """Wait for two frames that no longer contain any of ``markers``."""

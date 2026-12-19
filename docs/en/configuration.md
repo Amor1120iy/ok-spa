@@ -114,6 +114,15 @@ When the release provides an incremental patch matching the installed version, t
 
 If downloads from GitHub are slow, open **Custom GitHub mirror (optional)** and enter either a mirror prefix such as `https://gh-proxy.com/` or a full URL template containing `{url}`. Leave it blank to connect to GitHub directly. Without a CD-KEY, updates use GitHub through the custom mirror when configured, or connect directly otherwise. With a CD-KEY, MirrorChyan is preferred and GitHub is the fallback route. The mirror applies only to GitHub downloads, not MirrorChyan. GitHub version checks still contact `api.github.com`; use only mirrors you trust. When a saved CD-KEY selects MirrorChyan, checking a version uses an endpoint that carries no CD-KEY and does not use any of its daily downloads. Release notes come from MirrorChyan as returned; that endpoint may return only a placeholder.
 
+## Error screenshots and log export
+
+When a task stops because of an exception, ok-spa immediately saves the game frame at the time of the failure to `screenshots/error/` (file names look like `<time>_error_<TaskClass>_<ErrorClass>_original.png`) and writes the path to `logs/ok-script.log` (`<TaskClass> error screenshot saved: screenshots/error/...`), `logs/ok-spa-diagnostics.jsonl`, and `logs/ok-spa-events.jsonl`, so a failure can be matched directly to the frame it happened on. The saved image still has the bottom-left UID masked according to the privacy setting.
+
+- `screenshots/error/` is excluded from the 7-day aging of ordinary screenshots and is never wiped when debug mode is on or the screenshot folder grows past 300 MB; only the newest 40 error screenshots are kept.
+- When you export logs on the Logs page, error screenshots are added to the archive first and are not subject to the "last 24 hours" window. Text logs come next, followed by other recent screenshots and images.
+- Within the 20 MB export limit, error screenshots may use at most half of the space (up to 8 files, newest first). The newest error screenshot is kept even when it alone exceeds that share, so text logs always retain room. Binary files under `logs/` such as PNGs (for example MCP observation captures) no longer consume the text-log quota and are added only when space is left.
+- The `export_info.txt` inside the archive lists the included error screenshots and any truncated log files, so you can confirm whether the export is complete.
+
 ## Local data
 
 | Path | Purpose |
@@ -122,7 +131,7 @@ If downloads from GitHub are slow, open **Custom GitHub mirror (optional)** and 
 | `ok_templates/` | Template images, annotations, and template groups |
 | `reports/daily/` | Daily Tasks run reports, including the training result when that step is enabled and actually runs; the 30 most recent are kept |
 | `reports/training/` | Standalone Auto Training reports, keeping the 30 most recent |
-| `screenshots/` | Diagnostic screenshots saved when a task stops or needs manual review, if any |
-| `logs/` | Run logs and development diagnostics |
+| `screenshots/` | Diagnostic screenshots saved when a task stops or needs manual review, if any; `screenshots/error/` holds the screenshots of exception stops |
+| `logs/` | Run logs, diagnostic records (`ok-spa-diagnostics.jsonl`, `ok-spa-events.jsonl`), and development diagnostics |
 
 `configs/estate-guard.json` prevents City Estate Income from claiming again while an earlier claim is still unconfirmed, `configs/daily-guard.json` protects reward and optional OCR claims, and `configs/training-guard.json` protects training charges and claims. See [Claim Guard](estate.md#claim-guard) for how to handle them. `configs/cardgame/` stores Redvine Card Game progress; to start over, follow [Pausing and Restarting](cardgame.md#pausing-and-restarting).

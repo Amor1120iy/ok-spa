@@ -11,6 +11,9 @@ Framework surfaces covered by the installers behind this facade:
   ``ok.rotypes`` capture interfaces.
 * Screenshot privacy: ``ok.core.screenshot.Screenshot.to_pil_image`` and
   ``ok.notification.manager.NotificationManager._send``.
+* Error capture: ``ok.task.TaskExecutor.error_screenshot_name``,
+  ``ok.core.screenshot.Screenshot.add_task`` / ``_cleanup_folders`` and
+  ``ok.util.log_export.build_log_archive``.
 * MCP guard: ``ok.task.TaskExecutor.TaskExecutor.acquire_exclusive``,
   ``_prepare_task_for_run`` and its ``_exclusive_owner`` / ``_job_queue`` /
   ``_wake_executor`` state.
@@ -50,6 +53,14 @@ def _install_privacy(app):
     from src.screenshot_privacy import install_screenshot_privacy
 
     install_screenshot_privacy(app)
+
+
+def _install_error_capture(app):
+    from src.error_screenshots import install_error_screenshots
+    from src.log_export import install_log_export
+
+    install_error_screenshots(app)
+    install_log_export()
 
 
 def _install_mcp_guard():
@@ -107,6 +118,7 @@ def install(app=None, *, rid=None, mode="full"):
     # UI adapters run.
     if mode == "full":
         _install_privacy(app)
+    _install_error_capture(app)
     _install_runtime_policies(app)
     if mode == "full":
         _install_mcp_guard()

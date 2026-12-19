@@ -114,6 +114,15 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 
 如果从 GitHub 下载较慢，可以在 **自定义GitHub镜像站(可选)** 中填写镜像前缀，例如 `https://gh-proxy.com/`，或填写包含 `{url}` 占位符的完整地址模板；留空则直接连接 GitHub。没有 CDK 时走 GitHub 更新，有自定义镜像站则经该站下载，否则直连 GitHub；有 CDK 时优先走 Mirror 酱，失败后回退到这条 GitHub 路线。镜像只影响 GitHub 下载，不用于 Mirror 酱。GitHub 版本检查仍会访问 `api.github.com`，请只使用可信的镜像地址。已有 CDK、选择 Mirror 酱时，检查版本使用不带 CDK 的接口，不会占用 CDK 的每日下载次数；发布说明以 Mirror 酱返回的内容为准，该接口可能只返回占位提示。
 
+## 错误截图与日志导出
+
+任务因异常停止时，ok-spa 会立即把出错时的游戏画面保存到 `screenshots/error/`（文件名形如 `<时间>_error_<任务类名>_<异常类名>_original.png`），并把路径写入 `logs/ok-script.log`（`<任务类名> error screenshot saved: screenshots/error/...`）、`logs/ok-spa-diagnostics.jsonl` 和 `logs/ok-spa-events.jsonl`，方便把一次失败与当时的画面直接对应起来。截图仍会按隐私设置遮挡左下角 UID。
+
+- `screenshots/error/` 不参与普通截图每 7 天的自动清理，也不会在调试模式或截图目录超过 300 MB 时被整目录清空；只保留最新的 40 张错误截图。
+- 在日志页点击导出日志时，错误截图会最先加入压缩包，不受“仅最近 24 小时”限制；随后是文本日志，再是其他近期截图与图片。
+- 20 MB 的导出上限里，错误截图最多使用一半空间（最多 8 张，从最新的一张开始保留），单张最新错误截图即使超过这一份额也会保留，保证文本日志仍有空间。`logs/` 下的 PNG 等二进制文件（例如 MCP 观察截图）不再占用文本日志的额度，只在压缩包还有剩余空间时才加入。
+- 导出包内的 `export_info.txt` 会列出包含的错误截图和被截断的日志文件，便于确认是否完整。
+
 ## 本地数据
 
 | 路径 | 用途 |
@@ -122,7 +131,7 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 | `ok_templates/` | 模板图片、标注和模板分组 |
 | `reports/daily/` | 「日常任务」页的运行报告（启用并实际执行历练时包含该步结果），保留最近 30 份 |
 | `reports/training/` | 独立自动历练的运行报告，保留最近 30 份 |
-| `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有） |
-| `logs/` | 运行日志和开发调试信息 |
+| `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有）；其中 `screenshots/error/` 专门保存异常停止时的错误截图 |
+| `logs/` | 运行日志、诊断记录（`ok-spa-diagnostics.jsonl`、`ok-spa-events.jsonl`）和开发调试信息 |
 
 `configs/estate-guard.json` 用于防止城市地产收益在结果未确认时重复领取，`configs/daily-guard.json` 保护奖励和可选 OCR 领取，`configs/training-guard.json` 保护历练扣费与领奖；处理方法见[领取守卫](estate.md#claim-guard)。`configs/cardgame/` 保存红藤卡牌的任务进度，需要重新开始时请阅读[暂停与重新开始](cardgame.md#pausing-and-restarting)。

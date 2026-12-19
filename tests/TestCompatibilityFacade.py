@@ -33,6 +33,13 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
                 "src.screenshot_privacy",
                 install_screenshot_privacy=self._installer("privacy"),
             ),
+            "src.error_screenshots": _module(
+                "src.error_screenshots",
+                install_error_screenshots=self._installer("error_screenshots"),
+            ),
+            "src.log_export": _module(
+                "src.log_export", install_log_export=self._installer("log_export")
+            ),
             "src.shortcut_policy": _module(
                 "src.shortcut_policy", disable_auto_shortcuts=self._installer("shortcuts")
             ),
@@ -91,6 +98,8 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
             events,
             [
                 ("privacy", (app,), {}),
+                ("error_screenshots", (app,), {}),
+                ("log_export", (), {}),
                 ("shortcuts", (app,), {}),
                 ("autostart", (app,), {}),
                 ("mcp", (), {}),
@@ -113,6 +122,8 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
         self.assertEqual(
             events,
             [
+                ("error_screenshots", (app,), {}),
+                ("log_export", (), {}),
                 ("shortcuts", (app,), {}),
                 ("autostart", (app,), {}),
                 ("task_i18n", (), {}),
@@ -132,6 +143,8 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
         legacy_names = {
             "install_wgc_compat",
             "install_screenshot_privacy",
+            "install_error_screenshots",
+            "install_log_export",
             "disable_auto_shortcuts",
             "disable_auto_start_game",
             "install_mcp_task_guard",
