@@ -1,7 +1,7 @@
 """Automatic training selection and reward flow.
 
 The state machine and the 1920x1080 template coordinates are ported from
-Xicheng-Z/ok-sp's ``daily_flow.modules.training_*`` modules (AGPL-3.0-or-later).
+Xicheng-Z/ok-sp's ``daily_flow.modules.training_*`` modules.
 Every action is gated by a freshly recognised frame: the selected category,
 dungeon title, price, difficulty row, reward radio and receipt page are all
 verified before the next click.  Unknown or conflicting screens stop input.
