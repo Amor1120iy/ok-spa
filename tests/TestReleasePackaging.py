@@ -102,8 +102,12 @@ class TestReleasePackaging(unittest.TestCase):
             if not line.startswith(">"):
                 break
             guide_lines.append(line.removeprefix("> "))
-        self.assertIn(mirror_line, guide_lines)
+        qq_index = next(i for i, line in enumerate(guide_lines) if line.startswith("交流 QQ 群："))
+        self.assertEqual(guide_lines[qq_index + 1:], [mirror_line])
         self.assertNotEqual(body_lines[-1], mirror_line)
+        body = release["with"]["body"]
+        for stale in ("Allow Offline-Verified Actions", "离线证据", "验证等级", "离线验证放行", "开启放行"):
+            self.assertNotIn(stale, body)
         trigger = steps[trigger_index]
         self.assertEqual(trigger["if"], "github.repository_owner == 'yiboTvT'")
         self.assertIn('mirrorchyan.yml -f tag="$RELEASE_TAG"', trigger["run"])
