@@ -85,6 +85,8 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 
 遇到问题或有功能建议，可以通过 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 或 [QQ 交流群 230128311](https://qm.qq.com/q/gkZUCKG3x6) 反馈。提交问题时请说明 ok-spa 版本、Windows 版本、游戏分辨率、任务名称和复现步骤，并附上 `logs/` 目录中的相关日志，或在日志页直接导出日志压缩包：任务异常停止时会自动把当时的游戏画面保存到 `screenshots/error/`，路径同时写入日志，导出日志时错误截图会一并打包。截图请遮挡 UID、角色名和个人路径。
 
+**招募共同维护者：** ok-spa 的持续维护离不开社区参与。如果你愿意投入一些时间，欢迎加入我们，一起适配游戏更新、修复问题、改进界面与文档，或协助测试和回复使用问题。请通过 [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) 或 [QQ 交流群 230128311](https://qm.qq.com/q/gkZUCKG3x6) 联系我们，简单介绍你的经验与想参与的方向。
+
 ## 从源码运行
 
 需要 Python 3.12。

@@ -85,6 +85,8 @@ Chinese documentation is available on the official website at [简体中文](htt
 
 Found a problem or have a feature suggestion? Reach us through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6). When reporting a problem, include the ok-spa version, Windows version, game resolution, task name, and steps to reproduce, along with the relevant logs from `logs/`, or export the log archive directly on the Logs page: when a task stops on an exception ok-spa automatically saves the game frame to `screenshots/error/` and writes its path to the log, and the error screenshot is packed into the exported archive. Mask UIDs, character names, and personal paths in screenshots.
 
+**We're looking for co-maintainers:** ok-spa depends on community participation to keep going. If you can contribute some time, we would love to have you help adapt to game updates, fix bugs, improve the interface and documentation, or assist with testing and answering user questions. Reach out through [GitHub Issues](https://github.com/yiboTvT/ok-spa/issues) or the [QQ group 230128311](https://qm.qq.com/q/gkZUCKG3x6) and tell us a little about your experience and where you would like to help.
+
 ## Run from source
 
 Python 3.12 is required.
