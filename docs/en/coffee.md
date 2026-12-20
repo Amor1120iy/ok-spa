@@ -28,6 +28,8 @@ Choose a mode under `Mode` in the task settings. The default is **Daily**.
 | Fast | Serves in quick rounds of 5 cups, settles and claims rewards, then begins the next round | Cancels and exits when an insufficient-stamina prompt appears |
 | Peak | Repeats the full peak-service flow: customers, preparation, minigames, settlement, and rewards | Cancels and exits when an insufficient-stamina prompt appears |
 
+With **Peak** selected, if the workshop opens on the Daily service tab, the task clicks the confirmed Peak service tab, verifies the start screen, and then begins service. It also switches back after each settlement when the game returns to the Daily tab. This changes only the in-game service tab, not `Mode` in the task settings. The task stops if it cannot confirm the start screen or does not reach a Peak service page before the switch timeout, and it does not keep clicking the tab.
+
 In every mode, the task never clicks to buy stamina, refill stamina, or exchange other resources for it. If a refill prompt appears, it cancels and stops instead of spending resources to continue.
 
 ## What it handles automatically
@@ -35,6 +37,7 @@ In every mode, the task never clicks to buy stamina, refill stamina, or exchange
 - Recognizes the Coffee Workshop menu, customer orders, drink recipes, service progress, settlement, and reward screens.
 - Prepares and delivers drinks according to orders, including heat, milk-foam, and similar minigames that normally require manual input.
 - Claims available rewards after a round and decides whether to continue based on the selected mode.
+- After clicking an ingredient, it proceeds only when the selection marker is fully and stably displayed. It waits while a new click has not appeared yet or the marker is partway through its animation instead of clicking the same tile again; a retry is allowed only after the confirmation window expires with the ingredient still definitely unselected, and is bounded.
 - Uses a shorter main-loop poll and shorter step-specific settling pauses for cup selection, preparation, the next round, starting, and reward screens instead of a fixed several-second wait after clicking Start. Within one captured frame each template is matched at most once, and every new capture discards those results, so a hit from the previous frame is never reused as confirmation for the current one. It still stops when a start transition times out, actions keep getting no response, or a screen cannot be confirmed.
 - Releases any keys held by the task, such as Space during a long-press minigame, when execution is paused or stopped, the game window becomes invalid, the input safety check fails, or the picture stops updating.
 

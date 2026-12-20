@@ -136,20 +136,44 @@ class TestCoffeeVision(unittest.TestCase):
         self.assertEqual(vision.scores(a2, 1).shape, (4, 7))
         self.assertEqual(vision.order(a2, 1), [0, 1, 2])
 
-    def test_selected_reads_green_selection_flags(self):
+    def test_selected_waits_for_stable_neutral_indicators(self):
         a = np.zeros((1080, 1920, 3), dtype=np.uint8)
         for j in (0, 4, 6):
             x, y = vision.tile(j)
             x += 44
             y -= 43
-            a[y - 8 : y + 8, x - 8 : x + 8, 1] = 146
+            # 225 neutral-bright pixels: a fully drawn selection indicator.
+            a[y - 14 : y + 1, x - 14 : x + 1] = 143
         self.assertEqual(vision.selected(a, 0), [0, 4])
         self.assertEqual(vision.selected(a, 1), [0, 4, 6])
-        # The check is channel 1 > 145, not >= 145.
-        b = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        x, y = vision.tile(0)
-        b[y - 43 - 8 : y - 43 + 8, x + 44 - 8 : x + 44 + 8, 1] = 145
-        self.assertEqual(vision.selected(b, 0), [])
+
+        # An animation frame has a dimmer/smaller indicator.  It is neither
+        # selected nor definitely empty, so callers must wait rather than
+        # press the tile again.
+        for size in (8, 10):
+            b = a.copy()
+            x, y = vision.tile(2)
+            x += 44
+            y -= 43
+            b[y - 14 : y - 14 + size, x - 14 : x - 14 + size] = 200
+            self.assertIsNone(vision.selected(b, 0))
+
+        # At or below the empty/active split it is a definite non-selection.
+        b = a.copy()
+        x, y = vision.tile(2)
+        x += 44
+        y -= 43
+        b[y - 14 : y - 7, x - 14 : x - 7] = 200
+        self.assertEqual(vision.selected(b, 0), [0, 4])
+
+        # The bright-pixel check is strict and uses the darkest channel:
+        # channel value 142 alone is not a bright pixel.
+        c = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        x, y = vision.tile(2)
+        x += 44
+        y -= 43
+        c[y - 14 : y + 1, x - 14 : x + 1] = 142
+        self.assertEqual(vision.selected(c, 0), [])
 
     def test_locate_mark_and_arrow_return_roi_relative_locations(self):
         a = np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -310,10 +334,22 @@ class FastSession(SessionBase):
         "refill": {"refill": 0.99},
     }
 
-    def __init__(self, red_cost=False, refill_after_rechallenge=True):
+    def __init__(
+        self,
+        red_cost=False,
+        refill_after_rechallenge=True,
+        selection_delay=0.0,
+        selection_animation=0.0,
+        lost_tile_clicks=0,
+    ):
         super().__init__()
         self.red_cost = red_cost
         self.refill_after_rechallenge = refill_after_rechallenge
+        self.selection_delay = selection_delay
+        self.selection_animation = selection_animation
+        self.lost_tile_clicks = lost_tile_clicks
+        self.selection_at = 0.0
+        self.tile_clicks = 0
         self.phase = "list"
         self.chosen = False
         self.cups = 0
@@ -386,7 +422,14 @@ class FastSession(SessionBase):
         return list(self.RECIPES[step])
 
     def selected(self, a, step):
-        return list(self.RECIPES[step][: self.selected_count])
+        recipe = self.RECIPES[step]
+        if self.selection_delay and self.selected_count:
+            elapsed = self.clock - self.selection_at
+            if elapsed < self.selection_delay:
+                if elapsed >= self.selection_animation:
+                    return None
+                return list(recipe[: self.selected_count - 1])
+        return list(recipe[: self.selected_count])
 
     def park_cursor(self):
         # Optional protocol hook: must run immediately after the tile click and
@@ -440,7 +483,14 @@ class FastSession(SessionBase):
                     expected = vision.tile(recipe[self.selected_count])
                     if (x, y) != expected:
                         raise AssertionError(f"clicked {(x, y)}, expected tile {expected}")
+                    self.tile_clicks += 1
+                    if self.lost_tile_clicks:
+                        # A click lost on the way to the foreground: the game
+                        # never sees it and nothing starts animating.
+                        self.lost_tile_clicks -= 1
+                        return
                     self.selected_count += 1
+                    self.selection_at = self.clock
                 else:
                     if (x, y) != (1610, 988):
                         raise AssertionError(f"unexpected next click {(x, y)}")
@@ -529,6 +579,24 @@ class PeakSession(SessionBase):
             self.phase = "reward_red"
         else:
             raise AssertionError(f"unexpected peak click {(x, y)} in {self.phase}")
+
+
+class PeakFromDailySession(PeakSession):
+    """A Peak run entered from the world: the workshop first shows Daily."""
+
+    def __init__(self):
+        super().__init__()
+        self.phase = "daily_start"
+        self.tags["daily_start"] = "peak_daily"
+
+    def click(self, x, y):
+        if self.phase == "daily_start":
+            SessionBase.click(self, x, y)
+            if (x, y) != (422, 124):
+                raise AssertionError(f"unexpected daily-to-peak click {(x, y)}")
+            self.phase = "menu"
+            return
+        super().click(x, y)
 
 
 class ScriptedSession(SessionBase):
@@ -688,6 +756,47 @@ class TestCoffeeEngine(unittest.TestCase):
             self.assertEqual(park[2], click[2])
             self.assertEqual(wait, ("sleep", 0.095, click[2]))
 
+    def test_fast_mode_waits_for_selection_instead_of_clicking_twice(self):
+        # The click reaches the game late and the indicator passes through a
+        # dim intermediate state.  A second press during either period would
+        # toggle the ingredient off.
+        session = FastSession(selection_delay=0.48, selection_animation=0.12)
+        with patch_vision(session), self.assertRaises(CoffeeExit):
+            CoffeeEngine(session).run("Fast")
+        self.assertEqual(session.cups_completed, 5)
+        self.assertEqual(session.rechallenge_count, 1)
+        self.assertEqual(session.next_clicks, 10)
+        self.assertEqual(session.tile_clicks, 20)
+        self.assertEqual(session.park_calls, 20)
+        self.assertEqual(session.sleeps.count(0.095), 20)
+        selection_logs = [line for line in session.logs if line.startswith("选择 ")]
+        self.assertEqual(len(selection_logs), 20)
+        self.assertEqual(session.logs.count("选择 0 [0, 3] []"), 5)
+        self.assertEqual(session.logs.count("选择 0 [0, 3] [0]"), 5)
+        self.assertEqual(session.logs.count("选择 1 [1, 4] []"), 5)
+        self.assertEqual(session.logs.count("选择 1 [1, 4] [1]"), 5)
+
+    def test_fast_mode_retries_a_lost_click_only_after_confirmation_grace(self):
+        session = FastSession(lost_tile_clicks=1)
+        with patch_vision(session), self.assertRaises(CoffeeExit):
+            CoffeeEngine(session).run("Fast")
+        self.assertEqual(session.cups_completed, 5)
+        self.assertEqual(session.rechallenge_count, 1)
+        self.assertEqual(session.lost_tile_clicks, 0)
+        self.assertEqual(session.tile_clicks, 21)
+        self.assertEqual(session.park_calls, 21)
+        self.assertEqual(session.sleeps.count(0.095), 21)
+        tile_positions = {(1505, 268), (1650, 268), (1505, 494), (1650, 494)}
+        tile_clicks = [
+            event[2]
+            for event in session.events
+            if event[0] == "click" and event[1] in tile_positions
+        ]
+        self.assertEqual(len(tile_clicks), 21)
+        # The first attempt never reached the game.  It is retried after the
+        # bounded confirmation window, not on the next video frame.
+        self.assertGreaterEqual(tile_clicks[1] - tile_clicks[0], 1.2)
+
     def test_fast_mode_red_cost_number_stops_before_claim_click(self):
         session = FastSession(red_cost=True)
         with patch_vision(session), self.assertRaises(CoffeeExit) as caught:
@@ -744,6 +853,46 @@ class TestCoffeeEngine(unittest.TestCase):
             self.assertIn(expected, session.logs)
         self.assertEqual(session.keys_down, [])
         self.assertEqual(session.presses, [])
+
+    def test_peak_start_from_daily_tab_switches_once_and_runs(self):
+        session = PeakFromDailySession()
+        with patch_vision(session), self.assertRaises(CoffeeExit) as caught:
+            CoffeeEngine(session).run("Peak")
+        self.assertEqual(
+            str(caught.exception),
+            "体力不足，不再领取，已停止。共领奖 1 次，峰值营业完成 1 局",
+        )
+        self.assertEqual(session.starts, 2)
+        self.assertEqual(
+            session.clicks,
+            [
+                (422, 124),
+                (1645, 940),
+                (960, 860),
+                (422, 124),
+                (1645, 940),
+                (1298, 988),
+                (1213, 988),
+            ],
+        )
+        self.assertIn("切换到峰值营业", session.logs)
+        self.assertGreaterEqual(session.logs.count("已回到峰值营业页面"), 2)
+        self.assertEqual(session.logs.count("峰值营业，第 1 局"), 1)
+        self.assertEqual(session.logs.count("峰值营业，第 2 局"), 1)
+
+    def test_peak_switch_timeout_stops_without_repeating_the_tab_click(self):
+        session = RuleSession("daily", {"daily": 0.99})
+        with patch_vision(session), self.assertRaises(CoffeeExit) as caught:
+            CoffeeEngine(session).run("Peak")
+        self.assertEqual(
+            str(caught.exception), "切换峰值营业超时，请确认已解锁峰值营业"
+        )
+        self.assertEqual(session.clicks, [(422, 124)])
+        self.assertEqual(session.saves, [("daily", "peak_state")])
+        self.assertEqual(session.sleeps.count(0.6), 1)
+        elapsed = session.clock - 1000.0
+        self.assertGreater(elapsed, 6.0)
+        self.assertLess(elapsed, 6.4)
 
     def test_peak_requires_open_peak_menu_before_start(self):
         session = RuleSession("blank")

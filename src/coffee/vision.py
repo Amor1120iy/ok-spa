@@ -122,14 +122,29 @@ def order(a, step):
 
 
 def selected(a, step):
-    """Return the indices of visibly selected ingredient tiles."""
+    """Return the indices of visibly selected ingredient tiles.
+
+    A click can leave the selection indicator between its blank and checked
+    states.  Returning ``None`` for that animation is important: treating it
+    as "not selected" makes the caller click the same tile again, which
+    toggles the ingredient back off.  Only a stable, fully drawn indicator is
+    reported as selected.
+    """
     out = []
     for j in range(6 + step):
         x, y = tile(j)
         x += 44
         y -= 43
-        if (a[y - 8 : y + 8, x - 8 : x + 8, 1] > 145).sum() > 30:
+        # The selection ring/check box is neutral bright; the 28x28 window
+        # matches the reference recording calibration.  An empty control has
+        # fewer than 50 such pixels, a finished one at least 205.
+        count = int(
+            (a[y - 14 : y + 14, x - 14 : x + 14, :3].min(axis=2) > 142).sum()
+        )
+        if count >= 205:
             out.append(j)
+        elif count > 50:
+            return None
     return out
 
 
