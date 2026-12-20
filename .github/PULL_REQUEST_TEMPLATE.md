@@ -2,7 +2,7 @@
 
 <!-- 简述要解决的问题、核心改动和必要的设计取舍；一个 PR 尽量聚焦一个议题。 / Briefly describe the problem, key changes, and trade-offs; keep each PR focused. -->
 
-Related issue: <!-- 例如 Closes #123；没有可删除此行 / e.g. Closes #123, or remove this line -->
+Related issue: <!-- 完整完成写 Closes #123，部分交付写 Part of #123；没有可删除此行 / e.g. Closes #123 when complete or Part of #123 for partial delivery; remove this line if none -->
 
 ## 验证情况 / Verification
 

@@ -11,6 +11,14 @@ Thank you for helping improve ok-spa. Whether you report a problem, improve the 
 - Keep each PR focused on one topic. Report or submit unrelated changes separately rather than mixing in broad formatting or refactoring.
 - Branch from the latest `main` and use a descriptive branch name such as `fix/cardgame-...`, `feat/ui-...`, or `docs/...`. Keep commits understandable.
 
+## Maintainer task cards and claiming
+
+- Maintainers may open well-scoped, independently deliverable work as a task-card Issue using the “维护任务卡 / Maintainer Task” form. Task cards carry the `任务` (task) and `可领取` (claimable) labels; the body records the priority, and maintainers add the matching `p0`, `p1`, or `p2` label. Regular bugs and feature requests still use their own forms and do not need a task card.
+- To claim a card, comment “认领” (claim) and state your expected first deliverable, such as “offline recognition and unit tests first”. If you cannot continue or need to pause, leave a comment so someone else can take over. There is no fixed claim deadline; maintainers adjust based on actual progress.
+- For a new feature without a task card, open a feature-request Issue first. Small fixes such as typos or broken links can go straight to a PR.
+- Keep each PR focused on one topic. Write `Closes #N` when the card is complete, or `Part of #N` for partial delivery, and use the PR template to report the checks actually run, the evidence boundary, and what remains uncovered. Keep offline tests and live-game verification separate; use the built-in MCP for real-game observation, test runs, and status queries as described in the [development documentation](docs/en/development.md).
+- Do not upload unmasked logs, full-frame screenshots, or recordings to task cards or PRs. When contributing recognition templates, follow the 16:9 sample and asset source/licensing rules in [AGENTS.md](AGENTS.md).
+
 ## Issues and PRs
 
 - For bugs, include the version, affected task or area, reproduction steps, and actual/expected behavior. For recognition or connection issues, also include relevant environment details such as the Windows version, game resolution and aspect ratio, and capture method. Upload logs or screenshots through the Issue form only after manually masking private information.
