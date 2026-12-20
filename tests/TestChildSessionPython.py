@@ -13,7 +13,8 @@ class TestChildSessionPython(unittest.TestCase):
         with patch.object(csp.os.path, 'isfile', return_value=True) as isfile:
             self.assertEqual(csp.pythonw_executable(), csp._PROJECT_VENV_PYTHONW)
         isfile.assert_called_once_with(csp._PROJECT_VENV_PYTHONW)
-        self.assertEqual(csp.project_venv_pythonw(), csp._PROJECT_VENV_PYTHONW)
+        with patch.object(csp.os.path, 'isfile', return_value=True):
+            self.assertEqual(csp.project_venv_pythonw(), csp._PROJECT_VENV_PYTHONW)
         expected_tail = os.path.join('.venv', 'Scripts', 'pythonw.exe').lower()
         self.assertTrue(csp._PROJECT_VENV_PYTHONW.lower().endswith(expected_tail))
 
