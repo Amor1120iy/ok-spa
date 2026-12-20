@@ -5,6 +5,13 @@ import unittest
 import numpy as np
 from PIL import Image
 
+from src.frame_geometry import (
+    CAPTURE_WITH_TITLE_BAR,
+    CLIENT_BOTTOM,
+    CLIENT_LEFT,
+    CLIENT_RIGHT,
+    CLIENT_TOP,
+)
 from src.screenshot_diagnostic import MASK_PRESETS
 from src.screenshot_privacy import (
     MASK_ENABLED_KEY,
@@ -114,6 +121,101 @@ class TestPrivacyPolicy(unittest.TestCase):
         self.assertEqual(masked_gray.mode, 'RGB')
         rows, cols = _uid_slices(160, 90)
         self.assertTrue(np.all(np.asarray(masked_gray)[rows, cols] == 0))
+
+
+class TestPrivacyLayoutFallback(unittest.TestCase):
+    def _barred(self, top=0, bottom=0, left=0, right=0, width=320, height=180):
+        frame = _noise(width, height)
+        if top:
+            frame[:top] = 0
+        if bottom:
+            frame[-bottom:] = 0
+        if left:
+            frame[:, :left] = 0
+        if right:
+            frame[:, -right:] = 0
+        return frame
+
+    def test_dark_edge_bands_replace_the_masked_copy_with_a_placeholder(self):
+        for bands in ({'top': 12}, {'bottom': 12}, {'left': 12}, {'right': 12}):
+            with self.subTest(bands=bands):
+                frame = self._barred(**bands)
+                original = frame.copy()
+                masked = mask_frame(frame)
+                self.assertEqual(masked.shape, frame.shape)
+                self.assertEqual(masked.dtype, np.uint8)
+                self.assertTrue(np.all(masked == 24), 'barred frame must not keep any pixels')
+                self.assertTrue(np.array_equal(frame, original), 'masking mutated the input')
+
+    def test_non_16_9_and_invalid_frames_use_a_placeholder(self):
+        frames = {
+            'wider': _noise(300, 160),
+            'taller': _noise(300, 200),
+            'small non-16:9': _noise(16, 10),
+            'all black': np.zeros((180, 320, 3), np.uint8),
+            'one channel': np.full((180, 320, 1), 200, np.uint8),
+            '2d': np.full((100, 160), 200, np.uint8),
+        }
+        for name, frame in frames.items():
+            with self.subTest(name=name):
+                original = frame.copy()
+                masked = mask_frame(frame)
+                self.assertEqual(masked.shape, frame.shape)
+                self.assertEqual(masked.dtype, frame.dtype)
+                self.assertTrue(np.all(masked == 24), 'unverified layout must be fully blank')
+                self.assertTrue(np.array_equal(frame, original))
+
+    def test_pil_placeholder_keeps_mode_and_becomes_opaque(self):
+        rgb = _noise(300, 160)
+        self.assertEqual(mask_frame(Image.fromarray(rgb)).mode, 'RGB')
+        self.assertTrue(np.all(np.asarray(mask_frame(Image.fromarray(rgb))) == 24))
+
+        rgba = Image.fromarray(np.dstack((rgb, np.full(rgb.shape[:2], 0, np.uint8))), 'RGBA')
+        masked_rgba = mask_frame(rgba)
+        self.assertEqual(masked_rgba.mode, 'RGBA')
+        array = np.asarray(masked_rgba)
+        self.assertTrue(np.all(array[..., :3] == 24))
+        self.assertTrue(np.all(array[..., 3] == 255), 'placeholder must be opaque')
+
+        gray = Image.fromarray(np.full((200, 300), 200, np.uint8), 'L')
+        masked_gray = mask_frame(gray)
+        self.assertEqual(masked_gray.mode, 'RGB')
+        self.assertTrue(np.all(np.asarray(masked_gray) == 24))
+
+    def test_known_title_bar_capture_is_masked_by_client_area(self):
+        height, width = CAPTURE_WITH_TITLE_BAR
+        frame = np.zeros((height, width, 3), np.uint8)
+        client = _noise(
+            CLIENT_RIGHT - CLIENT_LEFT,
+            CLIENT_BOTTOM - CLIENT_TOP,
+        )
+        frame[CLIENT_TOP:CLIENT_BOTTOM, CLIENT_LEFT:CLIENT_RIGHT] = client
+        original = frame.copy()
+        masked = mask_frame(frame)
+        self.assertTrue(np.array_equal(frame, original))
+        self.assertFalse(np.array_equal(masked, frame))
+
+        client_height = CLIENT_BOTTOM - CLIENT_TOP
+        client_width = CLIENT_RIGHT - CLIENT_LEFT
+        rows, cols = _uid_slices(client_width, client_height)
+        client_rows = slice(CLIENT_TOP + rows.start, CLIENT_TOP + rows.stop)
+        client_cols = slice(CLIENT_LEFT + cols.start, CLIENT_LEFT + cols.stop)
+        self.assertTrue(np.all(masked[client_rows, client_cols] == 0))
+        expected = original.copy()
+        expected[client_rows, client_cols] = 0
+        self.assertTrue(np.array_equal(masked, expected))
+
+        # A dark band inside the client area means the ratio is no longer trusted.
+        barred = frame.copy()
+        barred[CLIENT_BOTTOM - 20:CLIENT_BOTTOM, CLIENT_LEFT:CLIENT_RIGHT] = 0
+        self.assertTrue(np.all(mask_frame(barred) == 24))
+
+    def test_disabled_switch_returns_the_original_even_for_unverified_frames(self):
+        frame = self._barred(top=12)
+        disabled = {MASK_ENABLED_KEY: False}
+        self.assertIs(mask_frame(frame, disabled), frame)
+        image = Image.fromarray(frame)
+        self.assertIs(mask_frame(image, disabled), image)
 
 
 class TestPrivacyInstall(unittest.TestCase):

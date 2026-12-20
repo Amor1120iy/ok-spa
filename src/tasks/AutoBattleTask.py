@@ -15,6 +15,7 @@ from src.diagnostic_log import record_diagnostic
 from src.held_inputs import register_pause_listener
 from src.runtime_clock import active_monotonic
 from src.tasks.GameTriggerTask import GameTriggerTask
+from src.tasks.fresh_frame import FreshFrameMixin
 from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
 
@@ -31,7 +32,7 @@ _DEFAULT_HUD_THRESHOLD = 0.55
 _LOCK_SESSION_GAP_SECONDS = 5.0
 
 
-class AutoBattleTask(ForegroundGuard, GameTriggerTask):
+class AutoBattleTask(FreshFrameMixin, ForegroundGuard, GameTriggerTask):
     """Trigger task: lock a target and hold left click during simplified combat.
 
     The fixed simplified-combat HUD gates every new attack.  On a new combat

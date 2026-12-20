@@ -111,14 +111,14 @@ The Notification page groups delivery providers into separate cards: system tray
 
 ## Screenshot and notification privacy mask
 
-The **Screenshot Privacy** section on the Settings page controls images saved or sent outside the game-recognition path. `Mask Private Info in Screenshots` is on by default; when enabled, it covers only the bottom-left UID area with solid black, with no other region options. Masking never changes the original frame used for game recognition.
+The **Screenshot Privacy** section on the Settings page controls images saved or sent outside the game-recognition path. `Mask Private Info in Screenshots` is on by default; when enabled, it covers only the bottom-left UID area with solid black, with no other region options. Ratio-based masking is used only for a confirmed 16:9 game client view without dark edge bands (or ok-script's known title-bar capture, using its 1920×1080 client area). Other aspect ratios, frames with black bars or borders, nearly black frames, and layouts that cannot be confirmed are saved as a same-size opaque placeholder instead, so a shifted UID cannot slip outside the mask. Both masking and placeholders apply only to copies and never change the original frame used for game recognition.
 
 - Covered: automatic screenshots saved by ok-script, click screenshots, manual captures, MCP screenshots, and copies of images sent by task notifications to configured channels. Changes take effect on the next save or send without a restart.
 - Not covered: the original live recognition frame in memory, template images and annotations produced by template capture, run logs, event logs, JSON reports, and screenshots you save separately with other tools. Do not disable protection to capture recognition templates and then publish the unmasked templates or originals in a public issue.
 - With the master switch off, newly saved or sent images remain unmasked. Missing settings or an invalid switch value conservatively fall back to masking on; if you deliberately turned the master switch off, it is not turned back on automatically.
 - The offline screenshot diagnosis tool has its own mask arguments (it paints only the `uid` region black by default, and also accepts custom relative rectangles on the command line) and is separate from this global setting; see [Development and Release](development.md#offline-screenshot-diagnosis).
 
-The UID box is calibrated from real 16:9 captures and covers only the bottom-left UID text with a small margin; unusual resolutions, custom layouts, or cropped images can still contain other private information. Review screenshots, logs, and reports manually before posting them, and do not rely on automatic masking alone.
+The UID box is calibrated from real 16:9 captures and covers only the bottom-left UID text with a small margin; chat, nicknames, or other content outside the box, plus logs, reports, and template capture, can still contain private information. Review screenshots, logs, and reports manually before posting them, and do not rely on automatic masking alone.
 
 ## Templates and groups
 
