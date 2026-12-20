@@ -1732,12 +1732,6 @@ msgstr "Queue entry dungeon"
 msgid "Queue entry runs"
 msgstr "Queue entry runs"
 
-msgid "Move entry up"
-msgstr "Move entry up"
-
-msgid "Move entry down"
-msgstr "Move entry down"
-
 msgid "Remove entry"
 msgstr "Remove entry"
 

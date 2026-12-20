@@ -1494,12 +1494,6 @@ msgstr "Queue entry dungeon"
 msgid "队列条目的场数"
 msgstr "Queue entry runs"
 
-msgid "上移条目"
-msgstr "Move entry up"
-
-msgid "下移条目"
-msgstr "Move entry down"
-
 msgid "删除条目"
 msgstr "Remove entry"
 

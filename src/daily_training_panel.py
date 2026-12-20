@@ -168,6 +168,7 @@ class DailyTrainingOptions(QWidget):
             _tr("编辑队列…", "Edit queue…"), variant="subtle", size="small", parent=queue_row)
         self.queue_button.setObjectName("trainingQueueButton")
         self.queue_button.setAccessibleName(_tr("编辑历练队列", "Edit training queue"))
+        self.queue_button._ok_no_hover_help = True
         self.queue_button.clicked.connect(self._edit_queue)
         queue_layout.addWidget(self.queue_summary, 1)
         queue_layout.addWidget(self.queue_button, 0)
@@ -224,6 +225,7 @@ class DailyTrainingOptions(QWidget):
             variant="subtle", size="small", parent=self,
         )
         self.pending_button.setObjectName("trainingPendingButton")
+        self.pending_button._ok_no_hover_help = True
         self.pending_button.clicked.connect(self._open_pending_review)
         pending_row = QWidget(self)
         pending_row.setObjectName("trainingPendingRow")
@@ -246,10 +248,10 @@ class DailyTrainingOptions(QWidget):
                 "Repair or restore that file; do not delete it.",
             ))
             self.pending_button.setText(_tr("处理待核记录…", "Review pending records…"))
-            self.pending_button.setToolTip(_tr(
+            pending_help = _tr(
                 "打开待核记录窗口查看损坏文件的信息与保留的副本路径。",
                 "Open the pending-record window for the damaged file's details and preserved copy path.",
-            ))
+            )
         elif count:
             self.pending_label.setText(_tr(
                 f"{count} 条待核记录，历练领取已暂停；请进入游戏核对后逐条归档。",
@@ -258,18 +260,24 @@ class DailyTrainingOptions(QWidget):
             ))
             self.pending_button.setText(_tr(
                 f"查看并归档（{count}）…", f"Review and archive ({count})…"))
-            self.pending_button.setToolTip(_tr(
+            pending_help = _tr(
                 "查看待核扣费记录，并在核对游戏内精力与奖励后逐条归档。"
                 "归档只解除阻断，不会补记或恢复预算。",
                 "Review pending charge records and archive them one by one after checking "
                 "stamina and rewards in game. Archiving only clears the block; it does not "
                 "restore the budget.",
-            ))
+            )
         else:
             self.pending_label.setText(_tr("没有待核记录。", "No pending records."))
             self.pending_button.setText(_tr("待核记录", "Pending records"))
-            self.pending_button.setToolTip(_tr(
-                "查看已归档的扣费记录。", "View archived charge records."))
+            pending_help = _tr(
+                "查看已归档的扣费记录。", "View archived charge records.")
+        # Direct buttons stay silent on hover; the question-mark HelpCues are
+        # the only controls that open explanatory cards. Keep the same text
+        # available to screen readers without a hover tooltip.
+        self.pending_button.setToolTip("")
+        self.pending_button.setAccessibleName(
+            f"{self.pending_button.text()}. {pending_help}")
 
     def _open_pending_review(self) -> None:
         dialog = PendingReviewDialog(self, ledger=self._ledger)

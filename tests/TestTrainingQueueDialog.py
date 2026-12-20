@@ -34,8 +34,9 @@ class TestTrainingQueueDialog(unittest.TestCase):
         self.assertEqual(len(dialog.rows()), 1)
         self.assertTrue(dialog.empty_label.isHidden())
         row = dialog.rows()[0]
-        self.assertTrue(row.up_button.isEnabled() is False)
-        self.assertTrue(row.down_button.isEnabled() is False)
+        self.assertFalse(hasattr(row, "up_button"))
+        self.assertFalse(hasattr(row, "down_button"))
+        self.assertTrue(row.drag_handle.isEnabled())
         self.assertEqual(row.category_combo.currentText(), categories[0])
         self.assertEqual(
             [row.dungeon_combo.itemText(i) for i in range(row.dungeon_combo.count())],
@@ -64,6 +65,9 @@ class TestTrainingQueueDialog(unittest.TestCase):
     def test_add_limit_reorder_and_remove_rows(self):
         from src.training_queue_dialog import TrainingQueueDialog
         from src import training_options, training_queue
+        from PySide6.QtCore import QEvent, QPoint, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
         categories = training_options.SUPPORTED_CATEGORIES
         items = [
             _queue_item(categories[index % len(categories)],
@@ -73,30 +77,57 @@ class TestTrainingQueueDialog(unittest.TestCase):
         ]
         dialog = TrainingQueueDialog(items=items)
         self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        self.app.processEvents()
         self.assertEqual(dialog.items(), items)
         self.assertEqual([row.position_label.text() for row in dialog.rows()],
                          ["1", "2", "3"])
-        self.assertTrue(dialog.rows()[0].up_button.isEnabled() is False)
-        self.assertTrue(dialog.rows()[-1].down_button.isEnabled() is False)
 
-        # Moving changes execution order and renumbers the rows.
-        dialog.rows()[2].up_button.click()
-        self.app.processEvents()
-        self.assertEqual(dialog.items(), [items[0], items[2], items[1]])
+        # Dragging the last grip above the first row reorders inline.
+        dragged = dialog.rows()[2]
+        handle = dragged.drag_handle
+        press = handle.mapToGlobal(QPoint(handle.width() // 2, handle.height() // 2))
+        self.assertTrue(dialog.start_drag(dragged, press))
+        self.assertIsNotNone(dialog._drag_proxy)
+        self.assertIsNotNone(dragged.graphicsEffect())
+        top = dialog.rows()[0]
+        target_y = (top.y() + 2 - dragged.height() // 2 + dialog._drag_offset)
+        dialog.move_drag(dragged, dialog.host.mapToGlobal(QPoint(20, int(target_y))))
+        self.assertEqual(dialog.items(), [items[2], items[0], items[1]])
         self.assertEqual([row.position_label.text() for row in dialog.rows()],
                          ["1", "2", "3"])
-        self.assertTrue(dialog.rows()[2].down_button.isEnabled() is False)
-        self.assertTrue(dialog.rows()[2].up_button.isEnabled())
-        self.assertTrue(dialog.rows()[0].up_button.isEnabled() is False)
-        # The first row cannot move above the top or the last below the bottom.
-        dialog.rows()[0].up_button.click()
-        dialog.rows()[-1].down_button.click()
-        self.assertEqual(dialog.items(), [items[0], items[2], items[1]])
+        dialog.finish_drag(commit=True)
+        self.assertIsNone(dialog._drag_proxy)
+        self.assertIsNone(dragged.graphicsEffect())
+        self.assertEqual(dialog.items(), [items[2], items[0], items[1]])
+
+        # Cancelling a drag restores the order from before the press.
+        first = dialog.rows()[0]
+        press = first.drag_handle.mapToGlobal(QPoint(12, 15))
+        self.assertTrue(dialog.start_drag(first, press))
+        last = dialog.rows()[-1]
+        target_y = last.y() + last.height() + 10 - first.height() // 2 + dialog._drag_offset
+        dialog.move_drag(first, dialog.host.mapToGlobal(QPoint(20, int(target_y))))
+        self.assertEqual(dialog.items(), [items[0], items[1], items[2]])
+        dialog.finish_drag(commit=False)
+        self.assertEqual(dialog.items(), [items[2], items[0], items[1]])
+        self.assertEqual(dialog._ordered_rows(), dialog.rows())
+
+        # The focused grip keeps keyboard reordering as an accessible fallback.
+        row = dialog.rows()[1]
+        for key, expected in (
+            (Qt.Key.Key_Up, [items[0], items[2], items[1]]),
+            (Qt.Key.Key_Down, [items[2], items[0], items[1]]),
+        ):
+            QApplication.sendEvent(row.drag_handle, QKeyEvent(
+                QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+            self.app.processEvents()
+            self.assertEqual(dialog.items(), expected)
 
         dialog.rows()[1].remove_button.click()
         self.app.processEvents()
         self.assertEqual(len(dialog.rows()), 2)
-        self.assertEqual(dialog.items(), [items[0], items[1]])
+        self.assertEqual(dialog.items(), [items[2], items[1]])
         self.assertEqual([row.position_label.text() for row in dialog.rows()], ["1", "2"])
 
         while len(dialog.rows()) < training_queue.QUEUE_MAX_ITEMS:
@@ -111,6 +142,25 @@ class TestTrainingQueueDialog(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(dialog.rows()), training_queue.QUEUE_MAX_ITEMS - 1)
         self.assertTrue(dialog.add_button.isEnabled())
+
+    def test_direct_controls_do_not_open_hover_cards(self):
+        from src.training_queue_dialog import TrainingQueueDialog
+        from src.hover_help import _uses_native_tooltip
+        from src import training_options
+        category = training_options.SUPPORTED_CATEGORIES[0]
+        item = _queue_item(category, training_options.dungeons_in(category)[0], 1)
+        dialog = TrainingQueueDialog(items=[item])
+        self.addCleanup(dialog.deleteLater)
+        row = dialog.rows()[0]
+        controls = (
+            row.drag_handle, row.category_combo, row.dungeon_combo,
+            row.rounds_input, row.remove_button,
+            dialog.add_button, dialog.cancel_button, dialog.ok_button,
+        )
+        for control in controls:
+            self.assertTrue(_uses_native_tooltip(control), control.objectName())
+            self.assertEqual(control.toolTip(), "")
+        self.assertIn("拖动排序", row.drag_handle.accessibleName())
 
     def test_empty_state_complete_clear_and_invalid_notice(self):
         from src.training_queue_dialog import TrainingQueueDialog

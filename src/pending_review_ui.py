@@ -336,20 +336,23 @@ class PendingReviewDialog(QDialog):
             variant="secondary", size="small", parent=card,
         )
         button.setObjectName(f"pendingArchive_{record.get('id', '')}")
+        button._ok_no_hover_help = True
+        button.setToolTip("")
         if running:
             button.setEnabled(False)
-            button.setToolTip(_tr(
+            archive_help = _tr(
                 "任务运行期间不能归档；请先停止任务后重试。",
                 "Records cannot be archived while a task is running; stop it and try again.",
-            ))
+            )
         else:
-            button.setToolTip(_tr(
+            archive_help = _tr(
                 "仅在进入游戏核对精力与奖励后使用。归档只解除此条记录的阻断。",
                 "Use only after checking stamina and rewards in the game. This clears only this record's block.",
-            ))
+            )
             record_id = str(record.get("id"))
             button.clicked.connect(
                 lambda _checked=False, rid=record_id, edit=note: self._on_archive(rid, edit.text()))
+        button.setAccessibleName(f"{button.text()}. {archive_help}")
         self.archive_buttons[str(record.get("id"))] = button
         row.addWidget(button)
         layout.addLayout(row)
