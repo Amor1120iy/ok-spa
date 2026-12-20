@@ -110,6 +110,14 @@ class AutoDailyTask(AutoEstateTask):
                                          "never switch billing.",
             "Training Combat Timeout (s)": "Maximum seconds per fight before releasing the "
                                            "held mouse button and stopping (30–900).",
+            "Training Reserved Stamina": "Stamina kept aside for other activities (0–240, "
+                                         "default 0). When above zero, Training never uses the "
+                                         "result page's Retry button: after each verified "
+                                         "receipt it exits to the world HUD, re-enters the "
+                                         "training list and reads the actual balance before "
+                                         "another battle. A balance equal to the reserve is not "
+                                         "enough to enter, and the reserve is never spent. 0 "
+                                         "keeps the previous behaviour.",
         })
         # Plan-internal fields stay hidden in task settings. The task itself is
         # kept in the executor for scheduling but is not shown as a manual card.
@@ -132,6 +140,7 @@ class AutoDailyTask(AutoEstateTask):
         # the controls inside the automated Daily runner's settings.
         for key in (*training_options.SELECTION_KEYS, "Run Auto Training",
                     "Training Mode", "Training Runs", "Training Claim Multiplier",
+                    training_options.TRAINING_RESERVED_STAMINA,
                     "Training Combat Timeout (s)"):
             self.config_type.setdefault(key, {})["hidden"] = True
         self._last_estate_run = None
@@ -162,6 +171,13 @@ class AutoDailyTask(AutoEstateTask):
                     <= value
                     <= training_options.TRAINING_RUNS_MAX):
                 return "Training Runs must be an integer from 1 to 99."
+            return None
+        if key == training_options.TRAINING_RESERVED_STAMINA:
+            if (isinstance(value, bool) or not isinstance(value, int)
+                    or not training_options.TRAINING_RESERVED_STAMINA_MIN
+                    <= value
+                    <= training_options.TRAINING_RESERVED_STAMINA_MAX):
+                return "Training Reserved Stamina must be an integer from 0 to 240."
             return None
         if key == "Training Combat Timeout (s)":
             if (isinstance(value, bool) or not isinstance(value, (int, float))
@@ -343,12 +359,16 @@ class AutoDailyTask(AutoEstateTask):
             combat_timeout=float(self.config.get(
                 "Training Combat Timeout (s)",
                 training_options.TRAINING_DEFAULTS["Training Combat Timeout (s)"],
+            )),
+            reserve=int(self.config.get(
+                training_options.TRAINING_RESERVED_STAMINA,
+                training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
             )))
         report = runner.run()
         if report.outcome == "not_applicable":
             return report, None
         status = ("failed" if report.outcome == "failed"
-                  else report.outcome if report.outcome in ("completed", "partial", "stopped")
+                  else report.outcome if report.outcome in ("completed", "partial", "stopped", "blocked")
                   else "failed")
         reasons = ({"training": str(report.reason)}
                    if status != "completed" and report.reason else {})

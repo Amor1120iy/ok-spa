@@ -7,13 +7,18 @@ unlocked difficulty → battle → reward multiplier → receipt.  Every transit
 is confirmed on fresh frames by :mod:`src.training_flow`.
 
 Each claim is verified by its receipt and :class:`TrainingBudget` decides
-single/double rewards and when to stop.  No stamina refill, team change or
-weekly-boss flow is performed.
+single/double rewards and when to stop.  Before a claim click is sent the
+planned charge is written to a durable pending ledger (:mod:`src.pending_charges`);
+a click whose receipt cannot be verified blocks later training until the
+player checks the game and archives that single record.  No stamina refill,
+team change or weekly-boss flow is performed.
 """
 from dataclasses import dataclass, field
 
 from src.daily_rewards import (STOPPED_MESSAGE, DailyRewardsRunner, RewardsError,
                                RewardsReport)
+from src.pending_charges import (PendingChargeError, PendingChargeLedger,
+                                 default_ledger)
 from src.task_control import is_task_cancel, task_is_disabled
 from src.training_budget import TrainingBudget, TrainingBudgetError
 from src.training_flow import TrainingFlow, TrainingSkip
@@ -27,6 +32,7 @@ class TrainingReport(RewardsReport):
     requested_runs: int = 0
     confirmed_runs: int = 0
     confirmed_points: int = 0
+    reserved_stamina: int = 0
     started_battles: int = 0
     notes: list[str] = field(default_factory=list)
 
@@ -37,7 +43,8 @@ def training_report_text(report):
         lines.append(f"Dungeon: {report.dungeon}.")
     lines += [
         f"Mode: {report.mode}; rounds requested={report.requested_runs}, "
-        f"verified={report.confirmed_runs}; stamina spent={report.confirmed_points}.",
+        f"verified={report.confirmed_runs}; stamina spent={report.confirmed_points}; "
+        f"reserved stamina={report.reserved_stamina}.",
         f"Receipts verified: {'yes' if report.claim_confirmed else 'no'}; "
         f"returned to world HUD: {'yes' if report.returned_home else 'no'}.",
     ]
@@ -53,8 +60,8 @@ class TrainingRunner(DailyRewardsRunner):
     SECTION_LABELS = {"training": "auto_training"}
 
     def __init__(self, session, *, mode="until_empty", limit_runs=3, multiplier="auto",
-                 unit=30, dungeon=None, combat_timeout=270.0, poll=.20,
-                 stability_timeout=8.0):
+                 unit=30, reserve=0, dungeon=None, combat_timeout=270.0, poll=.20,
+                 stability_timeout=8.0, journal=None):
         task = getattr(session, "task", None)
         if task is None:
             raise ValueError("TrainingRunner needs a session with a task for input and OCR")
@@ -67,7 +74,8 @@ class TrainingRunner(DailyRewardsRunner):
         super().__init__(session, reader=TrainingReader(task=task),
                          stability_timeout=stability_timeout, poll=.35,
                          sections=("training",))
-        self.budget = TrainingBudget(mode, limit_runs, multiplier, 30)
+        self.budget = TrainingBudget(mode, limit_runs, multiplier, 30, reserve=reserve)
+        self.journal = journal if journal is not None else default_ledger()
         self.combat_timeout = float(combat_timeout)
         self.poll = float(poll)
         self._active_claim = None
@@ -91,12 +99,29 @@ class TrainingRunner(DailyRewardsRunner):
         except Exception:
             pass
 
+    def _pending_block_reason(self, snapshot):
+        if snapshot.corrupt:
+            backup = f"；损坏副本：{snapshot.backup}" if snapshot.backup else ""
+            return (
+                "待核记录文件无法安全读取，已停止历练领取，未发送任何点击。"
+                f"{snapshot.error}{backup}。请先恢复或修复该文件；不要直接删除它。"
+            )
+        count = len(snapshot.pending)
+        if not count:
+            return ""
+        return (
+            f"存在 {count} 条待人工核对的扣费记录，已停止历练领取，未发送任何点击。"
+            "请进入游戏核对实际精力与奖励，再在 任务设置 → 历练 → 待核记录 中逐条归档；"
+            "归档不会补记或恢复预算。"
+        )
+
     def _settle_receipt(self, charge, available_before_claim):
         receipt = TrainingReceipt(points=charge.points, runs=charge.runs, doubled=charge.doubled)
         try:
             self.report.claim_confirmed = True
-            self._active_claim = None
+            active_claim = self._active_claim
             self.budget.settle(receipt)
+            self._active_claim = None
         except TrainingBudgetError as exc:
             self._uncertain("training receipt could not be recorded")
             raise RewardsError(
@@ -104,6 +129,20 @@ class TrainingRunner(DailyRewardsRunner):
                 "no retry is allowed.", code="training_receipt_store") from exc
         self.report.confirmed_runs = self.budget.confirmed_runs
         self.report.confirmed_points = self.budget.confirmed_points
+        record_id = active_claim.get("record_id") if isinstance(active_claim, dict) else None
+        if record_id:
+            try:
+                if not self.journal.settle(record_id):
+                    self._note(
+                        f"Training · receipt verified, but pending record {record_id} "
+                        "was no longer in the ledger.")
+            except PendingChargeError as exc:
+                # The receipt is real and the in-memory budget was advanced.
+                # The on-disk record stays pending and will block the next run
+                # until the player archives it; never hide this failure.
+                self._note(
+                    f"Training · receipt verified, but pending record {record_id} "
+                    f"could not be archived ({exc}); it still blocks later training.")
         self._note(
             f"Training · receipt verified: {receipt.runs} run(s), {receipt.points} stamina"
             f"{' (2x)' if receipt.doubled else ''}; "
@@ -143,9 +182,31 @@ class TrainingRunner(DailyRewardsRunner):
                 if verified.energy is None or not (baseline <= verified.energy <= 240):
                     raise RuntimeError("领奖前复核精力低于基线或超过上限")
                 verified_energy = verified.energy
+                # Write-ahead: this durable record must be on disk before the
+                # click below.  If the write raises, confirm_claim never sends
+                # the click and the budget is abandoned as unconfirmed.
+                record = self.journal.begin(
+                    "training",
+                    task="auto_training",
+                    detail={
+                        "mode": self.budget.mode,
+                        "dungeon": self.selected_dungeon,
+                        "runs": charge.runs,
+                        "points": charge.points,
+                        "doubled": charge.doubled,
+                        "energy_before": baseline,
+                        "energy_verified": verified.energy,
+                    },
+                    expected={
+                        "runs": charge.runs,
+                        "points": charge.points,
+                        "doubled": charge.doubled,
+                    },
+                )
                 self._active_claim = {
                     "section": "training",
                     "label": f"{charge.runs} run(s)" + (" (2x)" if charge.doubled else ""),
+                    "record_id": record["id"],
                 }
 
             self.flow.confirm_claim(claim, on_verified=authorize)
@@ -155,6 +216,10 @@ class TrainingRunner(DailyRewardsRunner):
             raise
         except Exception as exc:
             self.budget.abandon_unconfirmed()
+            if isinstance(exc, PendingChargeError):
+                raise RewardsError(
+                    f"待核记录未能安全写入，未发送领取点击：{exc}",
+                    code="pending_store") from exc
             if (is_task_cancel(exc)
                     or task_is_disabled(getattr(self.session, "task", None))):
                 self._uncertain(f"training claim stopped during {type(exc).__name__}")
@@ -168,6 +233,17 @@ class TrainingRunner(DailyRewardsRunner):
             raise RewardsError(
                 f"Training claim click raised {type(exc).__name__}; "
                 "no retry is allowed.", code="send_error") from exc
+        active = self._active_claim
+        if isinstance(active, dict) and active.get("record_id"):
+            try:
+                self.journal.mark_dispatched(active["record_id"])
+            except PendingChargeError as exc:
+                # The click was already sent; keep the pending record and let
+                # receipt verification decide.  A stale "prepared" phase is
+                # still fail-closed and asks the player to check the game.
+                self._note(
+                    "Training · pending record dispatch state could not be updated "
+                    f"({exc}); receipt verification continues.")
         try:
             result = self.flow.wait(
                 {"result"}, 14, reason="未确认历练结算页，不再重试。",
@@ -202,36 +278,63 @@ class TrainingRunner(DailyRewardsRunner):
                 "领奖已核验，但退出结算后未确认回到世界主界面；停止继续操作。",
                 code="training_exit")
 
+    def _leave_panel(self):
+        """Close the training panel after reading its balance."""
+        end_view = self.flow.leave_panel_to_world()
+        self.report.returned_home = end_view.page == "world"
+        if not self.report.returned_home:
+            raise RewardsError(
+                "已核对历练余额，但退出历练面板后未确认回到世界主界面；停止继续操作。",
+                code="training_exit")
+
     def run(self):
         self.report = TrainingReport(
             mode=self.budget.mode,
             requested_runs=self.budget.limit_runs if self.budget.mode == "fixed" else 0,
-            dungeon=self.selected_dungeon)
+            dungeon=self.selected_dungeon,
+            reserved_stamina=self.budget.reserve)
         self._active_claim = None
         self._started_input = False
         error = None
         try:
+            snapshot = self.journal.snapshot()
+            block_reason = self._pending_block_reason(snapshot)
+            if block_reason:
+                raise RewardsError(block_reason, code="pending_review")
             self._check()
             list_view = self.flow.goto_list()
             baseline = list_view.energy
             retry_from = None
+            in_panel = True
             for _ in range(99):
                 self._check()
                 charge = self.budget.next_charge(baseline)
                 if charge is None:
                     if retry_from is not None:
                         self._exit_result(retry_from)
+                        retry_from = None
+                        in_panel = False
+                    if in_panel and self.budget.reserve > 0:
+                        self._leave_panel()
+                        in_panel = False
                     if not self.budget.finished(baseline):
                         raise RewardsError(
                             f"Training target not reached: {self.budget.confirmed_runs} of "
                             f"{self.budget.limit_runs} run(s) verified; {baseline} stamina "
-                            "cannot pay the next selected bill; stopped before another fight.",
+                            f"cannot pay the next selected bill with {self.budget.reserve} reserved; "
+                            "stopped before another fight.",
                             code="training_budget")
                     if self.budget.confirmed_runs == 0:
                         self.report.returned_home = True
-                        self.report.reason = (
-                            "No affordable training run at the confirmed stamina reading; "
-                            "nothing was entered or claimed.")
+                        if self.budget.reserve > 0:
+                            self.report.reason = (
+                                f"Stamina {baseline} does not exceed the reserved "
+                                f"{self.budget.reserve} by enough for the selected bill; "
+                                "nothing was entered or claimed.")
+                        else:
+                            self.report.reason = (
+                                "No affordable training run at the confirmed stamina reading; "
+                                "nothing was entered or claimed.")
                     break
                 self._note(
                     f"Training · stamina {baseline}/240; planned {charge.runs} run(s), "
@@ -242,15 +345,36 @@ class TrainingRunner(DailyRewardsRunner):
                 except TrainingSkip as exc:
                     self.budget.abandon_unconfirmed()
                     raise RewardsError(str(exc), code="training_skip") from exc
+                if self.budget.reserve > 0:
+                    # With a stamina reserve the result page's Retry button is
+                    # never used.  Exit through the world HUD and re-read the
+                    # actual balance from the training list before planning
+                    # another battle; natural recovery may have raised it.
+                    self._exit_result(result)
+                    in_panel = False
+                    retry_from = None
+                    self._note(
+                        "Training · reserve enabled; re-reading stamina from the training "
+                        "list instead of using the Retry button")
+                    list_view = self.flow.goto_list()
+                    in_panel = True
+                    baseline = list_view.energy
+                    self._note(
+                        f"Training · stamina re-read after receipt: {baseline}/240; "
+                        f"reserved {self.budget.reserve}/240")
+                    continue
                 if self.budget.finished(available_after):
                     self._exit_result(result)
+                    in_panel = False
                     break
                 if not self.budget.can_afford_next(available_after):
                     self._exit_result(result)
+                    in_panel = False
                     raise RewardsError(
                         f"Training target not reached: {self.budget.confirmed_runs} of "
                         f"{self.budget.limit_runs} run(s) verified; {available_after} stamina "
-                        "cannot pay the next selected bill; stopped before the next fight.",
+                        f"cannot pay the next selected bill with {self.budget.reserve} reserved; "
+                        "stopped before the next fight.",
                         code="training_budget")
                 self._note("Training · using the result page's retry button for the next planned run")
                 retry_from = result
@@ -277,6 +401,7 @@ class TrainingRunner(DailyRewardsRunner):
         else:
             self.report.reason = str(error)
             code = getattr(error, "code", "")
-            self.report.outcome = ("stopped" if code == "stopped"
+            self.report.outcome = ("blocked" if code == "pending_review"
+                                   else "stopped" if code == "stopped"
                                    else "partial" if self.report.confirmed_runs else "failed")
         return self.report

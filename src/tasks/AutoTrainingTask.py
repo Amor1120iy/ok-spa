@@ -47,7 +47,8 @@ class AutoTrainingTask(AutoDailyTask):
             "Foreground, Simplified Chinese UI and 16:9 only."
         )
         keys = (*training_options.SELECTION_KEYS, "Training Mode", "Training Runs",
-                "Training Claim Multiplier", "Training Combat Timeout (s)")
+                "Training Claim Multiplier", training_options.TRAINING_RESERVED_STAMINA,
+                "Training Combat Timeout (s)")
         # The standalone task should not show the daily switches or City Estate
         # options inherited from its runner helper parent.
         self.default_config = {key: self.default_config[key] for key in keys}

@@ -22,6 +22,7 @@ from src.foreground_click import (ForegroundClickError, click_training_point,
 from src.tasks.AutoDailyTask import AutoDailyTask
 from src.tasks.AutoTrainingTask import AutoTrainingTask
 from src.training import TrainingReport, TrainingRunner, training_report_text
+from src.pending_charges import PendingChargeLedger
 from src.training_options import (CHOOSE, NOT_SELECTED, SUPPORTED_CATEGORIES,
                                   TRAINING_DUNGEON_CATEGORY, dungeons_in)
 from src.training_budget import TrainingBudget, TrainingBudgetError, TrainingCharge
@@ -249,6 +250,27 @@ class TestTrainingBudget(unittest.TestCase):
         self.assertEqual(training_unit("告别与焚毁"), 60)
         self.assertEqual(training_unit("实战锻炼"), 30)
         self.assertEqual(training_group("告别与焚毁"), "重案回顾")
+
+    def test_reserve_is_never_spendable_and_an_equal_balance_never_enters(self):
+        for balance, expected in (
+                (30, None), (59, None),
+                (60, TrainingCharge(30, 1, False)),
+                (90, TrainingCharge(60, 1, True))):
+            probe = TrainingBudget("until_empty", multiplier="auto", reserve=30)
+            self.assertEqual(probe.next_charge(balance), expected)
+        budget = TrainingBudget("until_empty", multiplier="auto", reserve=30)
+        self.assertEqual(budget.next_charge(90), TrainingCharge(60, 1, True))
+        budget.settle(TrainingReceipt(60, 1, True))
+        self.assertTrue(budget.finished(30))
+        self.assertFalse(budget.finished(90))
+        self.assertIsNone(budget.next_charge(30))
+
+        fixed = TrainingBudget("fixed", limit_runs=2, multiplier="2x", reserve=30)
+        self.assertIsNone(fixed.next_charge(89))
+        self.assertEqual(fixed.next_charge(90), TrainingCharge(60, 1, True))
+        for invalid in (-1, 241, True, "30", 1.5):
+            with self.assertRaises(ValueError):
+                TrainingBudget(reserve=invalid)
 
 
 class TestTrainingReader(unittest.TestCase):
@@ -547,6 +569,10 @@ class _FakeTrainingFlow:
         self._record("exit_result", result.page)
         return Scene(self.exit_page)
 
+    def leave_panel_to_world(self):
+        self._record("leave_panel_to_world")
+        return Scene(self.exit_page)
+
     def _mouse_up(self):
         self.released = True
 
@@ -555,13 +581,15 @@ class TestTrainingRunnerGuard(unittest.TestCase):
     def test_runner_requires_a_chosen_dungeon(self):
         session = FakeSession(world(), task=FakeOcrTask([]))
         with self.assertRaises(ValueError):
-            TrainingRunner(session, stability_timeout=.03, poll=.001)
+            TrainingRunner(session, stability_timeout=.03, poll=.001,
+                           journal=PendingChargeLedger())
 
     def test_unconfirmed_entry_page_stops_without_input(self):
         session = FakeSession(world(), task=FakeOcrTask([]))
         flow = _FakeTrainingFlow([90], goto_error="未确认历练入口")
         runner = TrainingRunner(session, dungeon="实战锻炼",
-                                stability_timeout=.03, poll=.001)
+                                stability_timeout=.03, poll=.001,
+                                journal=PendingChargeLedger())
         runner.flow = flow
         report = runner.run()
         self.assertEqual(report.outcome, "failed")
@@ -574,12 +602,12 @@ class TestTrainingRunnerGuard(unittest.TestCase):
 
 class TestTrainingRunnerFlow(unittest.TestCase):
     def make_runner(self, flow, *, mode="until_empty",
-                    limit_runs=3, multiplier="auto"):
+                    limit_runs=3, multiplier="auto", reserve=0):
         session = FakeSession(world(), task=FakeOcrTask([]))
         runner = TrainingRunner(
             session, dungeon="实战锻炼", mode=mode, limit_runs=limit_runs,
-            multiplier=multiplier, stability_timeout=.03, poll=.001,
-            combat_timeout=12)
+            multiplier=multiplier, reserve=reserve, stability_timeout=.03, poll=.001,
+            combat_timeout=12, journal=PendingChargeLedger())
         runner.flow = flow
         return runner, session
 
@@ -755,6 +783,67 @@ class TestTrainingRunnerFlow(unittest.TestCase):
         self.assertEqual(session.keys, [])
         self.assertTrue(flow.released)
 
+    def test_reserve_exits_after_each_claim_and_rereads_instead_of_retrying(self):
+        flow = _FakeTrainingFlow([150, 90, 60, 30])
+        runner, session = self.make_runner(flow, reserve=30)
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertTrue(report.returned_home)
+        self.assertEqual(report.reserved_stamina, 30)
+        self.assertEqual((report.confirmed_runs, report.confirmed_points), (3, 150))
+        self.assertEqual(report.started_battles, 3)
+        names = [call[0] for call in flow.calls]
+        self.assertNotIn("retry", names)
+        self.assertEqual(names.count("exit_result"), 3)
+        self.assertEqual(names.count("enter"), 3)
+        self.assertEqual(names.count("goto_list"), 4)
+        self.assertEqual([call[1] for call in flow.calls if call[0] == "goto_list"],
+                         [150, 90, 60, 30])
+        self.assertEqual(flow.calls[-1], ("leave_panel_to_world",))
+        self.assertTrue(any("stamina re-read after receipt: 30/240" in note
+                            for note in report.notes))
+        self.assertEqual(session.clicks, [])
+        self.assertTrue(flow.released)
+
+    def test_reserve_uses_actual_balance_reread_after_a_battle(self):
+        # 90 with 30 reserved buys one doubled battle, not two.  The receipt
+        # estimate leaves 30; natural recovery before the re-read raises the
+        # actual balance to 60, which then pays one more single battle.
+        flow = _FakeTrainingFlow([90, 60, 30])
+        runner, _ = self.make_runner(flow, reserve=30)
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertEqual((report.confirmed_runs, report.confirmed_points), (2, 90))
+        self.assertEqual([call[1] for call in flow.calls if call[0] == "goto_list"],
+                         [90, 60, 30])
+        self.assertNotIn("retry", [call[0] for call in flow.calls])
+        self.assertIn(("enter", 30, 60, 12), flow.calls)
+        self.assertEqual(flow.calls[-1], ("leave_panel_to_world",))
+
+    def test_reserve_never_enters_when_balance_equals_the_reserve(self):
+        flow = _FakeTrainingFlow([30, 60])
+        runner, _ = self.make_runner(flow, reserve=30)
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertEqual((report.confirmed_runs, report.confirmed_points), (0, 0))
+        self.assertTrue(report.returned_home)
+        self.assertEqual(report.started_battles, 0)
+        self.assertEqual(flow.calls, [("goto_list", 30), ("leave_panel_to_world",)])
+
+    def test_reserve_fixed_target_partial_still_leaves_panel_and_reports_shortfall(self):
+        flow = _FakeTrainingFlow([150, 90, 30])
+        runner, _ = self.make_runner(flow, mode="fixed", limit_runs=3,
+                                     multiplier="2x", reserve=30)
+        report = runner.run()
+        self.assertEqual(report.outcome, "partial")
+        self.assertTrue(report.returned_home)
+        self.assertEqual((report.confirmed_runs, report.confirmed_points), (2, 120))
+        self.assertIn("Training target not reached: 2 of 3 run(s) verified", report.reason)
+        self.assertIn("30 stamina cannot pay the next selected bill with 30 reserved",
+                      report.reason)
+        self.assertEqual(flow.calls[-1], ("leave_panel_to_world",))
+        self.assertNotIn("retry", [call[0] for call in flow.calls])
+
 
 class _FakeClock:
     def __init__(self):
@@ -883,6 +972,23 @@ class TestTrainingFlowExit(unittest.TestCase):
         self.assertEqual(len(session.clicks), 1)
         self.assertEqual(session.keys, [])
         self.assertTrue(all(flag == (False, False) for flag in seen))
+
+    def test_leave_panel_closes_with_escape_only_and_confirms_world(self):
+        flow, session, seen = self.make_flow([
+            Scene("list", (1240, 145), energy=30), Scene("roam"), Scene("world"),
+        ])
+        end = flow.leave_panel_to_world()
+        self.assertEqual(end.page, "world")
+        self.assertEqual(session.keys, ["esc"])
+        self.assertEqual(session.clicks, [])
+        self.assertTrue(all(flag == (False, False) for flag in seen))
+
+    def test_leave_panel_never_presses_a_key_outside_the_training_panel(self):
+        flow, session, seen = self.make_flow([Scene("battle")])
+        with self.assertRaisesRegex(TrainingSkip, "未发送返回按键"):
+            flow.leave_panel_to_world()
+        self.assertEqual((session.keys, session.clicks), ([], []))
+        self.assertEqual(seen, [(False, False)])
 
     def test_reward_hud_without_a_marker_requests_bounded_camera_search(self):
         frame = reward_distance_frame((960, 540))
@@ -1950,6 +2056,7 @@ class TestAutoTrainingIntegration(unittest.TestCase):
             (TRAINING_DUNGEON_CATEGORY, SUPPORTED_CATEGORIES[0], "永恒与瞬息"),
             (SUPPORTED_CATEGORIES[0], dungeons_in(SUPPORTED_CATEGORIES[0])[0], "告别与焚毁"),
             ("Training Runs", 3, 0),
+            ("Training Reserved Stamina", 30, 241),
             ("Training Combat Timeout (s)", 300.0, 29),
         ):
             self.assertIsNone(task.validate_config(key, good))
@@ -2043,7 +2150,8 @@ class TestAutoTrainingTask(unittest.TestCase):
         self.assertEqual(task.name, "Auto Training")
         self.assertEqual(set(task.default_config), {
             TRAINING_DUNGEON_CATEGORY, *SUPPORTED_CATEGORIES, "Training Mode", "Training Runs",
-            "Training Claim Multiplier", "Training Combat Timeout (s)",
+            "Training Claim Multiplier", "Training Reserved Stamina",
+            "Training Combat Timeout (s)",
         })
         self.assertIn("Fixed Number of Runs", task.config_type["Training Mode"]["options"])
         self.assertIn("Auto", task.config_type["Training Claim Multiplier"]["options"])

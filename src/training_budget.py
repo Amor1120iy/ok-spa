@@ -19,17 +19,22 @@ class TrainingBudget:
     MODES = ("until_empty", "fixed")
     MULTIPLIERS = ("auto", "1x", "2x")
 
-    def __init__(self, mode="until_empty", limit_runs=3, multiplier="auto", unit=30):
+    def __init__(self, mode="until_empty", limit_runs=3, multiplier="auto", unit=30,
+                 reserve=0):
         if mode not in self.MODES or multiplier not in self.MULTIPLIERS:
             raise ValueError("Unknown training mode or multiplier")
         if isinstance(limit_runs, bool) or not isinstance(limit_runs, int) or not 1 <= limit_runs <= 99:
             raise ValueError("Training runs must be an integer from 1 to 99")
         if unit not in (30, 60):
             raise ValueError("Unsupported training unit stamina")
+        if (isinstance(reserve, bool) or not isinstance(reserve, int)
+                or not 0 <= reserve <= 240):
+            raise ValueError("Training stamina reserve must be an integer from 0 to 240")
         self.mode = mode
         self.limit_runs = limit_runs
         self.multiplier = multiplier
         self.unit = unit
+        self.reserve = reserve
         self.confirmed_runs = 0
         self.confirmed_points = 0
         self.pending = None
@@ -56,6 +61,11 @@ class TrainingBudget:
     def _plan(self, available):
         if isinstance(available, bool) or not isinstance(available, int) or not 0 <= available <= 240:
             raise TrainingBudgetError("Invalid stamina reading")
+        if available <= self.reserve:
+            # The reserve is never spendable, and a balance equal to it is
+            # already too low to enter another battle.
+            return None
+        spendable = available - self.reserve
         remaining = None if self.mode == "until_empty" else self.limit_runs - self.confirmed_runs
         if remaining is not None and remaining <= 0:
             return None
@@ -64,7 +74,7 @@ class TrainingBudget:
             # A doubled claim is still one battle and one completed run.  Use
             # it whenever the current balance can pay the doubled bill; an
             # unaffordable doubled bill falls back to a single one.
-            doubled = available >= double_cost
+            doubled = spendable >= double_cost
             points = double_cost if doubled else self.unit
         elif self.multiplier == "2x":
             # Explicit 2x never falls back to a single bill.
@@ -73,7 +83,7 @@ class TrainingBudget:
         else:
             doubled = False
             points = self.unit
-        if available < points:
+        if spendable < points:
             return None
         return TrainingCharge(points, 1, doubled)
 
@@ -104,4 +114,4 @@ class TrainingBudget:
         # Explicit 2x never falls back to a single bill.  In Auto mode the
         # minimum bill is one run, so a leftover 30 still gets claimed.
         minimum = self.unit * (2 if self.multiplier == "2x" else 1)
-        return available_after < minimum
+        return available_after - self.reserve < minimum

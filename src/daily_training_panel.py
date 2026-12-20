@@ -4,9 +4,11 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QWidget
 
-from ok.ui.qt.kit import ComboBox, Label, NumberBox
+from ok.ui.qt.kit import Button, ComboBox, Label, NumberBox
 from src import training_options
 from src.hover_help import HelpCue, merge_help
+from src.pending_charges import PendingChargeLedger, default_ledger
+from src.pending_review_ui import PendingReviewDialog
 from src.ui_text import tr as _tr
 
 
@@ -40,6 +42,15 @@ _FIELD_HELP = {
         "单场战斗的超时时间（秒）。",
         "Timeout for one battle, in seconds.",
     ),
+    "trainingReserve": (
+        "保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，"
+        "而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；"
+        "余额等于预留值时不入场。0 表示保持原有行为。",
+        "Stamina kept out of training (0–240). When above zero, each verified receipt "
+        "exits through the world HUD and re-reads the actual balance from the training "
+        "list instead of using Retry. A balance equal to the reserve never enters. "
+        "0 keeps the previous behaviour.",
+    ),
 }
 
 
@@ -65,10 +76,11 @@ class DailyTrainingOptions(QWidget):
 
     value_changed = Signal()
 
-    def __init__(self, config=None, parent=None):
+    def __init__(self, config=None, parent=None, ledger: PendingChargeLedger | None = None):
         super().__init__(parent)
         self.setObjectName("dailyTrainingOptions")
         self._config = config if config is not None else {}
+        self._ledger = ledger if ledger is not None else default_ledger()
         self._loading = False
         self._editing = False
         self._lock_reason = ""
@@ -135,6 +147,17 @@ class DailyTrainingOptions(QWidget):
         self.multiplier_combo.currentIndexChanged.connect(self._on_multiplier_changed)
         self._add_help_row(form, _tr("领奖倍率", "Rewards"), self.multiplier_combo)
 
+        self.reserve_input = NumberBox(
+            training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
+            training_options.TRAINING_RESERVED_STAMINA_MIN,
+            training_options.TRAINING_RESERVED_STAMINA_MAX,
+            5, 0, self,
+        )
+        self.reserve_input.setObjectName("trainingReserve")
+        self.reserve_input.setAccessibleName(_tr("预留精力", "Reserved stamina"))
+        self.reserve_input.valueChanged.connect(self._on_reserve_changed)
+        self._add_help_row(form, _tr("预留精力", "Reserve"), self.reserve_input)
+
         self.timeout_input = NumberBox(
             int(training_options.TRAINING_COMBAT_TIMEOUT_DEFAULT),
             training_options.TRAINING_COMBAT_TIMEOUT_MIN,
@@ -152,6 +175,70 @@ class DailyTrainingOptions(QWidget):
         )
         form.addRow("", self.note)
         self.note.hide()
+
+        self.pending_label = Label("", "secondary", self, word_wrap=True)
+        self.pending_label.setObjectName("trainingPendingStatus")
+        self.pending_button = Button(
+            _tr("待核记录", "Pending records"),
+            variant="subtle", size="small", parent=self,
+        )
+        self.pending_button.setObjectName("trainingPendingButton")
+        self.pending_button.clicked.connect(self._open_pending_review)
+        pending_row = QWidget(self)
+        pending_row.setObjectName("trainingPendingRow")
+        pending_layout = QHBoxLayout(pending_row)
+        pending_layout.setContentsMargins(0, 0, 0, 0)
+        pending_layout.setSpacing(8)
+        pending_layout.addWidget(self.pending_label, 1)
+        pending_layout.addWidget(self.pending_button, 0)
+        form.addRow("", pending_row)
+        self.pending_row = pending_row
+
+    def refresh_pending_status(self) -> None:
+        """Show whether a charge record is blocking the next training claim."""
+        snapshot = self._ledger.snapshot()
+        count = len(snapshot.pending)
+        if snapshot.corrupt:
+            self.pending_label.setText(_tr(
+                "待核记录文件无法读取，历练领取已暂停。请先修复或恢复该文件，不要直接删除。",
+                "The pending-record file cannot be read, so training claims are paused. "
+                "Repair or restore that file; do not delete it.",
+            ))
+            self.pending_button.setText(_tr("处理待核记录…", "Review pending records…"))
+            self.pending_button.setToolTip(_tr(
+                "打开待核记录窗口查看损坏文件的信息与保留的副本路径。",
+                "Open the pending-record window for the damaged file's details and preserved copy path.",
+            ))
+        elif count:
+            self.pending_label.setText(_tr(
+                f"{count} 条待核记录，历练领取已暂停；请进入游戏核对后逐条归档。",
+                f"{count} pending record(s); training claims are paused. "
+                "Check in game and archive each one.",
+            ))
+            self.pending_button.setText(_tr(
+                f"查看并归档（{count}）…", f"Review and archive ({count})…"))
+            self.pending_button.setToolTip(_tr(
+                "查看待核扣费记录，并在核对游戏内精力与奖励后逐条归档。"
+                "归档只解除阻断，不会补记或恢复预算。",
+                "Review pending charge records and archive them one by one after checking "
+                "stamina and rewards in game. Archiving only clears the block; it does not "
+                "restore the budget.",
+            ))
+        else:
+            self.pending_label.setText(_tr("没有待核记录。", "No pending records."))
+            self.pending_button.setText(_tr("待核记录", "Pending records"))
+            self.pending_button.setToolTip(_tr(
+                "查看已归档的扣费记录。", "View archived charge records."))
+
+    def _open_pending_review(self) -> None:
+        dialog = PendingReviewDialog(self, ledger=self._ledger)
+        dialog.records_changed.connect(self.refresh_pending_status)
+        dialog.exec()
+        self.refresh_pending_status()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.refresh_pending_status()
 
     def _add_help_row(self, form: QFormLayout, title: str, widget: QWidget) -> None:
         """Put a question-mark icon beside a field label; only it opens help."""
@@ -190,6 +277,7 @@ class DailyTrainingOptions(QWidget):
         enabled = bool(enabled)
         lock_reason = "" if enabled else str(reason or "")
         if self._editing == enabled and self._lock_reason == lock_reason:
+            self.refresh_pending_status()
             return
         self._editing = enabled
         self._lock_reason = lock_reason
@@ -249,6 +337,12 @@ class DailyTrainingOptions(QWidget):
             )))
             if int(self.timeout_input.value()) != timeout:
                 self.timeout_input.setValue(timeout)
+            reserve = int(config.get(
+                training_options.TRAINING_RESERVED_STAMINA,
+                training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
+            ))
+            if int(self.reserve_input.value()) != reserve:
+                self.reserve_input.setValue(reserve)
 
             _sync_enabled(self.category_combo, self._editing)
             _sync_enabled(self.dungeon_combo, self._editing and supported)
@@ -258,11 +352,13 @@ class DailyTrainingOptions(QWidget):
             _sync_visible(self._row_titles[self.runs_input], fixed)
             _sync_enabled(self.runs_input, self._editing and fixed)
             _sync_enabled(self.multiplier_combo, self._editing)
+            _sync_enabled(self.reserve_input, self._editing)
             _sync_enabled(self.timeout_input, self._editing)
             self.note.setText(self._note_text)
             self._sync_help_tips()
         finally:
             self._loading = False
+        self.refresh_pending_status()
 
     def _commit(self, key: str, value) -> None:
         if self._loading or not self._editing:
@@ -297,3 +393,6 @@ class DailyTrainingOptions(QWidget):
 
     def _on_timeout_changed(self, value) -> None:
         self._commit("Training Combat Timeout (s)", float(value))
+
+    def _on_reserve_changed(self, value) -> None:
+        self._commit(training_options.TRAINING_RESERVED_STAMINA, int(value))

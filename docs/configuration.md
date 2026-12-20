@@ -167,12 +167,13 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 | 路径 | 用途 |
 | --- | --- |
 | `configs/` | 应用设置、任务开关和进度等数据 |
+| `configs/recovery/` | 自动历练的待核扣费与归档记录；损坏时同目录保留 `pending_charges.corrupt.json`，详见[待核扣费记录](daily.md#pending-charges) |
 | `ok_templates/` | 模板图片、标注和模板分组 |
 | `reports/daily/` | 「日常任务」页的运行报告（启用并实际执行历练时包含该步结果），保留最近 30 份 |
 | `reports/training/` | 独立自动历练的运行报告，保留最近 30 份 |
 | `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有）；其中 `screenshots/error/` 专门保存异常停止时的错误截图 |
 | `logs/` | 运行日志、诊断记录（`ok-spa-diagnostics.jsonl`、`ok-spa-events.jsonl`）和开发调试信息 |
 
-领取类任务不会在 `configs/` 下写入跨运行的领取记录；如果某次运行提示[领取结果未确认](estate.md#claim-unconfirmed)，请先核对游戏内余额和奖励，再决定是否重新运行。`configs/cardgame/` 保存红藤卡牌的任务进度，需要重新开始时请阅读[暂停与重新开始](cardgame.md#pausing-and-restarting)。
+多数领取类任务不会在 `configs/` 下写入跨运行的领取记录；如果某次运行提示[领取结果未确认](estate.md#claim-unconfirmed)，请先核对游戏内余额和奖励，再决定是否重新运行。自动历练是例外：它在 `configs/recovery/pending_charges.json` 保留待核与已归档的扣费记录，不随任务配置重置，确认与归档方式见[待核扣费记录](daily.md#pending-charges)。`configs/cardgame/` 保存红藤卡牌的任务进度，需要重新开始时请阅读[暂停与重新开始](cardgame.md#pausing-and-restarting)。
 
 `configs/` 下可能出现 `*.corrupt-<时间>.json`，它们是读取到损坏配置时留下的原文件备份，可能包含个人设置，分享前请先检查。

@@ -1281,3 +1281,23 @@ class TrainingFlow:
             if str(exc) != reason:
                 raise
             return end
+
+    def leave_panel_to_world(self):
+        """Close the F2 training panel and confirm the world HUD.
+
+        Used only when a configured stamina reserve makes the runner re-read
+        the balance inside the training panel and then stop there.  Esc is a
+        pure panel-closing key: no option row, purchase button or retry button
+        is clicked.
+        """
+        view = self.sample()
+        for _ in range(4):
+            if view.page == "world":
+                return view
+            if view.page not in ("menu", "roam", "prep", "scroll", "list"):
+                raise TrainingSkip(f"当前页面不是可关闭的历练面板（{view.page}），未发送返回按键")
+            self._press("esc")
+            view = self.wait(
+                {"world", "menu", "roam", "prep", "scroll", "list"}, 6,
+                reason="关闭历练面板后未确认世界主界面")
+        raise RuntimeError("关闭历练面板后未确认世界主界面")

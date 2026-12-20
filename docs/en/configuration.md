@@ -167,12 +167,13 @@ App and task settings are stored as JSON under `configs/`. Writes go to a tempor
 | Path | Purpose |
 | --- | --- |
 | `configs/` | App settings, task switches, progress, and related data |
+| `configs/recovery/` | Pending and archived Auto Training charge records; when damaged, `pending_charges.corrupt.json` is kept alongside it. See [Pending charge records](daily.md#pending-charges) |
 | `ok_templates/` | Template images, annotations, and template groups |
 | `reports/daily/` | Daily Tasks run reports, including the training result when that step is enabled and actually runs; the 30 most recent are kept |
 | `reports/training/` | Standalone Auto Training reports, keeping the 30 most recent |
 | `screenshots/` | Diagnostic screenshots saved when a task stops or needs manual review, if any; `screenshots/error/` holds the screenshots of exception stops |
 | `logs/` | Run logs, diagnostic records (`ok-spa-diagnostics.jsonl`, `ok-spa-events.jsonl`), and development diagnostics |
 
-Claiming tasks write no claim record that persists across runs under `configs/`. If a run reports an [unconfirmed claim](estate.md#claim-unconfirmed), check the balance and rewards in the game before deciding to run again. `configs/cardgame/` stores Redvine Card Game progress; to start over, follow [Pausing and Restarting](cardgame.md#pausing-and-restarting).
+Most claiming tasks write no claim record that persists across runs under `configs/`. If a run reports an [unconfirmed claim](estate.md#claim-unconfirmed), check the balance and rewards in the game before deciding to run again. Auto Training is the exception: it keeps pending and archived charge records in `configs/recovery/pending_charges.json`, independent of task settings; see [Pending charge records](daily.md#pending-charges) for confirmation and archiving. `configs/cardgame/` stores Redvine Card Game progress; to start over, follow [Pausing and Restarting](cardgame.md#pausing-and-restarting).
 
 `configs/` may contain `*.corrupt-<time>.json` files: these are backups of the original files kept when a corrupt config was read. They may contain personal settings, so check them before sharing.

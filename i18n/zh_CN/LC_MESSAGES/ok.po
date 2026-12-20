@@ -1393,3 +1393,18 @@ msgstr "启动前从九游持续更新的国服兑换码合集 https://www.9game
 
 msgid "Custom Codes must be a line of text."
 msgstr "补充兑换码必须是一行文本。"
+
+msgid "Training Reserved Stamina"
+msgstr "预留精力"
+
+msgid ""
+"Stamina kept aside for other activities (0–240, default 0). When above zero,"
+" Training never uses the result page's Retry button: after each verified "
+"receipt it exits to the world HUD, re-enters the training list and reads the"
+" actual balance before another battle. A balance equal to the reserve is not"
+" enough to enter, and the reserve is never spent. 0 keeps the previous "
+"behaviour."
+msgstr ""
+"为其他活动预留的精力（0–240，默认 0）。大于 0 "
+"时，历练不再使用结算页的「再来一次」按钮：每场领奖回执核对成功后退出到世界界面，重新进入历练列表并读取实际余额，再决定是否进行下一场。余额等于预留值时不会入场，预留的精力不会被消耗。设为"
+" 0 时保持原有行为。"

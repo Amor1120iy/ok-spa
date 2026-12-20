@@ -34,7 +34,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
         options = DailyTrainingOptions(training.default_config)
         visible_keys = {
             'Training Dungeon Category', 'Training Mode', 'Training Runs',
-            'Training Claim Multiplier', 'Training Combat Timeout (s)',
+            'Training Claim Multiplier', 'Training Reserved Stamina',
+            'Training Combat Timeout (s)',
         }
         # One key per dungeon category stores the selected dungeon when that
         # category is chosen; DailyTrainingOptions edits exactly these keys.
@@ -283,6 +284,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'Training Mode': 'Fixed Number of Runs',
                 'Training Runs': 4,
                 'Training Claim Multiplier': '2x',
+                'Training Reserved Stamina': 30,
                 'Training Combat Timeout (s)': 300.0,
             }
             training = make_task('AutoTrainingTask', train_defaults)
@@ -300,7 +302,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             assert options.category_combo.toolTip() == ''
             assert controller._resolve(options.category_combo) is None
             training_cues = settings.findChildren(HelpCue)
-            assert len(training_cues) == 6
+            assert len(training_cues) == 7
             training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
             assert training_help == {
                 'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
@@ -308,6 +310,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingModeHelp': '历练的结束方式：刷到体力不足，或完成固定轮数。',
                 'trainingRunsHelp': '固定轮数模式下要完成的历练轮数。',
                 'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',
+                'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                 'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
             }
             assert all(cue.accessibleName() == cue.toolTip() for cue in training_cues)
@@ -326,6 +329,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             assert options.mode_combo.currentData() == 'Fixed Number of Runs'
             assert options.runs_input.value() == 4
             assert options.multiplier_combo.currentData() == '2x'
+            assert options.reserve_input.value() == 30
             changes = []
             record_change = lambda: changes.append(True)
             settings.value_changed.connect(record_change)
@@ -368,6 +372,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingModeHelp': 'How training ends: until stamina runs out or after a fixed number of runs.',
                 'trainingRunsHelp': 'Number of runs to complete in Fixed number of runs mode.',
                 'trainingMultiplierHelp': 'Reward claim multiplier: Auto, 1×, or 2×.',
+                'trainingReserveHelp': 'Stamina kept out of training (0–240). When above zero, each verified receipt exits through the world HUD and re-reads the actual balance from the training list instead of using Retry. A balance equal to the reserve never enters. 0 keeps the previous behaviour.',
                 'trainingTimeoutHelp': 'Timeout for one battle, in seconds.',
             }
             print('TASK_SETTINGS_OK')

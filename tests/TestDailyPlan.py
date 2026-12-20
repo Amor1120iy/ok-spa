@@ -957,10 +957,12 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel._row_titles[panel.runs_input].isVisible()
                 panel.runs_input.setValue(5)
                 pick(panel.multiplier_combo, '2x')
+                panel.reserve_input.setValue(30)
                 panel.timeout_input.setValue(180)
                 app.processEvents()
                 assert task.config['Training Runs'] == 5
                 assert task.config['Training Claim Multiplier'] == '2x'
+                assert task.config['Training Reserved Stamina'] == 30
                 assert task.config['Training Combat Timeout (s)'] == 180.0
                 assert '偶数' not in panel.note.text()
                 assert '消耗体力' in panel.note.text()
@@ -968,7 +970,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel.note.isHidden()
                 assert panel.category_combo.toolTip() == ''
                 training_cues = panel.findChildren(HelpCue)
-                assert len(training_cues) == 6
+                assert len(training_cues) == 7
                 training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
                 assert training_help == {
                     'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
@@ -976,6 +978,7 @@ class TestDailyTasksPage(unittest.TestCase):
                     'trainingModeHelp': '历练的结束方式：刷到体力不足，或完成固定轮数。',
                     'trainingRunsHelp': '固定轮数模式下要完成的历练轮数。',
                     'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',
+                    'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                     'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
                 }
                 assert not any(
