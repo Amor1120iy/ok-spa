@@ -92,7 +92,10 @@ CHILD_SESSION_CAPTURE_REQUIREMENTS: dict[str, tuple[str, ...]] = {
         "ChildSessionCaptureMethod.do_get_frame",
         "ChildSessionCaptureMethod.close",
     ),
-    "ok.child_session.client": ("AgentClient.frame", "AgentClient.close"),
+    "ok.child_session.client": (
+        "AgentClient.frame", "AgentClient.close", "AgentClient.request",
+        "AgentClient._connect", "AgentClient.agent_info",
+    ),
 }
 
 CHILD_SESSION_METHODS_REQUIREMENTS: dict[str, tuple[str, ...]] = {
