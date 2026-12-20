@@ -1722,3 +1722,63 @@ msgstr ""
 "shares the same stamina budget and reserve. A claim whose receipt cannot be "
 "verified blocks the rest of the queue until it is reviewed in Pending "
 "charges."
+
+msgid "Queue entry category"
+msgstr "Queue entry category"
+
+msgid "Queue entry dungeon"
+msgstr "Queue entry dungeon"
+
+msgid "Queue entry runs"
+msgstr "Queue entry runs"
+
+msgid "Move entry up"
+msgstr "Move entry up"
+
+msgid "Move entry down"
+msgstr "Move entry down"
+
+msgid "Remove entry"
+msgstr "Remove entry"
+
+msgid ""
+"Entries run from top to bottom. For each entry, pick a category, a dungeon "
+"and 1–8 runs; up to 8 entries are allowed, duplicates included. The whole "
+"queue shares the stamina budget, reserve, claim multiplier and combat "
+"timeout."
+msgstr ""
+"Entries run from top to bottom. For each entry, pick a category, a dungeon "
+"and 1–8 runs; up to 8 entries are allowed, duplicates included. The whole "
+"queue shares the stamina budget, reserve, claim multiplier and combat "
+"timeout."
+
+msgid ""
+"The existing queue entries were invalid and were not loaded; saving replaces "
+"them with this list."
+msgstr ""
+"The existing queue entries were invalid and were not loaded; saving replaces "
+"them with this list."
+
+msgid "Category"
+msgstr "Category"
+
+msgid "Dungeon"
+msgstr "Dungeon"
+
+msgid "Runs"
+msgstr "Runs"
+
+msgid "The queue is empty. Click “Add dungeon” to create the first entry."
+msgstr "The queue is empty. Click “Add dungeon” to create the first entry."
+
+msgid "Add dungeon"
+msgstr "Add dungeon"
+
+msgid "Cancel"
+msgstr "Cancel"
+
+msgid "Save queue"
+msgstr "Save queue"
+
+msgid "{count} / {limit} entries"
+msgstr "{count} / {limit} entries"

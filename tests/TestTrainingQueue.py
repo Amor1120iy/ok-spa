@@ -11,6 +11,16 @@ from src.tasks.AutoTrainingTask import AutoTrainingTask
 from src.training import TrainingReport, training_report_text
 
 
+def _item(category_index=0, dungeon_index=0, rounds=1):
+    category = training_options.SUPPORTED_CATEGORIES[category_index]
+    dungeons = training_options.dungeons_in(category)
+    return training_queue.QueueItem(
+        category=category,
+        dungeon=dungeons[dungeon_index % len(dungeons)],
+        rounds=rounds,
+    )
+
+
 class _LogSession:
     def __init__(self):
         self.logs = []
@@ -46,36 +56,71 @@ class _Factory:
 
 
 class TestTrainingQueueSettings(unittest.TestCase):
-    def test_options_cover_each_supported_dungeon_and_round_count(self):
-        expected = 0
+    def test_every_category_dungeon_and_round_count_round_trips(self):
+        count = 0
         for category in training_options.SUPPORTED_CATEGORIES:
-            dungeons = training_options.dungeons_in(category)
-            expected += len(dungeons) * training_queue.QUEUE_MAX_ROUNDS
-            for dungeon in dungeons:
+            for dungeon in training_options.dungeons_in(category):
                 for rounds in range(training_queue.QUEUE_MIN_ROUNDS,
                                     training_queue.QUEUE_MAX_ROUNDS + 1):
+                    item = training_queue.QueueItem(
+                        category=category, dungeon=dungeon, rounds=rounds)
                     label = f"{category} · {dungeon} · {rounds} 场"
-                    item = training_queue.QUEUE_ENTRIES[label]
-                    self.assertEqual((item.label, item.category, item.dungeon, item.rounds),
-                                     (label, category, dungeon, rounds))
-        self.assertEqual(len(training_queue.QUEUE_OPTIONS), expected)
-        self.assertEqual(len(set(training_queue.QUEUE_OPTIONS)), expected)
+                    self.assertEqual(item.label, label)
+                    # Structured entries and labels written by earlier releases
+                    # describe the same item.
+                    self.assertEqual(training_queue.parse_queue([item.to_config()]), (item,))
+                    self.assertEqual(training_queue.parse_queue([label]), (item,))
+                    self.assertEqual(item.to_config(), {
+                        "category": category, "dungeon": dungeon, "rounds": rounds})
+                    count += 1
+        self.assertGreater(count, 0)
 
-    def test_parse_queue_keeps_order_and_duplicates_but_rejects_bad_values(self):
-        first = training_queue.QUEUE_ENTRIES[training_queue.QUEUE_OPTIONS[0]]
-        second = training_queue.QUEUE_ENTRIES[training_queue.QUEUE_OPTIONS[-1]]
+    def test_parse_queue_keeps_order_and_duplicates_and_serializes_structured_values(self):
+        first = _item(0, 0, 1)
+        second = _item(1, 0, 3)
         self.assertEqual(training_queue.parse_queue([]), ())
-        self.assertEqual(training_queue.parse_queue([second.label, first.label, second.label]),
-                         (second, first, second))
-        for bad in (None, (), "not a list", {"label": first.label},
-                    [1], ["unknown entry"], [first.label] * (training_queue.QUEUE_MAX_ITEMS + 1)):
+        self.assertEqual(
+            training_queue.parse_queue(
+                [second.to_config(), first.label, second.to_config()]),
+            (second, first, second),
+        )
+        self.assertEqual(
+            training_queue.to_config([second, first, second]),
+            [second.to_config(), first.to_config(), second.to_config()],
+        )
+
+    def test_parse_queue_rejects_bad_values_and_reports_the_entry_number(self):
+        first = _item(0, 0, 1)
+        other_category = training_options.SUPPORTED_CATEGORIES[1]
+        other_dungeon = training_options.dungeons_in(other_category)[0]
+        self.assertNotIn(other_dungeon, training_options.dungeons_in(first.category))
+        for bad in (
+            None, (), "not a list", {"label": first.label},
+            [1], ["unknown entry"],
+            [first.label] * (training_queue.QUEUE_MAX_ITEMS + 1),
+            [{"category": first.category, "dungeon": first.dungeon}],
+            [{**first.to_config(), "extra": 1}],
+            [{**first.to_config(), "rounds": 0}],
+            [{**first.to_config(), "rounds": 9}],
+            [{**first.to_config(), "rounds": True}],
+            [{**first.to_config(), "rounds": "1"}],
+            [{**first.to_config(), "rounds": 1.0}],
+            [{**first.to_config(), "category": "不存在的分类"}],
+            [{**first.to_config(), "category": training_options.NOT_SELECTED}],
+            [{**first.to_config(), "dungeon": other_dungeon}],
+            ["不存在的分类 · 副本 · 1 场"],
+            ["分类 · 副本 · 0 场"],
+        ):
             with self.assertRaises(training_queue.QueueError, msg=repr(bad)):
                 training_queue.parse_queue(bad)
+        with self.assertRaisesRegex(training_queue.QueueError, "at most 8"):
+            training_queue.parse_queue([first.to_config()] * 9)
+        with self.assertRaisesRegex(training_queue.QueueError, "entry 2 must be a valid"):
+            training_queue.parse_queue([first.to_config(), {"category": first.category}])
 
     def test_read_is_off_unless_explicitly_enabled_and_non_empty(self):
-        label = training_queue.QUEUE_OPTIONS[0]
-        item = training_queue.QUEUE_ENTRIES[label]
-        config = {training_queue.TRAINING_QUEUE: [label]}
+        item = _item(0, 0, 1)
+        config = {training_queue.TRAINING_QUEUE: [item.to_config()]}
         self.assertEqual(training_queue.read(config), ())
         config[training_queue.TRAINING_QUEUE_ENABLED] = 1
         self.assertEqual(training_queue.read(config), ())
@@ -88,40 +133,42 @@ class TestTrainingQueueSettings(unittest.TestCase):
         with self.assertRaisesRegex(training_queue.QueueError, "list"):
             training_queue.read(config)
 
-    def test_configure_installs_defaults_and_list_editor_metadata(self):
+    def test_configure_installs_defaults_without_a_generic_option_catalog(self):
         task = SimpleNamespace(default_config={}, config_type={}, config_description={})
         training_queue.configure(task)
         self.assertIs(task.default_config[training_queue.TRAINING_QUEUE_ENABLED], False)
         self.assertEqual(task.default_config[training_queue.TRAINING_QUEUE], [])
-        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE],
-                         {"options_available": list(training_queue.QUEUE_OPTIONS),
-                          "allow_duplication": True})
+        # The dedicated row editor owns the queue; the generic list editor must
+        # not receive an option catalog that would filter structured entries.
+        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE], {})
+        self.assertFalse(hasattr(training_queue, "QUEUE_OPTIONS"))
+        self.assertFalse(hasattr(training_queue, "QUEUE_ENTRIES"))
         self.assertEqual(task.config_description[training_queue.TRAINING_QUEUE_ENABLED],
                          training_queue.QUEUE_ENABLED_HELP)
         self.assertEqual(task.config_description[training_queue.TRAINING_QUEUE],
                          training_queue.QUEUE_LIST_HELP)
 
     def test_validation_reports_bad_switch_and_queue_values(self):
+        item = _item(0, 0, 1)
         self.assertIsNone(training_queue.validation_error(
             training_queue.TRAINING_QUEUE_ENABLED, False))
         self.assertIsNone(training_queue.validation_error(
-            training_queue.TRAINING_QUEUE, [training_queue.QUEUE_OPTIONS[0]] * 8))
+            training_queue.TRAINING_QUEUE, [item.to_config()] * 8))
         self.assertIsNotNone(training_queue.validation_error(
             training_queue.TRAINING_QUEUE_ENABLED, "yes"))
         self.assertIsNotNone(training_queue.validation_error(
             training_queue.TRAINING_QUEUE, ["unknown entry"]))
         self.assertIsNotNone(training_queue.validation_error(
-            training_queue.TRAINING_QUEUE, [training_queue.QUEUE_OPTIONS[0]] * 9))
+            training_queue.TRAINING_QUEUE, [item.to_config()] * 9))
         self.assertIsNone(training_queue.validation_error("other", object()))
 
 
 class TestTrainingQueueRunner(unittest.TestCase):
-    def _items(self, *indexes):
-        return tuple(training_queue.QUEUE_ENTRIES[training_queue.QUEUE_OPTIONS[index]]
-                     for index in indexes)
+    def _items(self, *specs):
+        return tuple(_item(*spec) if isinstance(spec, tuple) else spec for spec in specs)
 
     def test_runs_entries_in_order_with_shared_options_and_aggregates(self):
-        items = self._items(0, -1)
+        items = self._items((0, 0, 1), (1, 0, 3))
         factory = _Factory([
             _report(confirmed_runs=1, confirmed_points=30, started_battles=1,
                     notes=["first entry note"]),
@@ -161,10 +208,10 @@ class TestTrainingQueueRunner(unittest.TestCase):
         text = training_report_text(report)
         self.assertIn("Queue entries run: 2.", text)
         self.assertIn(items[0].label, text)
-        self.assertIn("verified 3/8 run(s), stamina spent 90", text)
+        self.assertIn("verified 3/3 run(s), stamina spent 90", text)
 
     def test_non_completed_entry_stops_queue_without_running_later_entries(self):
-        items = self._items(0, 1, 2)
+        items = self._items((0, 0, 1), (0, 0, 2), (1, 0, 1))
         factory = _Factory([
             _report(confirmed_runs=1, confirmed_points=30, started_battles=1),
             _report(outcome="blocked", confirmed_runs=0, confirmed_points=0,
@@ -186,7 +233,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertTrue(report.returned_home)
 
     def test_partial_entry_stops_queue_and_keeps_partial_outcome(self):
-        items = self._items(0, 1)
+        items = self._items((0, 0, 1), (0, 0, 2))
         factory = _Factory([
             _report(outcome="partial", confirmed_runs=1, confirmed_points=30,
                     reason="second battle not verified"),
@@ -199,7 +246,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertIn("second battle not verified", report.reason)
 
     def test_completed_entry_without_world_return_fails_and_stops(self):
-        items = self._items(0, 1)
+        items = self._items((0, 0, 1), (0, 0, 2))
         factory = _Factory([
             _report(returned_home=False, reason=""),
             _report(),
@@ -213,7 +260,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertFalse(report.queue_items[0]["returned_home"])
 
     def test_exception_fails_queue_and_reports_entry(self):
-        items = self._items(0, 1)
+        items = self._items((0, 0, 1), (0, 0, 2))
         factory = _Factory([RuntimeError("boom"), _report()])
         report = training_queue.TrainingQueueRunner(
             _LogSession(), items, runner_factory=factory).run()
@@ -223,7 +270,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertEqual(report.queue_items[0]["outcome"], "failed")
 
     def test_task_cancellation_is_stopped_not_failed(self):
-        items = self._items(0, 1)
+        items = self._items((0, 0, 1), (0, 0, 2))
         factory = _Factory([TaskDisabledException(), _report()])
         report = training_queue.TrainingQueueRunner(
             _LogSession(), items, runner_factory=factory).run()
@@ -232,7 +279,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertIn("stopped", report.reason.lower())
 
     def test_rejects_unrunnable_constructor_inputs(self):
-        item = self._items(0)[0]
+        item = _item(0, 0, 1)
         session = _LogSession()
         for kwargs in (dict(items=()),
                        dict(items=(item,) * 9),
@@ -261,11 +308,11 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
 
     def test_enabled_queue_uses_queue_runner_and_ignores_single_dungeon_fields(self):
         task = self._task()
-        first = training_queue.QUEUE_OPTIONS[0]
-        second = training_queue.QUEUE_OPTIONS[-1]
+        first = _item(0, 0, 1)
+        second = _item(1, 0, 3)
         task.config.update({
             training_queue.TRAINING_QUEUE_ENABLED: True,
-            training_queue.TRAINING_QUEUE: [first, second],
+            training_queue.TRAINING_QUEUE: [first.to_config(), second.to_config()],
         })
         queue_report = training_queue.TrainingQueueReport(
             outcome="completed", mode="queue", returned_home=True,
@@ -273,7 +320,7 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
             confirmed_points=270, started_battles=9,
             notes=["Training queue · entry 1/2: test"],
             queue_items=[{
-                "label": first, "rounds": 1, "outcome": "completed",
+                "label": first.label, "rounds": 1, "outcome": "completed",
                 "confirmed_runs": 1, "confirmed_points": 30,
             }],
         )
@@ -287,7 +334,7 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
         queue_cls.assert_called_once()
         args, kwargs = queue_cls.call_args
         self.assertIs(args[0], session_cls.return_value)
-        self.assertEqual([item.label for item in args[1]], [first, second])
+        self.assertEqual(args[1], (first, second))
         self.assertEqual(kwargs, {"multiplier": "2x", "combat_timeout": 180.0,
                                   "reserve": 30})
         self.assertEqual(result.module, "auto_training")
@@ -298,8 +345,11 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
         self.assertIn("Queue entries run: 1.", result.report)
 
     def test_enabled_empty_or_invalid_queue_returns_not_applicable_without_running(self):
-        for value, phrase in (([], "empty"), (["unknown entry"], "must be chosen"),
-                              ("not a list", "list")):
+        for value, phrase in (
+            ([], "empty"),
+            (["unknown entry"], "must be a valid category, dungeon and 1–8 runs"),
+            ("not a list", "list"),
+        ):
             with self.subTest(value=value):
                 task = self._task()
                 task.config.update({
@@ -318,13 +368,14 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
 
     def test_disabled_queue_keeps_single_dungeon_runner(self):
         task = self._task()
+        first = _item(0, 0, 1)
         category = training_options.SUPPORTED_CATEGORIES[0]
         dungeon = training_options.dungeons_in(category)[0]
         task.config.update({
             training_options.TRAINING_DUNGEON_CATEGORY: category,
             category: dungeon,
             training_queue.TRAINING_QUEUE_ENABLED: False,
-            training_queue.TRAINING_QUEUE: [training_queue.QUEUE_OPTIONS[0]],
+            training_queue.TRAINING_QUEUE: [first.to_config()],
         })
         single_report = _report(mode="fixed", dungeon=dungeon, requested_runs=4,
                                 confirmed_runs=4, confirmed_points=120, started_battles=4)
@@ -347,20 +398,23 @@ class TestAutoDailyTaskQueueBranch(unittest.TestCase):
         self.assertEqual(result.status, "completed")
         self.assertTrue(result.success)
 
-    def test_standalone_task_registers_queue_settings(self):
+    def test_standalone_task_registers_structured_queue_settings(self):
         task = AutoTrainingTask(Mock(), None)
+        item = _item(0, 0, 1)
         self.assertIs(task.default_config[training_queue.TRAINING_QUEUE_ENABLED], False)
         self.assertEqual(task.default_config[training_queue.TRAINING_QUEUE], [])
-        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE],
-                         {"options_available": list(training_queue.QUEUE_OPTIONS),
-                          "allow_duplication": True})
+        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE], {})
         self.assertEqual(task.config_description[training_queue.TRAINING_QUEUE_ENABLED],
                          training_queue.QUEUE_ENABLED_HELP)
         self.assertEqual(task.config_description[training_queue.TRAINING_QUEUE],
                          training_queue.QUEUE_LIST_HELP)
         self.assertIsNone(task.validate_config(training_queue.TRAINING_QUEUE, []))
+        self.assertIsNone(task.validate_config(
+            training_queue.TRAINING_QUEUE, [item.to_config()]))
         self.assertIsNotNone(task.validate_config(
-            training_queue.TRAINING_QUEUE, [training_queue.QUEUE_OPTIONS[0]] * 9))
+            training_queue.TRAINING_QUEUE, [item.to_config()] * 9))
+        self.assertIsNotNone(task.validate_config(
+            training_queue.TRAINING_QUEUE, ["unknown entry"]))
 
 
 if __name__ == "__main__":

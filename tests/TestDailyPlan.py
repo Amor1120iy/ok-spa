@@ -994,7 +994,8 @@ class TestDailyTasksPage(unittest.TestCase):
 
                 # Queue mode replaces the single-dungeon controls. It gates
                 # starting until at least one valid entry is configured, and
-                # the editor stores the picked labels in order (duplicates kept).
+                # the dedicated row editor stores structured entries in order
+                # (duplicates kept) instead of a flat catalog of labels.
                 panel.queue_checkbox.setChecked(True)
                 app.processEvents()
                 assert task.config[training_queue.TRAINING_QUEUE_ENABLED] is True
@@ -1008,40 +1009,47 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel.reserve_input.isEnabled()
                 assert panel.queue_button.isEnabled()
                 assert panel.queue_summary.text() == '队列为空，请添加条目。'
-                first_entry = training_queue.QUEUE_OPTIONS[0]
-                second_entry = training_queue.QUEUE_OPTIONS[-1]
+                first_category = training_options.SUPPORTED_CATEGORIES[0]
+                second_category = training_options.SUPPORTED_CATEGORIES[-1]
+                first_entry = {
+                    'category': first_category,
+                    'dungeon': training_options.dungeons_in(first_category)[0],
+                    'rounds': 1,
+                }
+                second_entry = {
+                    'category': second_category,
+                    'dungeon': training_options.dungeons_in(second_category)[0],
+                    'rounds': 3,
+                }
+                first_item = training_queue.QueueItem(**first_entry)
+                second_item = training_queue.QueueItem(**second_entry)
+                queue_dialogs = []
 
-                class FakeSignal:
-                    def __init__(self):
-                        self.slots = []
-
-                    def connect(self, slot):
-                        self.slots.append(slot)
-
-                    def emit(self, value):
-                        for slot in list(self.slots):
-                            slot(value)
-
-                class FakeDialog:
-                    def __init__(self, items, parent=None, options_available=None,
-                                 allow_duplication=False):
-                        self.items = list(items)
+                class FakeQueueDialog:
+                    def __init__(self, parent=None, *, items=(), invalid=False):
+                        self.items_in = list(items)
                         self.parent = parent
-                        self.options_available = options_available
-                        self.allow_duplication = allow_duplication
-                        self.list_modified = FakeSignal()
+                        self.invalid = invalid
+                        queue_dialogs.append(self)
 
                     def exec(self):
-                        self.list_modified.emit([first_entry, second_entry, first_entry])
                         return 1
 
-                with patch('ok.ui.qt.tasks.ModifyListDialog.ModifyListDialog', FakeDialog):
+                    def items(self):
+                        return [first_item, second_item, first_item]
+
+                with patch('src.daily_training_panel.TrainingQueueDialog', FakeQueueDialog):
                     panel.queue_button.click()
                     app.processEvents()
+                assert queue_dialogs[-1].invalid is False
+                assert queue_dialogs[-1].items_in == []
                 assert task.config[training_queue.TRAINING_QUEUE] == [
                     first_entry, second_entry, first_entry]
-                assert panel.queue_summary.text() == ' → '.join(
-                    [first_entry, second_entry, first_entry])
+                assert panel.queue_summary.text() == (
+                    f'1. {first_item.label}\n'
+                    f'2. {second_item.label}\n'
+                    f'3. {first_item.label}'
+                )
                 assert page.run_button.isEnabled()
 
                 # Corrupt or hand-edited entries are rejected, never guessed.
@@ -1051,7 +1059,17 @@ class TestDailyTasksPage(unittest.TestCase):
                 app.processEvents()
                 assert '无效' in panel.queue_summary.text()
                 assert not page.run_button.isEnabled()
-                panel._apply_queue_labels([first_entry, second_entry])
+                # Opening the editor on a corrupt list starts empty and explains
+                # that saving replaces it; it never silently drops the bad rows.
+                with patch('src.daily_training_panel.TrainingQueueDialog', FakeQueueDialog):
+                    panel.queue_button.click()
+                    app.processEvents()
+                assert queue_dialogs[-1].invalid is True
+                assert queue_dialogs[-1].items_in == []
+                assert task.config[training_queue.TRAINING_QUEUE] == [
+                    first_entry, second_entry, first_entry]
+                assert page.run_button.isEnabled()
+                panel._apply_queue_items([first_item, second_item])
                 app.processEvents()
                 assert task.config[training_queue.TRAINING_QUEUE] == [first_entry, second_entry]
                 assert page.run_button.isEnabled()
@@ -1065,7 +1083,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel.mode_combo.isEnabled()
                 assert panel.runs_input.isEnabled()
                 assert page.run_button.isEnabled()
-                panel._apply_queue_labels([])
+                panel._apply_queue_items([])
                 app.processEvents()
                 assert task.config[training_queue.TRAINING_QUEUE] == []
 

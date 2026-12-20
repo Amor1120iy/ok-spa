@@ -2050,6 +2050,11 @@ class TestAutoTrainingIntegration(unittest.TestCase):
 
     def test_training_configuration_is_validated(self):
         task = self.make_task()
+        queue_item = {
+            "category": SUPPORTED_CATEGORIES[0],
+            "dungeon": dungeons_in(SUPPORTED_CATEGORIES[0])[0],
+            "rounds": 1,
+        }
         for key, good, bad in (
             ("Run Auto Training", True, "yes"),
             ("Training Mode", "Fixed Number of Runs", "one"),
@@ -2060,7 +2065,7 @@ class TestAutoTrainingIntegration(unittest.TestCase):
             ("Training Reserved Stamina", 30, 241),
             ("Training Combat Timeout (s)", 300.0, 29),
             (training_queue.TRAINING_QUEUE_ENABLED, True, "yes"),
-            (training_queue.TRAINING_QUEUE, [training_queue.QUEUE_OPTIONS[0]],
+            (training_queue.TRAINING_QUEUE, [queue_item],
              ["not an available entry"]),
         ):
             self.assertIsNone(task.validate_config(key, good))
@@ -2068,7 +2073,7 @@ class TestAutoTrainingIntegration(unittest.TestCase):
         self.assertIsNone(task.validate_config(training_queue.TRAINING_QUEUE, []))
         self.assertIsNotNone(task.validate_config(
             training_queue.TRAINING_QUEUE,
-            [training_queue.QUEUE_OPTIONS[0]] * (training_queue.QUEUE_MAX_ITEMS + 1)))
+            [queue_item] * (training_queue.QUEUE_MAX_ITEMS + 1)))
         self.assertEqual(task.validate_config("Training Mode", "Fixed Number of Runs"), None)
         self.assertEqual(task.validate_config(TRAINING_DUNGEON_CATEGORY, NOT_SELECTED), None)
         self.assertEqual(task.config_type[TRAINING_DUNGEON_CATEGORY]["options"],
@@ -2164,9 +2169,7 @@ class TestAutoTrainingTask(unittest.TestCase):
         })
         self.assertFalse(task.default_config[training_queue.TRAINING_QUEUE_ENABLED])
         self.assertEqual(task.default_config[training_queue.TRAINING_QUEUE], [])
-        self.assertTrue(task.config_type[training_queue.TRAINING_QUEUE]["allow_duplication"])
-        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE]["options_available"],
-                         list(training_queue.QUEUE_OPTIONS))
+        self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE], {})
         self.assertIn("Fixed Number of Runs", task.config_type["Training Mode"]["options"])
         self.assertIn("Auto", task.config_type["Training Claim Multiplier"]["options"])
         self.assertEqual(task.config_type[TRAINING_DUNGEON_CATEGORY]["sub_configs"],

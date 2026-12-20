@@ -50,25 +50,44 @@ TRAINING_QUEUE_DEFAULTS = {
 
 @dataclass(frozen=True)
 class QueueItem:
-    label: str
     category: str
     dungeon: str
     rounds: int
 
+    @property
+    def label(self):
+        """Stable text for logs, reports and the task-settings summary."""
+        return f"{self.category} · {self.dungeon} · {self.rounds} 场"
 
-def _build_entries():
-    entries = {}
-    for category in SUPPORTED_CATEGORIES:
-        for dungeon in dungeons_in(category):
-            for rounds in range(QUEUE_MIN_ROUNDS, QUEUE_MAX_ROUNDS + 1):
-                label = f"{category} · {dungeon} · {rounds} 场"
-                entries[label] = QueueItem(label=label, category=category,
-                                           dungeon=dungeon, rounds=rounds)
-    return entries
+    def to_config(self):
+        """Structured value saved in the task configuration."""
+        return {"category": self.category, "dungeon": self.dungeon, "rounds": self.rounds}
 
 
-QUEUE_ENTRIES = _build_entries()
-QUEUE_OPTIONS = tuple(QUEUE_ENTRIES)
+def _item_from_fields(category, dungeon, rounds):
+    if not isinstance(category, str) or category not in SUPPORTED_CATEGORIES:
+        return None
+    if not isinstance(dungeon, str) or dungeon not in dungeons_in(category):
+        return None
+    if (isinstance(rounds, bool) or not isinstance(rounds, int)
+            or not QUEUE_MIN_ROUNDS <= rounds <= QUEUE_MAX_ROUNDS):
+        return None
+    return QueueItem(category=category, dungeon=dungeon, rounds=rounds)
+
+
+def _legacy_item(text):
+    """Read the old ``分类 · 副本 · N 场`` label written by earlier releases."""
+    parts = text.rsplit(" · ", 2)
+    if len(parts) != 3 or not parts[2].endswith(" 场"):
+        return None
+    try:
+        rounds = int(parts[2][:-2])
+    except ValueError:
+        return None
+    item = _item_from_fields(parts[0], parts[1], rounds)
+    if item is None or item.label != text:
+        return None
+    return item
 
 
 class QueueError(ValueError):
@@ -84,10 +103,10 @@ def configure(task):
     """Install the opt-in queue settings on an ok-script task instance."""
     task.default_config.update(TRAINING_QUEUE_DEFAULTS)
     task.config_type[TRAINING_QUEUE_ENABLED] = {}
-    task.config_type[TRAINING_QUEUE] = {
-        "options_available": list(QUEUE_OPTIONS),
-        "allow_duplication": True,
-    }
+    # The queue is edited by the dedicated row editor, never as a flat list of
+    # pre-generated labels.  Keep the generic type empty so ok-script's generic
+    # list editor does not filter the structured entries out.
+    task.config_type[TRAINING_QUEUE] = {}
     task.config_description[TRAINING_QUEUE_ENABLED] = QUEUE_ENABLED_HELP
     task.config_description[TRAINING_QUEUE] = QUEUE_LIST_HELP
 
@@ -99,13 +118,25 @@ def parse_queue(value):
     if len(value) > QUEUE_MAX_ITEMS:
         raise QueueError(f"Training Queue can contain at most {QUEUE_MAX_ITEMS} entries.")
     items = []
-    for index, label in enumerate(value, 1):
-        item = QUEUE_ENTRIES.get(label) if isinstance(label, str) else None
+    for index, entry in enumerate(value, 1):
+        if isinstance(entry, QueueItem):
+            item = _item_from_fields(entry.category, entry.dungeon, entry.rounds)
+        elif isinstance(entry, str):
+            item = _legacy_item(entry)
+        elif isinstance(entry, dict) and set(entry) == {"category", "dungeon", "rounds"}:
+            item = _item_from_fields(entry["category"], entry["dungeon"], entry["rounds"])
+        else:
+            item = None
         if item is None:
             raise QueueError(
-                f"Training Queue entry {index} must be chosen from the available entries.")
+                f"Training Queue entry {index} must be a valid category, dungeon and 1–8 runs.")
         items.append(item)
     return tuple(items)
+
+
+def to_config(items):
+    """Serialize dialog items into the list of mappings kept in the config."""
+    return [item.to_config() for item in parse_queue(list(items))]
 
 
 def read(config):

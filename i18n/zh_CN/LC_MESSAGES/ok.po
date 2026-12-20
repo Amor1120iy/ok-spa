@@ -1484,3 +1484,61 @@ msgid ""
 msgstr ""
 "按顺序选择要执行的条目。每条包含一个分类、一个副本和 1–8 场；最多 8 "
 "条，可以重复。所有条目共用同一份精力预算与预留。若某次扣费的回执无法核对，队列会在此停止，直到你在「待核扣费」中人工核对。"
+
+msgid "队列条目的副本分类"
+msgstr "Queue entry category"
+
+msgid "队列条目的具体副本"
+msgstr "Queue entry dungeon"
+
+msgid "队列条目的场数"
+msgstr "Queue entry runs"
+
+msgid "上移条目"
+msgstr "Move entry up"
+
+msgid "下移条目"
+msgstr "Move entry down"
+
+msgid "删除条目"
+msgstr "Remove entry"
+
+msgid "编辑历练队列"
+msgstr "Edit training queue"
+
+msgid ""
+"条目按从上到下的顺序执行。每条直接选择副本分类、具体副本和 1–8 场；最多 8 条，可以重复。整队共用同一份精力预算、预留精力、领奖倍率和战斗超时。"
+msgstr ""
+"Entries run from top to bottom. For each entry, pick a category, a dungeon "
+"and 1–8 runs; up to 8 entries are allowed, duplicates included. The whole "
+"queue shares the stamina budget, reserve, claim multiplier and combat "
+"timeout."
+
+msgid "原队列条目无效，未载入；保存后将用这里的新列表替换。"
+msgstr ""
+"The existing queue entries were invalid and were not loaded; saving replaces "
+"them with this list."
+
+msgid "分类"
+msgstr "Category"
+
+msgid "副本"
+msgstr "Dungeon"
+
+msgid "场数"
+msgstr "Runs"
+
+msgid "队列为空。点击“添加副本”创建第一条。"
+msgstr "The queue is empty. Click “Add dungeon” to create the first entry."
+
+msgid "添加副本"
+msgstr "Add dungeon"
+
+msgid "取消"
+msgstr "Cancel"
+
+msgid "保存队列"
+msgstr "Save queue"
+
+msgid "{count} / {limit} 条"
+msgstr "{count} / {limit} entries"

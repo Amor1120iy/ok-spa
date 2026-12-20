@@ -9,6 +9,7 @@ from src import training_options, training_queue
 from src.hover_help import HelpCue, merge_help
 from src.pending_charges import PendingChargeLedger, default_ledger
 from src.pending_review_ui import PendingReviewDialog
+from src.training_queue_dialog import TrainingQueueDialog
 from src.ui_text import tr as _tr
 
 
@@ -459,29 +460,30 @@ class DailyTrainingOptions(QWidget):
             )
         if not items:
             return _tr("队列为空，请添加条目。", "The queue is empty. Add entries.")
-        prefix = "" if queue_enabled else _tr("未启用。已配置：", "Off. Configured: ")
-        return prefix + " → ".join(item.label for item in items)
+        numbered = "\n".join(
+            f"{index}. {item.label}" for index, item in enumerate(items, 1))
+        prefix = "" if queue_enabled else _tr("未启用。已配置：", "Off. Configured: ") + "\n"
+        return prefix + numbered
 
     def _edit_queue(self) -> None:
         if not self._editing:
             return
+        invalid = False
         try:
             items = training_queue.parse_queue(
                 self._config.get(training_queue.TRAINING_QUEUE, []))
         except training_queue.QueueError:
             items = ()
-        from ok.ui.qt.tasks.ModifyListDialog import ModifyListDialog
-        dialog = ModifyListDialog(
-            [item.label for item in items], self,
-            options_available=list(training_queue.QUEUE_OPTIONS),
-            allow_duplication=True,
-        )
-        dialog.list_modified.connect(self._apply_queue_labels)
-        dialog.exec()
+            invalid = True
+        dialog = TrainingQueueDialog(self, items=items, invalid=invalid)
+        if dialog.exec():
+            self._apply_queue_items(dialog.items())
 
-    def _apply_queue_labels(self, labels) -> None:
+    def _apply_queue_items(self, items) -> None:
         if not self._editing:
             return
-        selected = [str(label) for label in labels
-                    if str(label) in training_queue.QUEUE_ENTRIES]
+        try:
+            selected = training_queue.to_config(list(items))
+        except training_queue.QueueError:
+            return
         self._commit(training_queue.TRAINING_QUEUE, selected)
