@@ -86,9 +86,20 @@ RUN_BAR_PHASE_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+CHILD_SESSION_CAPTURE_REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "ok.device.capture_methods.child_session": (
+        "ChildSessionCaptureMethod.__init__",
+        "ChildSessionCaptureMethod.do_get_frame",
+        "ChildSessionCaptureMethod.close",
+    ),
+    "ok.child_session.client": ("AgentClient.frame", "AgentClient.close"),
+}
+
 CHILD_SESSION_METHODS_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "ok.ui.qt.child_session.child_session_tab": (
         "ChildSessionTab",
+        "ChildSessionTab.__init__",
+        "ChildSessionTab._apply_status",
         "ChildSessionTab.enable_child_sessions",
         "ChildSessionTab._on_login_complete",
         "ChildSessionTab.stop_session",
