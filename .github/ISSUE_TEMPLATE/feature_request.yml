@@ -1,0 +1,24 @@
+name: "功能建议 / Feature Request"
+description: "提出新任务、新功能或使用体验改进建议 / Suggest a new task, feature, or improvement"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先查阅[任务一览](https://yibotvt.github.io/docs/tasks/)、[常见问题](https://yibotvt.github.io/docs/faq/)（[English](https://yibotvt.github.io/en/docs/faq/)）及[开发文档](https://yibotvt.github.io/docs/development/)中的支持范围与使用风险，确认建议尚未实现或尚未被明确排除。
+
+        > 如需上传截图说明问题，请先遮挡 UID、角色名、聊天内容、个人路径等隐私信息。请勿提交账号凭据、MCP token、Webhook URL 等敏感信息。
+  - type: textarea
+    id: problem
+    attributes:
+      label: "使用场景与问题 / Problem & Use Case"
+      description: "请描述正在进行的操作、具体不便或缺失的能力，以及希望改善后的结果"
+      placeholder: "我通常在做……时遇到……，目前需要手动……，希望可以……"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "期望方案或补充说明（可选）/ Proposed Solution (Optional)"
+      description: "如有具体的交互想法、配置项、替代方案，或已遮挡隐私的参考截图，可补充在这里"
+      placeholder: "希望任务或界面如何工作、哪些行为可由用户配置等"

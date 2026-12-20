@@ -1,0 +1,46 @@
+name: "Bug 反馈 / Bug Report"
+description: "反馈崩溃、任务异常、识别错误或连接与界面问题 / Report a bug or unexpected behavior"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先升级到[最新版本](https://github.com/yiboTvT/ok-spa/releases/latest)，并查阅[常见问题](https://yibotvt.github.io/docs/faq/)（[English](https://yibotvt.github.io/en/docs/faq/)）。
+
+        > 上传日志或截图前，请先人工检查并遮挡 UID、角色名、聊天内容、个人路径等隐私信息。ok-spa 的自动遮罩只处理部分截图左下角的 UID 区域，日志导出也只对部分字段脱敏，**不能保证完整脱敏**。请勿上传 MCP token、账号凭据、Webhook URL 等敏感信息。
+  - type: input
+    id: version
+    attributes:
+      label: "版本 / Version"
+      description: "应用显示的 ok-spa 版本号，或源码运行时的 commit SHA"
+      placeholder: "例如 0.15.0 或 commit SHA"
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: "涉及任务或功能 / Task or Area"
+      description: "出现问题的任务名称，或启动、设置、更新、界面等功能区域"
+      placeholder: "例如 红藤卡牌 / 设置页面 / 启动应用"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: "环境与抓屏设置（可选）/ Environment & Capture (Optional)"
+      description: "如涉及识别、卡顿或连接，请补充 Windows 版本、游戏分辨率与比例、抓屏方式、是否以管理员身份运行及相关显示设置"
+      placeholder: "例如 Windows 11 24H2，1920×1080（16:9），普通权限，WGC 或 ChildSession"
+  - type: textarea
+    id: steps
+    attributes:
+      label: "复现步骤与现象 / Steps & Behavior"
+      description: "简述操作步骤、实际表现、预期表现，以及问题是必现还是偶现"
+      placeholder: "1. 打开……\n2. 开始……\n实际表现：……\n预期表现：……\n出现频率：……"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "日志或截图（可选）/ Logs or Screenshots (Optional)"
+      description: "可附上日志页导出的压缩包、相关日志片段，或遮挡隐私信息后的截图；提交前请人工检查内容"
+      placeholder: "拖入文件，或粘贴脱敏后的日志片段与复现时间"

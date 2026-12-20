@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "QQ 交流群 / Community QQ Group"
+    url: https://qm.qq.com/q/gkZUCKG3x6
+    about: "群号 230128311：使用咨询、实机交流与开发讨论 / General questions, testing, and development chat"
+  - name: "使用文档与常见问题 / Documentation & FAQ"
+    url: https://yibotvt.github.io/docs/faq/
+    about: "常见问题、风险说明与配置指导；English: https://yibotvt.github.io/en/docs/faq/"
