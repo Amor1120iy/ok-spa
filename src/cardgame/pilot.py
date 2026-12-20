@@ -21,6 +21,7 @@ try:  # imported as ``src.cardgame.pilot``
         _UNKNOWN_PAGE_POLL,
         _UNSURE_POLL,
         _UNSURE_READS,
+        _campaign_page,
         _text,
         check_action,
         confident,
@@ -44,6 +45,7 @@ except ImportError:  # pragma: no cover - direct script-style import
         _UNKNOWN_PAGE_POLL,
         _UNSURE_POLL,
         _UNSURE_READS,
+        _campaign_page,
         _text,
         check_action,
         confident,
@@ -86,9 +88,8 @@ class CardGamePilot:
             # also acknowledges the action.  Missing one OCR label is NOT
             # evidence of a transition: transient OCR noise must not return an
             # old hand to the strategy loop where it could be clicked again.
-            page_changed = any(
-                marker in text
-                for marker in ("胜利奖励", "桌边服务", "回合开始", "竞秘失败", "领取奖励", "结算")
+            page_changed = _campaign_page(lines, text) or any(
+                marker in text for marker in ("胜利奖励", "桌边服务", "回合开始")
             )
             if acknowledged or page_changed:
                 r._next_lines = lines
@@ -286,8 +287,8 @@ class CardGamePilot:
                     r._click(cancel["cx"], cancel["cy"])
                 r._log("停止，补充提示")
                 return "idle"
-            if any(word in t for word in ("竞秘失败", "领取奖励", "重新挑战", "红藤尽头", "结算")):
-                r._log("停止，结算", t[:250])
+            if _campaign_page(ls, t):
+                r._log("交回推关流程", t[:250])
                 return "idle"
             if "桌边服务" in t and "下一回合" in t:
                 if not r._shop(ls):
