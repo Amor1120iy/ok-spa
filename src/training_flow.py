@@ -27,6 +27,7 @@ from src.frame_geometry import (
 )
 from src.input_guard import is_background_interaction, is_child_session_interaction
 from src.held_inputs import register_pause_listener
+from src import keybindings
 from src.training_combat import AttackHold, CombatPolicy, combat_state
 from src.training_reader import TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS
 
@@ -87,6 +88,15 @@ _APPROACH_STEPS = 42
 
 class TrainingSkip(RuntimeError):
     """The screen is safe to leave but the selected target is not payable."""
+
+
+class TrainingTargetUnavailable(TrainingSkip):
+    """The selected dungeon has no direct travel button on its detail page.
+
+    This is raised before any stamina is spent or any battle starts.  Callers
+    may close the detail page with the Back key and continue with the next queue entry;
+    other ``TrainingSkip`` cases still stop the run.
+    """
 
 
 @dataclass(frozen=True)
@@ -536,7 +546,7 @@ def _recognize_target(frame, task, hit, target):
 def recognize(frame, task, hit, in_run=False, target=EXERCISE):
     """Recognise one training page from a 1920x1080 frame (reference contract)."""
     if _indirect(hit):
-        raise TrainingSkip("没有副本直达按钮，未前往或追踪")
+        raise TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪")
 
     def mark(name, x, y, right, bottom, threshold=.90):
         return hit("training_" + name, x, y, right, bottom, threshold)
@@ -833,7 +843,7 @@ class TrainingFlow:
         elif view.point:
             self._click(view.point)
         elif view.page in ("open_prompt", "reward_prompt"):
-            self._press("f")
+            self._press(keybindings.key_for("interact"))
         else:
             raise RuntimeError("没有可执行的历练动作")
         self._sleep(.06)
@@ -850,11 +860,11 @@ class TrainingFlow:
                 # F2 opens the to-do panel directly.  In the current client a
                 # training selection is already visible there, so do not go
                 # through Esc -> main menu -> to-do entry first.
-                self._press("f2")
+                self._press(keybindings.key_for("training_panel"))
                 view = self.wait({"roam", "prep", "scroll", "list"}, 8,
                                  reason="按 F2 后未确认历练页签")
             elif view.page == "menu":
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 view = self.wait({"world"}, 3,
                                  reason="关闭主菜单后未确认世界界面")
             elif view.page == "roam":
@@ -933,7 +943,7 @@ class TrainingFlow:
             reporter("历练导航", text)
 
     def _approach_walk(self, state):
-        self._hold_key("w", walk_hold_seconds(state.walk_streak))
+        self._hold_key(keybindings.key_for("walk"), walk_hold_seconds(state.walk_streak))
         state.moves += 1
         state.walk_streak += 1
         if state.reward:
@@ -1113,11 +1123,11 @@ class TrainingFlow:
                         "right", hold_seconds=.045, interaction=interaction
                     )
                 elif action == "dodge":
-                    self._hold_key("shift", .05)
+                    self._hold_key(keybindings.key_for("dodge"), .05)
                 elif action == "ultimate":
-                    self._hold_key("q", .05)
+                    self._hold_key(keybindings.key_for("ultimate"), .05)
                 elif action == "skill":
-                    self._hold_key("e", .05)
+                    self._hold_key(keybindings.key_for("skill"), .05)
         return action
 
     def _log_combat_action(self, action):
@@ -1296,8 +1306,46 @@ class TrainingFlow:
                 return view
             if view.page not in ("menu", "roam", "prep", "scroll", "list"):
                 raise TrainingSkip(f"当前页面不是可关闭的历练面板（{view.page}），未发送返回按键")
-            self._press("esc")
+            self._press(keybindings.key_for("back"))
             view = self.wait(
                 {"world", "menu", "roam", "prep", "scroll", "list"}, 6,
                 reason="关闭历练面板后未确认世界主界面")
         raise RuntimeError("关闭历练面板后未确认世界主界面")
+
+    def dismiss_indirect_to_world(self):
+        """Close a non-travelable dungeon page with the Back key and confirm the world HUD.
+
+        Only the Back key is sent.  The detail page itself is recognised as an indirect
+        target (which raises :class:`TrainingTargetUnavailable`), so each fresh
+        frame is sampled defensively until the page is gone.  A frame that
+        shows a battle, result, purchase or travel prompt is never dismissed:
+        the method stops with ``TrainingSkip`` instead of pressing more keys.
+        """
+        closable = ("menu", "roam", "prep", "scroll", "list")
+        deadline = self.clock() + 8.0
+        next_escape = self.clock()
+        while self.clock() < deadline:
+            self.guard()
+            try:
+                view = self.sample()
+            except TrainingSkip:
+                # Still on the indirect detail page.  Back is the only key we
+                # send; retry it at a bounded pace if the first press did not
+                # register, without clicking any card or button again.
+                if self.clock() >= next_escape:
+                    self._press(keybindings.key_for("back"))
+                    next_escape = self.clock() + .25
+                    self._sleep(.20)
+                else:
+                    self._sleep(.08)
+                continue
+            if view.page == "world":
+                return view
+            if view.page in closable:
+                self._press(keybindings.key_for("back"))
+                self._sleep(.20)
+                next_escape = self.clock() + .25
+                continue
+            raise TrainingSkip(
+                f"无法确认可安全关闭的不可直达副本页面（{view.page}），未继续按键")
+        raise RuntimeError("关闭不可直达副本页面后未确认世界主界面")

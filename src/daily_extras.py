@@ -8,6 +8,7 @@ and verify the result before closing it; nothing is persisted between runs.
 """
 from time import monotonic
 
+from src import keybindings
 from src.daily_extras_reader import DailyExtrasReader
 from src.daily_rewards import DailyRewardsRunner, RewardsError
 from src.daily_rewards_reader import gray
@@ -75,11 +76,11 @@ class DailyExtrasRunner(DailyRewardsRunner):
                 self._wait(.6)
                 continue
             if self._is_world(image):
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 self._wait(.55)
                 continue
             # Other full-screen panels: close one layer and re-observe.
-            self._press("esc")
+            self._press(keybindings.key_for("back"))
             self._wait(.55)
         raise RewardsError(
             f"Could not open the {'开幕签到' if kind == 'signin' else '邮件'} page; "

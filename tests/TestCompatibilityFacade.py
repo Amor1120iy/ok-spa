@@ -68,6 +68,10 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
                 "src.child_session_launch_guard",
                 install_child_session_launch_guard=self._installer("child_session_launch_guard"),
             ),
+            "src.child_session_safety": _module(
+                "src.child_session_safety",
+                install_child_session_safety=self._installer("child_session_safety"),
+            ),
             "src.child_session_launch": _module(
                 "src.child_session_launch",
                 install_child_session_game_launch=self._installer("child_session_launch"),
@@ -145,6 +149,7 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
                 ("error_screenshots", (app,), {}),
                 ("log_export", (), {}),
                 ("child_session_python", (), {}),
+                ("child_session_safety", (), {}),
                 ("child_session_launch_guard", (), {}),
                 ("shortcuts", (app,), {}),
                 ("autostart", (app,), {}),
@@ -178,6 +183,7 @@ class TestOkScriptCompatibilityFacade(unittest.TestCase):
                 ("error_screenshots", (app,), {}),
                 ("log_export", (), {}),
                 ("child_session_python", (), {}),
+                ("child_session_safety", (), {}),
                 ("child_session_launch_guard", (), {}),
                 ("shortcuts", (app,), {}),
                 ("autostart", (app,), {}),

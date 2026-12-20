@@ -315,7 +315,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                 'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
                 'trainingQueueEnabledHelp': '按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、窗口失焦或手动停止时，整队停止。',
-                'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。',
+                'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。无法直达且尚未发出任何输入时，按返回键返回世界并尝试下一条。',
             }
             assert all(cue.accessibleName() == cue.toolTip() for cue in training_cues)
             assert all(controller._resolve(cue)[0] is cue for cue in training_cues)
@@ -379,7 +379,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingReserveHelp': 'Stamina kept out of training (0–240). When above zero, each verified receipt exits through the world HUD and re-reads the actual balance from the training list instead of using Retry. A balance equal to the reserve never enters. 0 keeps the previous behaviour.',
                 'trainingTimeoutHelp': 'Timeout for one battle, in seconds.',
                 'trainingQueueEnabledHelp': 'Run several training entries in order. When enabled, the category, dungeon, mode and run count above do not apply to the queue; the reward multiplier, reserved stamina and combat timeout apply to the whole queue. The queue stops when an entry does not finish as requested, a claim needs manual review, focus is lost or the task is stopped.',
-                'trainingQueueListHelp': 'Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; up to 8 entries are allowed and duplicates are fine. Every entry shares the same stamina budget and reserve; the queue stops when a result is uncertain or the balance cannot pay for another run.',
+                'trainingQueueListHelp': 'Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; up to 8 entries are allowed and duplicates are fine. Every entry shares the same stamina budget and reserve; the queue stops when a result is uncertain or the balance cannot pay for another run. A dungeon that cannot be entered directly is closed with the Back key and skipped only while no input has been sent for it.',
             }
             print('TASK_SETTINGS_OK')
             """

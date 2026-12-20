@@ -1,5 +1,6 @@
 """Offline tests for the opt-in ordered training queue."""
 from types import SimpleNamespace
+from dataclasses import FrozenInstanceError
 import unittest
 from unittest.mock import Mock, patch
 
@@ -188,6 +189,7 @@ class TestTrainingQueueRunner(unittest.TestCase):
                 "mode": "fixed", "limit_runs": item.rounds, "multiplier": "2x",
                 "reserve": 30, "dungeon": item.dungeon, "combat_timeout": 180.0,
                 "poll": .1, "stability_timeout": 3.5, "journal": journal,
+                "skip_unavailable": True,
             })
         self.assertEqual(report.outcome, "completed")
         self.assertEqual(report.mode, "queue")
@@ -197,9 +199,25 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertEqual(report.started_battles, 4)
         self.assertEqual(report.reserved_stamina, 30)
         self.assertTrue(report.claim_confirmed and report.returned_home)
+        self.assertEqual(report.policy, runner.policy.as_dict())
+        self.assertEqual(report.policy, {
+            "multiplier": "2x", "reserve": 30, "combat_timeout": 180.0,
+            "skip_unavailable": True, "stamina_unit": 30,
+        })
+        self.assertEqual(report.estimate["planned_runs"], 4)
+        self.assertEqual(report.estimate["min_stamina"], 240)
+        self.assertEqual(report.estimate["max_stamina"], 240)
+        self.assertEqual(report.estimate["policy"], report.policy)
+        self.assertEqual(
+            [(entry["planned_runs"], entry["min_stamina"], entry["max_stamina"])
+             for entry in report.estimate["entries"]],
+            [(1, 60, 60), (3, 180, 180)])
         self.assertEqual([entry["label"] for entry in report.queue_items],
                          [item.label for item in items])
         self.assertEqual([entry["confirmed_points"] for entry in report.queue_items], [30, 90])
+        self.assertEqual(
+            [(entry["estimated_min_stamina"], entry["estimated_max_stamina"])
+             for entry in report.queue_items], [(60, 60), (180, 180)])
         self.assertIn("first entry note", report.notes)
         self.assertIn("second entry note", report.notes)
         self.assertTrue(any("entry 1/2" in note for note in report.notes))
@@ -209,6 +227,130 @@ class TestTrainingQueueRunner(unittest.TestCase):
         self.assertIn("Queue entries run: 2.", text)
         self.assertIn(items[0].label, text)
         self.assertIn("verified 3/3 run(s), stamina spent 90", text)
+        self.assertIn("Queue policy: multiplier=2x, reserve=30, combat timeout=180.0s, "
+                      "skip indirect=True", text)
+        self.assertIn("Queue plan: 4 run(s), estimated stamina 240", text)
+
+    def test_estimate_uses_planning_range_for_auto_and_exact_price_for_fixed_rates(self):
+        items = (_item(0, 0, 2), _item(1, 0, 1))
+        expected = {
+            "auto": ((60, 120), (30, 60), 90, 180),
+            "1x": ((60, 60), (30, 30), 90, 90),
+            "2x": ((120, 120), (60, 60), 180, 180),
+        }
+        for multiplier, (first, second, low, high) in expected.items():
+            with self.subTest(multiplier=multiplier):
+                policy = training_queue.QueuePolicy(
+                    multiplier=multiplier, reserve=30, combat_timeout=180.0)
+                estimate = training_queue.estimate_queue(items, policy)
+                self.assertEqual(estimate.planned_runs, 3)
+                self.assertEqual(
+                    [(entry.min_stamina, entry.max_stamina) for entry in estimate.entries],
+                    [first, second])
+                self.assertEqual((estimate.min_stamina, estimate.max_stamina), (low, high))
+                self.assertEqual(estimate.as_dict()["policy"], policy.as_dict())
+                text = training_queue.estimate_text(estimate)
+                span = f"{low}" if low == high else f"{low}–{high}"
+                self.assertIn(f"Plan: 3 run(s), estimated stamina {span}.", text)
+                self.assertIn(f"up to {first[0]}–{first[1]} stamina"
+                              if first[0] != first[1] else f"up to {first[0]} stamina", text)
+        with self.assertRaises(ValueError):
+            training_queue.estimate_queue([], "not a policy")
+        self.assertEqual(training_queue.estimate_text(
+            training_queue.estimate_queue([], training_queue.QueuePolicy())), "")
+
+    def test_policy_snapshot_reads_task_config_and_ignores_invalid_values(self):
+        constants = training_options
+        config = {
+            "Training Claim Multiplier": "2x",
+            constants.TRAINING_RESERVED_STAMINA: 30,
+            "Training Combat Timeout (s)": 180,
+        }
+        policy = training_queue.policy_from_config(config)
+        self.assertEqual(policy, training_queue.QueuePolicy(
+            multiplier="2x", reserve=30, combat_timeout=180.0, skip_unavailable=True))
+        with self.assertRaises(FrozenInstanceError):
+            policy.reserve = 0
+        fallback = training_queue.policy_from_config({
+            "Training Claim Multiplier": "4x",
+            constants.TRAINING_RESERVED_STAMINA: 999,
+            "Training Combat Timeout (s)": float("nan"),
+        })
+        self.assertEqual((fallback.multiplier, fallback.reserve), ("auto", 0))
+        self.assertGreater(fallback.combat_timeout, 0)
+        # A snapshot keeps its values even if the caller mutates its input.
+        config["Training Claim Multiplier"] = "1x"
+        config[constants.TRAINING_RESERVED_STAMINA] = 0
+        self.assertEqual((policy.multiplier, policy.reserve), ("2x", 30))
+
+    def test_safely_skipped_entry_continues_with_the_next_entry(self):
+        items = self._items((0, 0, 1), (1, 0, 3))
+        skipped = _report(outcome="skipped", confirmed_runs=0, confirmed_points=0,
+                          started_battles=0, claim_confirmed=False, returned_home=True,
+                          reason="没有副本直达按钮；已退回世界主界面")
+        factory = _Factory([
+            skipped,
+            _report(confirmed_runs=3, confirmed_points=90, started_battles=3,
+                    dungeon=items[1].dungeon),
+        ])
+        report = training_queue.TrainingQueueRunner(
+            _LogSession(), items, runner_factory=factory).run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertEqual(len(factory.calls), 2)
+        self.assertEqual((report.confirmed_runs, report.confirmed_points,
+                          report.started_battles), (3, 90, 3))
+        self.assertTrue(report.claim_confirmed and report.returned_home)
+        self.assertEqual([entry["outcome"] for entry in report.queue_items],
+                         ["skipped", "completed"])
+        self.assertTrue(any("entry 1/2 skipped safely" in note for note in report.notes))
+        self.assertIn("Queue entries run: 2 (1 skipped)", training_report_text(report))
+
+    def test_all_entries_skipped_safely_ends_as_skipped_without_claim(self):
+        items = self._items((0, 0, 1), (1, 0, 2))
+        factory = _Factory([
+            _report(outcome="skipped", confirmed_runs=0, confirmed_points=0,
+                    started_battles=0, claim_confirmed=False, returned_home=True,
+                    reason="没有副本直达按钮"),
+            _report(outcome="skipped", confirmed_runs=0, confirmed_points=0,
+                    started_battles=0, claim_confirmed=False, returned_home=True,
+                    reason="没有副本直达按钮"),
+        ])
+        report = training_queue.TrainingQueueRunner(
+            _LogSession(), items, runner_factory=factory).run()
+        self.assertEqual(report.outcome, "skipped")
+        self.assertEqual(len(factory.calls), 2)
+        self.assertEqual((report.confirmed_runs, report.confirmed_points,
+                          report.started_battles), (0, 0, 0))
+        self.assertFalse(report.claim_confirmed)
+        self.assertTrue(report.returned_home)
+        self.assertIn("no stamina was spent", report.reason)
+        self.assertEqual(len(report.queue_items), 2)
+        self.assertIn("(2 skipped)", training_report_text(report))
+
+    def test_skipped_entry_that_did_not_return_home_stops_the_queue(self):
+        items = self._items((0, 0, 1), (1, 0, 2))
+        factory = _Factory([
+            _report(outcome="skipped", confirmed_runs=0, confirmed_points=0,
+                    started_battles=0, claim_confirmed=False, returned_home=False,
+                    reason="未确认世界主界面"),
+            _report(),
+        ])
+        report = training_queue.TrainingQueueRunner(
+            _LogSession(), items, runner_factory=factory).run()
+        self.assertEqual(report.outcome, "failed")
+        self.assertEqual(len(factory.calls), 1)
+        self.assertEqual(len(report.queue_items), 1)
+        self.assertIn("未确认世界主界面", report.reason)
+
+    def test_skip_policy_can_be_disabled_and_is_forwarded_to_each_runner(self):
+        factory = _Factory([_report()])
+        runner = training_queue.TrainingQueueRunner(
+            _LogSession(), (_item(0, 0, 1),), runner_factory=factory,
+            skip_unavailable=False)
+        report = runner.run()
+        self.assertFalse(factory.calls[0][1]["skip_unavailable"])
+        self.assertFalse(report.policy["skip_unavailable"])
+        self.assertFalse(report.estimate["policy"]["skip_unavailable"])
 
     def test_non_completed_entry_stops_queue_without_running_later_entries(self):
         items = self._items((0, 0, 1), (0, 0, 2), (1, 0, 1))

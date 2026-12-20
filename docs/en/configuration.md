@@ -13,6 +13,8 @@ Pressing `F9` to start, pause, resume, or cancel a launch also shows a system tr
 
 Background trigger tasks each have their own switch. Once turned off, a trigger stays off and does not turn back on just because the executor is still running.
 
+The **Key Bindings** page in the sidebar changes the in-game keys sent by built-in automation: Interact (`F` by default), Open training (`F2`), Back (`Esc`), Walk (`W`), training-combat Dodge (`Shift`), Ultimate (`Q`), Skill (`E`), and Advance story (`Space`). A saved change applies to the next key press without restarting. Two actions cannot share a key, and `F9` is ok-script's Start/Stop hotkey and cannot be bound. This changes what built-in automation sends, not the game's own key settings; the Auto Dodge task's Dodge Key, Auto Battle's Lock Button, and redemption-code typing keep their own settings, while the hand-brewing Space action in Coffee Workshop and Auto Resolve's right-click remain fixed. Bindings are stored in `configs/keybindings.json`; if the file is damaged, the original is backed up and the defaults are used temporarily until you save from the page again.
+
 ## Game Launch and Path {#game-launch-and-path}
 
 Open **Settings → Game Launch** to adjust how the game is started.
@@ -75,6 +77,7 @@ Notes:
 - **When the launch helper hangs**: the helper refreshes the heartbeat in its status file whenever a stage is updated (waiting for the launcher window, waiting for the game process, and so on). After about 25 seconds without any stage update, ok-spa first checks whether the helper process is still alive. If it has exited, the error is shown at once; if it is still alive but unresponsive, ok-spa reports the error and ends it, and also ends the official launcher if this launch started it and it is still running, so the next retry starts cleanly. A launcher you had already opened is never ended, and processes whose command line or name do not match are not touched; the 120 seconds the helper spends waiting for the game window after starting the game are not treated as a hang.
 - Automatic start relies on the official launcher flow, just like the foreground mode. If the launcher needs you (for example to sign in again, pick a server, or accept an agreement), handle it manually in the child session and then choose **Start** again or start the game by hand. After a failed or cancelled automatic start, starting a task again retries it; you can also switch into the child session and start and log in to the game manually, and tasks still capture from the child session as usual.
 - The child session still needs a normal 16:9 game picture. It moves the keyboard, mouse, and window off your desktop; it does not turn recognition or input into an unconditional background mode.
+- Before every key, mouse, wheel, drag, or text input sent by built-in automation, the child-session agent performs a read-only check inside the child session: the game window exists, is visible and not minimized, belongs to the current child session, is in that session's foreground, and no key or mouse button you are pressing is held. If any check fails, the input is not sent, the task receives a clear refusal reason, and later actions stop. Key and mouse releases are exempt so input already held can always be let go. This is a best-effort guard: it does not check whether another window covers the game and does not replace keeping the game in the foreground and not operating it yourself. Auto Login still clicks once to enter when it sees the title screen; the safety probe never repeats that click.
 - This capability has been verified on a real machine: the child-session agent starts, the game is launched automatically, and frames are captured from the child session. Other Windows versions or account setups may behave differently. If something goes wrong, switch the capture method back to the default to return to foreground operation and attach the logs when reporting it.
 
 ### Screen capture problems
@@ -173,6 +176,7 @@ App and task settings are stored as JSON under `configs/`. Writes go to a tempor
 | Path | Purpose |
 | --- | --- |
 | `configs/` | App settings, task switches, progress, and related data |
+| `configs/keybindings.json` | In-game keys sent by built-in automation, editable on the **Key Bindings** page |
 | `configs/recovery/` | Pending and archived Auto Training charge records; when damaged, `pending_charges.corrupt.json` is kept alongside it. See [Pending charge records](daily.md#pending-charges) |
 | `ok_templates/` | Template images, annotations, and template groups |
 | `reports/daily/` | Daily Tasks run reports, including the training result when that step is enabled and actually runs; the 30 most recent are kept |

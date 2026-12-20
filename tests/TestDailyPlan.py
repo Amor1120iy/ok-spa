@@ -981,7 +981,7 @@ class TestDailyTasksPage(unittest.TestCase):
                     'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                     'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
                     'trainingQueueEnabledHelp': '按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、窗口失焦或手动停止时，整队停止。',
-                    'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。',
+                    'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。无法直达且尚未发出任何输入时，按返回键返回世界并尝试下一条。',
                 }
                 assert not any(
                     phrase in tip
@@ -1026,10 +1026,11 @@ class TestDailyTasksPage(unittest.TestCase):
                 queue_dialogs = []
 
                 class FakeQueueDialog:
-                    def __init__(self, parent=None, *, items=(), invalid=False):
+                    def __init__(self, parent=None, *, items=(), invalid=False, policy=None):
                         self.items_in = list(items)
                         self.parent = parent
                         self.invalid = invalid
+                        self.policy = policy
                         queue_dialogs.append(self)
 
                     def exec(self):
@@ -1048,7 +1049,8 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel.queue_summary.text() == (
                     f'1. {first_item.label}\n'
                     f'2. {second_item.label}\n'
-                    f'3. {first_item.label}'
+                    f'3. {first_item.label}\n'
+                    '预计精力 300（5 场；按每条都完成计划场数估算，实际以回执为准，不是上限）'
                 )
                 assert page.run_button.isEnabled()
 

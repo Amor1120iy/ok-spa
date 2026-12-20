@@ -7,21 +7,33 @@ ledger, receipt verification, stamina reserve and the stop on lost focus or
 a manual stop.  Every entry shares the same multiplier, stamina budget and
 reserve; no stamina is bought and no skipped entry is replaced with another.
 
+The stamina estimate shown before a run is a plan, not a guarantee: it assumes
+every earlier entry finishes its planned runs and the single-claim price stays
+30 stamina (60 when doubled).  The runner snapshots that policy and the plan in
+its report.  When an indirect dungeon has no travel button and no input was
+    sent yet, the runner closes the detail page with the configured Back key and
+    confirms the world HUD before the queue may continue with the next entry.
+
 The queue is opt-in and disabled by default.  When disabled the single-dungeon
 selection in the task settings behaves exactly as before.
 """
+import math
 from dataclasses import dataclass, field
 
 from src.daily_rewards import STOPPED_MESSAGE
 from src.task_control import is_task_cancel, task_is_disabled
 from src.training import TrainingReport, TrainingRunner
 from src.training_options import (
-    SUPPORTED_CATEGORIES, TRAINING_RESERVED_STAMINA_MAX,
+    SUPPORTED_CATEGORIES, TRAINING_CLAIM_MULTIPLIERS,
+    TRAINING_COMBAT_TIMEOUT_DEFAULT, TRAINING_COMBAT_TIMEOUT_MAX,
+    TRAINING_COMBAT_TIMEOUT_MIN, TRAINING_DEFAULTS, TRAINING_RESERVED_STAMINA,
+    TRAINING_RESERVED_STAMINA_DEFAULT, TRAINING_RESERVED_STAMINA_MAX,
     TRAINING_RESERVED_STAMINA_MIN, dungeons_in,
 )
 
 # Internal multiplier codes accepted by TrainingRunner (the UI uses Auto/1x/2x).
 _TRAINING_CLAIM_MODES = ("auto", "1x", "2x")
+TRAINING_STAMINA_UNIT = 30
 TRAINING_QUEUE_ENABLED = "Training Queue Enabled"
 TRAINING_QUEUE = "Training Queue"
 QUEUE_KEYS = (TRAINING_QUEUE_ENABLED, TRAINING_QUEUE)
@@ -40,7 +52,9 @@ QUEUE_LIST_HELP = (
     "Choose the entries to run, in order. Each entry is a category, a dungeon and 1–8 runs; "
     "up to 8 entries are allowed and duplicates are fine. Every entry shares the same stamina "
     "budget and reserve. A claim whose receipt cannot be verified blocks the rest of the queue "
-    "until it is reviewed in Pending charges."
+    "until it is reviewed in Pending charges. If a dungeon cannot be entered directly and no "
+    "input was sent, the Back key from Key Bindings is used to return to the world HUD and "
+    "the next entry is tried."
 )
 TRAINING_QUEUE_DEFAULTS = {
     TRAINING_QUEUE_ENABLED: False,
@@ -62,6 +76,156 @@ class QueueItem:
     def to_config(self):
         """Structured value saved in the task configuration."""
         return {"category": self.category, "dungeon": self.dungeon, "rounds": self.rounds}
+
+
+@dataclass(frozen=True)
+class QueuePolicy:
+    """Frozen execution policy shared by the estimate and every queue entry."""
+
+    multiplier: str = "auto"
+    reserve: int = 0
+    combat_timeout: float = 270.0
+    skip_unavailable: bool = True
+
+    def __post_init__(self):
+        if self.multiplier not in _TRAINING_CLAIM_MODES:
+            raise ValueError(f"Unsupported training claim multiplier: {self.multiplier}")
+        if (isinstance(self.reserve, bool) or not isinstance(self.reserve, int)
+                or not TRAINING_RESERVED_STAMINA_MIN <= self.reserve <= TRAINING_RESERVED_STAMINA_MAX):
+            raise ValueError("Training reserved stamina must be an integer from 0 to 240")
+        if (isinstance(self.combat_timeout, bool)
+                or not isinstance(self.combat_timeout, (int, float))
+                or not math.isfinite(self.combat_timeout)):
+            raise ValueError("Training combat timeout must be a finite number")
+        if not isinstance(self.skip_unavailable, bool):
+            raise ValueError("skip_unavailable must be true or false")
+
+    def as_dict(self):
+        return {
+            "multiplier": self.multiplier,
+            "reserve": self.reserve,
+            "combat_timeout": float(self.combat_timeout),
+            "skip_unavailable": self.skip_unavailable,
+            "stamina_unit": TRAINING_STAMINA_UNIT,
+        }
+
+
+def policy_from_config(config):
+    """Build the frozen queue policy from task settings for the editor summary."""
+    raw_multiplier = config.get(
+        "Training Claim Multiplier", TRAINING_DEFAULTS["Training Claim Multiplier"])
+    if raw_multiplier not in TRAINING_CLAIM_MULTIPLIERS:
+        raw_multiplier = "Auto"
+    multiplier = {"Auto": "auto", "1x": "1x", "2x": "2x"}[raw_multiplier]
+    reserve = config.get(TRAINING_RESERVED_STAMINA, TRAINING_RESERVED_STAMINA_DEFAULT)
+    if (isinstance(reserve, bool) or not isinstance(reserve, int)
+            or not TRAINING_RESERVED_STAMINA_MIN <= reserve <= TRAINING_RESERVED_STAMINA_MAX):
+        reserve = TRAINING_RESERVED_STAMINA_DEFAULT
+    timeout = config.get(
+        "Training Combat Timeout (s)", TRAINING_DEFAULTS["Training Combat Timeout (s)"])
+    try:
+        timeout = float(timeout)
+    except (TypeError, ValueError):
+        timeout = TRAINING_COMBAT_TIMEOUT_DEFAULT
+    if (not math.isfinite(timeout)
+            or not TRAINING_COMBAT_TIMEOUT_MIN <= timeout <= TRAINING_COMBAT_TIMEOUT_MAX):
+        timeout = TRAINING_COMBAT_TIMEOUT_DEFAULT
+    return QueuePolicy(
+        multiplier=multiplier, reserve=reserve, combat_timeout=timeout,
+        skip_unavailable=True,
+    )
+
+
+@dataclass(frozen=True)
+class QueueEntryEstimate:
+    index: int
+    label: str
+    category: str
+    dungeon: str
+    planned_runs: int
+    min_stamina: int
+    max_stamina: int
+
+    def as_dict(self):
+        return {
+            "index": self.index,
+            "label": self.label,
+            "category": self.category,
+            "dungeon": self.dungeon,
+            "planned_runs": self.planned_runs,
+            "min_stamina": self.min_stamina,
+            "max_stamina": self.max_stamina,
+        }
+
+
+@dataclass(frozen=True)
+class QueueEstimate:
+    """Planning estimate: each entry's planned runs at 30 (or doubled, 60) each."""
+
+    policy: QueuePolicy
+    entries: tuple[QueueEntryEstimate, ...]
+    min_stamina: int
+    max_stamina: int
+    planned_runs: int
+
+    def as_dict(self):
+        return {
+            "policy": self.policy.as_dict(),
+            "entries": [entry.as_dict() for entry in self.entries],
+            "min_stamina": self.min_stamina,
+            "max_stamina": self.max_stamina,
+            "planned_runs": self.planned_runs,
+        }
+
+
+def _stamina_per_run(multiplier):
+    """Return (min, max) stamina per verified claim for the selected multiplier."""
+    if multiplier == "1x":
+        return TRAINING_STAMINA_UNIT, TRAINING_STAMINA_UNIT
+    if multiplier == "2x":
+        return TRAINING_STAMINA_UNIT * 2, TRAINING_STAMINA_UNIT * 2
+    return TRAINING_STAMINA_UNIT, TRAINING_STAMINA_UNIT * 2
+
+
+def estimate_queue(items, policy):
+    """Estimate stamina if every earlier entry completes its planned runs.
+
+    This is a planning range, not a cap or a promise: the live receipt decides
+    the actual charge, and a skipped/failed entry stops or shortens the rest.
+    """
+    if not isinstance(policy, QueuePolicy):
+        raise ValueError("policy must be a QueuePolicy")
+    per_min, per_max = _stamina_per_run(policy.multiplier)
+    entries = []
+    total_min = total_max = planned = 0
+    for index, item in enumerate(items, 1):
+        low, high = item.rounds * per_min, item.rounds * per_max
+        entries.append(QueueEntryEstimate(
+            index=index, label=item.label, category=item.category,
+            dungeon=item.dungeon, planned_runs=item.rounds,
+            min_stamina=low, max_stamina=high,
+        ))
+        total_min += low
+        total_max += high
+        planned += item.rounds
+    return QueueEstimate(
+        policy=policy, entries=tuple(entries), min_stamina=total_min,
+        max_stamina=total_max, planned_runs=planned,
+    )
+
+
+def estimate_text(estimate):
+    """Compact English summary for the task-settings queue preview."""
+    if not estimate.entries:
+        return ""
+    low, high = estimate.min_stamina, estimate.max_stamina
+    total = f"{low}" if low == high else f"{low}–{high}"
+    lines = [f"Plan: {estimate.planned_runs} run(s), estimated stamina {total}."]
+    for entry in estimate.entries:
+        span = (f"{entry.min_stamina}" if entry.min_stamina == entry.max_stamina
+                else f"{entry.min_stamina}–{entry.max_stamina}")
+        lines.append(f"  {entry.index}. {entry.label} — up to {span} stamina")
+    return "\n".join(lines)
 
 
 def _item_from_fields(category, dungeon, rounds):
@@ -168,6 +332,8 @@ def validation_error(key, value):
 @dataclass
 class TrainingQueueReport(TrainingReport):
     queue_items: list[dict] = field(default_factory=list)
+    policy: dict = field(default_factory=dict)
+    estimate: dict = field(default_factory=dict)
 
 
 class TrainingQueueRunner:
@@ -175,7 +341,7 @@ class TrainingQueueRunner:
 
     def __init__(self, session, items, *, multiplier="auto", reserve=0,
                  combat_timeout=270.0, poll=.20, stability_timeout=8.0,
-                 journal=None, runner_factory=None):
+                 journal=None, runner_factory=None, skip_unavailable=True):
         items = tuple(items)
         if not items:
             raise ValueError("Training queue needs at least one entry")
@@ -183,16 +349,16 @@ class TrainingQueueRunner:
             raise ValueError(f"Training queue can contain at most {QUEUE_MAX_ITEMS} entries")
         if any(not isinstance(item, QueueItem) for item in items):
             raise ValueError("Training queue items must be QueueItem values")
-        if multiplier not in _TRAINING_CLAIM_MODES:
-            raise ValueError(f"Unsupported training claim multiplier: {multiplier}")
-        if (isinstance(reserve, bool) or not isinstance(reserve, int)
-                or not TRAINING_RESERVED_STAMINA_MIN <= reserve <= TRAINING_RESERVED_STAMINA_MAX):
-            raise ValueError("Training reserved stamina must be an integer from 0 to 240")
+        self.policy = QueuePolicy(
+            multiplier=multiplier, reserve=reserve,
+            combat_timeout=combat_timeout, skip_unavailable=skip_unavailable,
+        )
         self.session = session
         self.items = items
-        self.multiplier = multiplier
-        self.reserve = reserve
-        self.combat_timeout = float(combat_timeout)
+        self.multiplier = self.policy.multiplier
+        self.reserve = self.policy.reserve
+        self.combat_timeout = float(self.policy.combat_timeout)
+        self.skip_unavailable = self.policy.skip_unavailable
         self.poll = float(poll)
         self.stability_timeout = float(stability_timeout)
         self.journal = journal
@@ -205,6 +371,7 @@ class TrainingQueueRunner:
             reserve=self.reserve, dungeon=item.dungeon,
             combat_timeout=self.combat_timeout, poll=self.poll,
             stability_timeout=self.stability_timeout, journal=self.journal,
+            skip_unavailable=self.skip_unavailable,
         )
         if self._runner_factory is not None:
             return self._runner_factory(item, **options)
@@ -222,13 +389,17 @@ class TrainingQueueRunner:
 
     def run(self):
         total = len(self.items)
+        estimate = estimate_queue(self.items, self.policy)
         self.report = TrainingQueueReport(
-            mode="queue", requested_runs=sum(item.rounds for item in self.items),
+            mode="queue", requested_runs=estimate.planned_runs,
             reserved_stamina=self.reserve,
+            policy=self.policy.as_dict(), estimate=estimate.as_dict(),
         )
         report = self.report
+        completed_entries = 0
         for index, item in enumerate(self.items, 1):
             self._note(f"Training queue · entry {index}/{total}: {item.label}")
+            planned = estimate.entries[index - 1]
             try:
                 part = self._new_runner(item).run()
             except Exception as exc:
@@ -254,8 +425,15 @@ class TrainingQueueRunner:
                 "outcome": part.outcome,
                 "reason": part.reason,
                 "returned_home": bool(part.returned_home),
+                "estimated_min_stamina": planned.min_stamina,
+                "estimated_max_stamina": planned.max_stamina,
             }
             report.queue_items.append(entry)
+            if part.outcome == "skipped" and part.returned_home:
+                self._note(
+                    f"Training queue · entry {index}/{total} skipped safely; "
+                    "continuing with the next entry.")
+                continue
             if part.outcome != "completed" or not part.returned_home:
                 report.outcome = (
                     part.outcome if part.outcome in ("partial", "stopped", "blocked", "failed")
@@ -267,5 +445,13 @@ class TrainingQueueRunner:
                 report.reason = (
                     f"Queue stopped at entry {index}/{total} ({item.label}): {detail}")
                 return report
-        report.outcome = "completed"
+            completed_entries += 1
+        if completed_entries:
+            report.outcome = "completed"
+        else:
+            report.outcome = "skipped"
+            report.returned_home = True
+            report.reason = (
+                "Every queue entry was unavailable for direct travel; "
+                "no stamina was spent.")
         return report

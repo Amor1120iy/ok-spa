@@ -4,6 +4,7 @@ import time
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
+from src import keybindings
 from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun)
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
 from src.diagnostic_log import record_diagnostic
@@ -101,7 +102,10 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
 
     def _send(self, action):
         if action.kind == "key":
-            self.send_key(action.target.lower(), after_sleep=0.35)
+            key = action.target.lower()
+            if key == "esc":
+                key = keybindings.key_for("back")
+            self.send_key(key, after_sleep=0.35)
         else:
             x, y = action.point
             self.click_relative(x / REF_WIDTH, y / REF_HEIGHT, after_sleep=0.35)

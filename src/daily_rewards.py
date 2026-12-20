@@ -23,6 +23,7 @@ lock later runs.
 from dataclasses import dataclass, field
 import time
 
+from src import keybindings
 from src.daily_rewards_reader import (HEIGHT, PASS, WIDTH, RewardsReader,
                                       gray, normalize_frame)
 from src.estate import HOME
@@ -319,7 +320,7 @@ class DailyRewardsRunner:
                 continue
             known_page = bool(state) or self.reader.is_menu(g)
             if known_page:
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 self._wait(.5)
                 continue
             # A frame between transitions can be unrecognisable.  One blind Esc
@@ -328,7 +329,7 @@ class DailyRewardsRunner:
             # and closed again.
             if not unknown_escapes:
                 unknown_escapes += 1
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 self._wait(.5)
             else:
                 self._wait(.25)
@@ -364,13 +365,13 @@ class DailyRewardsRunner:
                 raise RewardsError("The game menu is open but the target entry was not found.",
                                    code="menu")
             if self._is_world(image):
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 self._wait(.6)
                 continue
             if self.reader.scene(image) == "got":
                 self._dismiss_got()
                 continue
-            self._press("esc")
+            self._press(keybindings.key_for("back"))
             self._wait(.55)
         raise RewardsError("The game menu did not show the target entry.", code="menu")
 
@@ -389,10 +390,10 @@ class DailyRewardsRunner:
                 self._dismiss_got()
                 continue
             if state in (*PASS, "pass_up", "plan") or self.reader.is_menu(gray(image)):
-                self._press("esc")
+                self._press(keybindings.key_for("back"))
                 self._wait(.55)
                 continue
-            self._press("f2")
+            self._press(keybindings.key_for("training_panel"))
             self._wait(.6)
         raise RewardsError("Could not open 城中漫游 in the 待办事项 panel; stopped without claiming.",
                            code="roam_page")

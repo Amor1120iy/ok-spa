@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from ok import Logger
 from ok.feature.Box import Box
+from src import keybindings
 from src.diagnostic_log import record_diagnostic
 from src.input_guard import is_child_session_interaction
 from src.story_vision import (
@@ -328,7 +329,8 @@ class AutoSkipStoryTask(ForegroundGuard, GameTriggerTask):
         box = self._box_from_target(target, (STORY_CANVAS_HEIGHT, STORY_CANVAS_WIDTH))
         record_diagnostic(self, "match", stage=stage, kind=target.kind,
                           box=describe_box(box))
-        self.send_key("Space", after_sleep=0.1)
+        key = keybindings.key_for("advance_story")
+        self.send_key(key, after_sleep=0.1)
         clicked_at = time.monotonic()
         self._last_click_at = clicked_at
         self._skip_pending_until = 0.0
@@ -337,13 +339,13 @@ class AutoSkipStoryTask(ForegroundGuard, GameTriggerTask):
             self, "advance_clicked",
             stage=stage,
             kind=target.kind,
-            key="Space",
+            key=key,
             after_sleep=0.1,
         )
         self.info_set("Last Match", f"{target.confidence:.2f}")
         message = (
             f"Story dialogue subtitle detected (confidence {target.confidence:.2f}); "
-            "sent Space to advance the dialogue."
+            f"sent {key} to advance the dialogue."
         )
         logger.info(message)
         self.log_info(message)

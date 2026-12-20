@@ -381,7 +381,7 @@ class AutoDailyTask(AutoEstateTask):
                 combat_timeout=combat_timeout, reserve=reserve,
             )
         report = runner.run()
-        if report.outcome == "not_applicable":
+        if report.outcome in ("not_applicable", "skipped"):
             return report, None
         status = ("failed" if report.outcome == "failed"
                   else report.outcome if report.outcome in ("completed", "partial", "stopped", "blocked")
@@ -410,7 +410,8 @@ class AutoDailyTask(AutoEstateTask):
                 return result
             return ModuleResult(
                 module="auto_training",
-                status=("not_applicable" if report.outcome == "not_applicable" else "failed"),
+                status=("not_applicable" if report.outcome in ("not_applicable", "skipped")
+                        else "failed"),
                 success=False, outcome=report.outcome,
                 returned_home=bool(report.returned_home),
                 claim_confirmed=False, notes=list(report.notes),

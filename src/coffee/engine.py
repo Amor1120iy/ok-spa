@@ -19,6 +19,7 @@ import re
 import numpy as np
 
 from . import vision
+from src import keybindings
 from src.task_control import is_task_cancel
 
 __all__ = ["CoffeeEngine", "CoffeeExit"]
@@ -643,7 +644,7 @@ class CoffeeEngine:
                     raise CoffeeExit("速刷：没找到「退出经营」，已停止")
                 state.quits += 1
                 self._log("速刷：已做", state.cups, "杯，按 Esc 暂停")
-                s.press("esc")
+                s.press(keybindings.key_for("back"))
                 state.quit_at = now
             return _CONTINUE
         step = (

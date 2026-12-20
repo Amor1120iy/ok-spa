@@ -21,7 +21,7 @@ from src.pending_charges import (PendingChargeError, PendingChargeLedger,
                                  default_ledger)
 from src.task_control import is_task_cancel, task_is_disabled
 from src.training_budget import TrainingBudget, TrainingBudgetError
-from src.training_flow import TrainingFlow, TrainingSkip
+from src.training_flow import TrainingFlow, TrainingSkip, TrainingTargetUnavailable
 from src.training_reader import TRAINING_DUNGEON_OPTIONS, TrainingReader, TrainingReceipt
 
 
@@ -52,12 +52,28 @@ def training_report_text(report):
         lines.append("Stopped: " + report.reason)
     entries = getattr(report, "queue_items", None) or ()
     if entries:
-        lines.append(f"Queue entries run: {len(entries)}.")
+        skipped = sum(1 for entry in entries if entry.get("outcome") == "skipped")
+        lines.append(
+            f"Queue entries run: {len(entries)}" + (f" ({skipped} skipped)." if skipped else "."))
         for index, entry in enumerate(entries, 1):
             lines.append(
                 f"  {index}. {entry['label']}: {entry['outcome']}; verified "
                 f"{entry['confirmed_runs']}/{entry['rounds']} run(s), "
                 f"stamina spent {entry['confirmed_points']}.")
+    policy = getattr(report, "policy", None) or {}
+    if policy:
+        lines.append(
+            f"Queue policy: multiplier={policy.get('multiplier')}, "
+            f"reserve={policy.get('reserve')}, "
+            f"combat timeout={policy.get('combat_timeout')}s, "
+            f"skip indirect={policy.get('skip_unavailable')}.")
+    estimate = getattr(report, "estimate", None) or {}
+    if estimate:
+        low, high = estimate.get("min_stamina", 0), estimate.get("max_stamina", 0)
+        span = f"{low}" if low == high else f"{low}–{high}"
+        lines.append(
+            f"Queue plan: {estimate.get('planned_runs', 0)} run(s), estimated stamina "
+            f"{span} (planning range only; actual receipts decide).")
     return "\n".join(lines + list(report.notes))
 
 
@@ -69,7 +85,7 @@ class TrainingRunner(DailyRewardsRunner):
 
     def __init__(self, session, *, mode="until_empty", limit_runs=3, multiplier="auto",
                  unit=30, reserve=0, dungeon=None, combat_timeout=270.0, poll=.20,
-                 stability_timeout=8.0, journal=None):
+                 stability_timeout=8.0, journal=None, skip_unavailable=False):
         task = getattr(session, "task", None)
         if task is None:
             raise ValueError("TrainingRunner needs a session with a task for input and OCR")
@@ -86,6 +102,7 @@ class TrainingRunner(DailyRewardsRunner):
         self.journal = journal if journal is not None else default_ledger()
         self.combat_timeout = float(combat_timeout)
         self.poll = float(poll)
+        self.skip_unavailable = bool(skip_unavailable)
         self._active_claim = None
         self._started_input = False
         self.flow = TrainingFlow(
@@ -304,6 +321,8 @@ class TrainingRunner(DailyRewardsRunner):
         self._active_claim = None
         self._started_input = False
         error = None
+        skip_exc = None
+        skipped = False
         try:
             snapshot = self.journal.snapshot()
             block_reason = self._pending_block_reason(snapshot)
@@ -350,6 +369,13 @@ class TrainingRunner(DailyRewardsRunner):
                 try:
                     available_after, result = self._claim_once(
                         list_view, charge, baseline, retry_from=retry_from)
+                except TrainingTargetUnavailable as exc:
+                    # No battle started and no claim click was sent.  Close the
+                    # detail page after the main try so the queue can continue
+                    # only when Esc is confirmed to return to the world HUD.
+                    self.budget.abandon_unconfirmed()
+                    skip_exc = exc
+                    break
                 except TrainingSkip as exc:
                     self.budget.abandon_unconfirmed()
                     raise RewardsError(str(exc), code="training_skip") from exc
@@ -402,10 +428,39 @@ class TrainingRunner(DailyRewardsRunner):
             self._release()
             if error is not None and self._active_claim is not None:
                 self._uncertain(str(error))
+        if error is None and skip_exc is not None:
+            if (not self.skip_unavailable or self.report.confirmed_runs
+                    or self.report.started_battles or self._active_claim is not None):
+                error = RewardsError(str(skip_exc), code="training_skip")
+            else:
+                try:
+                    end_view = self.flow.dismiss_indirect_to_world()
+                except RewardsError as exc:
+                    error = exc
+                except TrainingSkip as exc:
+                    error = RewardsError(
+                        f"{skip_exc}；关闭副本详情页时未确认安全返回：{exc}",
+                        code="training_skip")
+                except Exception as exc:
+                    error = RewardsError(
+                        f"{skip_exc}；关闭副本详情页时出现 {type(exc).__name__}: {exc}",
+                        code="training_skip")
+                else:
+                    self.report.returned_home = end_view.page == "world"
+                    if self.report.returned_home:
+                        skipped = True
+                        self.report.outcome = "skipped"
+                        self.report.reason = (
+                            f"{skip_exc}；已退回世界主界面，跳过此项，未消耗精力。")
+                    else:
+                        error = RewardsError(
+                            f"{skip_exc}；关闭详情页后未确认回到世界主界面，停止队列。",
+                            code="training_skip")
         if error is None:
-            self.report.outcome = "completed" if self.report.returned_home else "partial"
-            if not self.report.returned_home:
-                self.report.reason = "Training claims ended but the world HUD was not confirmed."
+            if not skipped:
+                self.report.outcome = "completed" if self.report.returned_home else "partial"
+                if not self.report.returned_home:
+                    self.report.reason = "Training claims ended but the world HUD was not confirmed."
         else:
             self.report.reason = str(error)
             code = getattr(error, "code", "")

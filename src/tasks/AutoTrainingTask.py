@@ -75,14 +75,22 @@ class AutoTrainingTask(AutoDailyTask):
         try:
             report, outcome = self._run_training()
             if outcome is None:
-                # ModuleResult's aggregate statuses are completed/blocked/
-                # partial/failed.  A task opened on the wrong page is a
-                # non-success, not an exception and not a successful claim.
-                outcome = ModuleResult(
-                    module="auto_training", status="failed", success=False,
-                    outcome="not_applicable", returned_home=True,
-                    report=training_report_text(report),
-                )
+                if report is not None and report.outcome == "skipped":
+                    # Nothing was spent: every indirect dungeon was closed
+                    # safely with the Back key before any battle or claim input.
+                    outcome = ModuleResult(
+                        module="auto_training", status="not_applicable", success=False,
+                        outcome="skipped", returned_home=True,
+                        report=training_report_text(report),
+                    )
+                else:
+                    # A task opened on the wrong page is a non-success, not an
+                    # exception and not a successful claim.
+                    outcome = ModuleResult(
+                        module="auto_training", status="failed", success=False,
+                        outcome="not_applicable", returned_home=True,
+                        report=training_report_text(report),
+                    )
         except Exception as error:
             report = None
             outcome = ModuleResult(

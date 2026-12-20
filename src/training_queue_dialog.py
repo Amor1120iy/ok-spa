@@ -161,6 +161,13 @@ class QueueEntryRow(QWidget):
         self.rounds_input.setFixedWidth(126)
         layout.addWidget(self.rounds_input)
 
+        self.estimate_label = Label("", "secondary", self)
+        self.estimate_label.setObjectName("trainingQueueEntryEstimate")
+        self.estimate_label.setFixedWidth(118)
+        self.estimate_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.estimate_label)
+
         self.remove_button = self._icon_button(
             "x", "trainingQueueEntryRemove", _tr("删除条目", "Remove entry"))
         layout.addWidget(self.remove_button)
@@ -223,7 +230,7 @@ class QueueEntryRow(QWidget):
 class TrainingQueueDialog(QDialog):
     """Edit the ordered queue as a list of rows instead of a label catalog."""
 
-    def __init__(self, parent=None, *, items=(), invalid: bool = False):
+    def __init__(self, parent=None, *, items=(), invalid: bool = False, policy=None):
         super().__init__(parent)
         self.setObjectName("trainingQueueDialog")
         self.setWindowTitle(_tr("编辑历练队列", "Edit training queue"))
@@ -234,6 +241,9 @@ class TrainingQueueDialog(QDialog):
         self._drag_offset = 0
         self._drag_start_order: list[QueueEntryRow] = []
         self._invalid = bool(invalid)
+        self._policy = (
+            policy if isinstance(policy, training_queue.QueuePolicy)
+            else training_queue.QueuePolicy())
         self._build_ui()
         for item in items:
             self._append_row(item)
@@ -248,10 +258,15 @@ class TrainingQueueDialog(QDialog):
         self.intro_label = Label(
             _tr(
                 "条目按从上到下的顺序执行。每条直接选择副本分类、具体副本和 1–8 场；"
-                "最多 8 条，可以重复。整队共用同一份精力预算、预留精力、领奖倍率和战斗超时。",
+                "最多 8 条，可以重复。整队共用同一份精力预算、预留精力、领奖倍率和战斗超时。"
+                "预计精力按每条都完成计划场数估算，实际以结算回执为准；"
+                "无法直达且尚未发出输入的副本会用返回键退回世界后跳过。",
                 "Entries run from top to bottom. For each entry, pick a category, a dungeon "
                 "and 1–8 runs; up to 8 entries are allowed, duplicates included. The whole "
-                "queue shares the stamina budget, reserve, claim multiplier and combat timeout.",
+                "queue shares the stamina budget, reserve, claim multiplier and combat timeout. "
+                "The estimate assumes every entry completes its planned runs; actual receipts "
+                "decide. An indirect dungeon is closed with the Back key and skipped only when "
+                "no input was sent yet.",
             ),
             "secondary", self, word_wrap=True,
         )
@@ -286,6 +301,10 @@ class TrainingQueueDialog(QDialog):
         runs_header.setFixedWidth(126)
         runs_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(runs_header)
+        estimate_header = Label(_tr("预计精力", "Est. stamina"), "caption", header)
+        estimate_header.setFixedWidth(118)
+        estimate_header.setAlignment(Qt.AlignmentFlag.AlignRight)
+        header_layout.addWidget(estimate_header)
         actions_header = Label("", "caption", header)
         actions_header.setFixedWidth(30)
         header_layout.addWidget(actions_header)
@@ -312,6 +331,10 @@ class TrainingQueueDialog(QDialog):
         self.list_layout.addWidget(self.empty_label)
         self.scroll.setWidget(self.host)
         root.addWidget(self.scroll, 1)
+
+        self.estimate_label = Label("", "secondary", self, word_wrap=True)
+        self.estimate_label.setObjectName("trainingQueueEstimate")
+        root.addWidget(self.estimate_label)
 
         controls = QHBoxLayout()
         controls.setSpacing(8)
@@ -366,6 +389,9 @@ class TrainingQueueDialog(QDialog):
             return None
         row = QueueEntryRow(item, self, self.host)
         row.remove_button.clicked.connect(lambda _checked=False, r=row: self._remove_row(r))
+        row.category_combo.currentIndexChanged.connect(lambda *_: self._refresh())
+        row.dungeon_combo.currentIndexChanged.connect(lambda *_: self._refresh())
+        row.rounds_input.valueChanged.connect(lambda *_: self._refresh())
         # Keep the empty-state label last so rows always start at the top.
         self.list_layout.insertWidget(self.list_layout.count() - 1, row)
         self._rows.append(row)
@@ -490,8 +516,25 @@ class TrainingQueueDialog(QDialog):
 
     def _refresh(self) -> None:
         total = len(self._rows)
+        estimate = training_queue.estimate_queue(self.items(), self._policy)
         for index, row in enumerate(self._rows):
             row.set_position(index, total)
+            entry = estimate.entries[index]
+            span = (f"{entry.min_stamina}" if entry.min_stamina == entry.max_stamina
+                    else f"{entry.min_stamina}–{entry.max_stamina}")
+            row.estimate_label.setText(
+                _tr("≈ {span} 精力", "≈ {span} stamina").format(span=span))
+        if estimate.entries:
+            low, high = estimate.min_stamina, estimate.max_stamina
+            span = f"{low}" if low == high else f"{low}–{high}"
+            self.estimate_label.setText(_tr(
+                "预计精力 {span}（{runs} 场；按每条都完成计划场数估算，实际以回执为准，不是上限）",
+                "Estimated stamina {span} for {runs} planned run(s) if every entry finishes; "
+                "actual receipts decide and this is not a cap.",
+            ).format(span=span, runs=estimate.planned_runs))
+        else:
+            self.estimate_label.setText(_tr(
+                "添加条目后显示预计精力。", "Add an entry to see the stamina estimate."))
         self.empty_label.setVisible(not self._rows)
         self.add_button.setEnabled(total < training_queue.QUEUE_MAX_ITEMS)
         self.count_label.setText(_tr(

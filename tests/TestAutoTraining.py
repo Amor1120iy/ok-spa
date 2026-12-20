@@ -27,7 +27,7 @@ from src import training_queue
 from src.training_options import (CHOOSE, NOT_SELECTED, SUPPORTED_CATEGORIES,
                                   TRAINING_DUNGEON_CATEGORY, dungeons_in)
 from src.training_budget import TrainingBudget, TrainingBudgetError, TrainingCharge
-from src.training_flow import (Scene, TrainingSkip, _REWARD_ALIGN_PX,
+from src.training_flow import (Scene, TrainingSkip, TrainingTargetUnavailable, _REWARD_ALIGN_PX,
                                _REWARD_PROMPT_WAIT, _REWARD_SEARCH_TURNS,
                                _REWARD_TURN_LIMIT, _TURN_STEPS, _Word,
                                _difficulty, _energy, _reward_marker,
@@ -512,7 +512,9 @@ class _FakeTrainingFlow:
     """Deterministic flow surface: records decisions without touching a game."""
 
     def __init__(self, balances, *, fail_confirm=False, fail_wait=False,
-                 goto_error=None, exit_page="world", claim_gain=0, retry_error=None):
+                 goto_error=None, exit_page="world", claim_gain=0, retry_error=None,
+                 enter_error=None, enter_error_after=0, dismiss_error=None,
+                 dismiss_page="world", retry_unavailable=None):
         self.balances = list(balances)
         self.fail_confirm = fail_confirm
         self.fail_wait = fail_wait
@@ -520,6 +522,12 @@ class _FakeTrainingFlow:
         self.exit_page = exit_page
         self.claim_gain = claim_gain
         self.retry_error = retry_error
+        self.retry_unavailable = retry_unavailable
+        self.enter_error = enter_error
+        self.enter_error_after = enter_error_after
+        self.enters = 0
+        self.dismiss_error = dismiss_error
+        self.dismiss_page = dismiss_page
         self.calls = []
         self.released = False
 
@@ -534,13 +542,18 @@ class _FakeTrainingFlow:
         return Scene("list", (1240, 145), energy=energy)
 
     def enter_and_reach_claim(self, list_view, *, limit, baseline, combat_timeout):
+        self.enters += 1
         self._record("enter", limit, baseline, combat_timeout)
+        if self.enter_error and self.enters > self.enter_error_after:
+            raise TrainingTargetUnavailable(self.enter_error)
         page = "double" if limit == 60 else "single"
         y = 611 if page == "double" else 477
         return Scene(page, (1160, y), energy=baseline + self.claim_gain), baseline
 
     def retry_and_reach_claim(self, result, *, limit, baseline, combat_timeout):
         self._record("retry", result.page, limit, baseline, combat_timeout)
+        if self.retry_unavailable:
+            raise TrainingTargetUnavailable(self.retry_unavailable)
         if self.retry_error:
             raise RuntimeError(self.retry_error)
         page = "double" if limit == 60 else "single"
@@ -573,6 +586,12 @@ class _FakeTrainingFlow:
     def leave_panel_to_world(self):
         self._record("leave_panel_to_world")
         return Scene(self.exit_page)
+
+    def dismiss_indirect_to_world(self):
+        self._record("dismiss_indirect")
+        if self.dismiss_error:
+            raise RuntimeError(self.dismiss_error)
+        return Scene(self.dismiss_page)
 
     def _mouse_up(self):
         self.released = True
@@ -845,6 +864,53 @@ class TestTrainingRunnerFlow(unittest.TestCase):
         self.assertEqual(flow.calls[-1], ("leave_panel_to_world",))
         self.assertNotIn("retry", [call[0] for call in flow.calls])
 
+    def test_indirect_dungeon_skips_only_before_any_confirmed_input(self):
+        ledger = PendingChargeLedger()
+        flow = _FakeTrainingFlow([90], enter_error="没有副本直达按钮，未前往或追踪")
+        runner, session = self.make_runner(flow, mode="fixed", limit_runs=1)
+        runner.journal = ledger
+        runner.skip_unavailable = True
+        report = runner.run()
+        self.assertEqual(report.outcome, "skipped")
+        self.assertEqual((report.confirmed_runs, report.confirmed_points), (0, 0))
+        self.assertEqual(report.started_battles, 0)
+        self.assertTrue(report.returned_home)
+        self.assertFalse(report.claim_confirmed)
+        self.assertIn("跳过此项", report.reason)
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.keys, [])
+        self.assertIn(("dismiss_indirect",), flow.calls)
+        self.assertEqual(ledger.pending_records(), ())
+
+    def test_indirect_skip_is_disabled_by_default(self):
+        flow = _FakeTrainingFlow([90], enter_error="没有副本直达按钮，未前往或追踪")
+        runner, _ = self.make_runner(flow, mode="fixed", limit_runs=1)
+        report = runner.run()
+        self.assertEqual(report.outcome, "failed")
+        self.assertIn("没有副本直达按钮", report.reason)
+        self.assertNotIn(("dismiss_indirect",), flow.calls)
+
+    def test_indirect_skip_never_dismisses_after_a_confirmed_battle(self):
+        flow = _FakeTrainingFlow([120], retry_unavailable="没有副本直达按钮，未前往或追踪")
+        runner, _ = self.make_runner(flow, mode="fixed", limit_runs=2)
+        runner.skip_unavailable = True
+        report = runner.run()
+        self.assertEqual(report.outcome, "partial")
+        self.assertEqual(report.confirmed_runs, 1)
+        self.assertEqual(report.started_battles, 1)
+        self.assertNotIn(("dismiss_indirect",), flow.calls)
+        self.assertIn("没有副本直达按钮", report.reason)
+
+    def test_indirect_skip_requires_confirmed_world_return(self):
+        flow = _FakeTrainingFlow([90], enter_error="没有副本直达按钮，未前往或追踪",
+                                 dismiss_page="battle")
+        runner, _ = self.make_runner(flow, mode="fixed", limit_runs=1)
+        runner.skip_unavailable = True
+        report = runner.run()
+        self.assertEqual(report.outcome, "failed")
+        self.assertFalse(report.returned_home)
+        self.assertIn("未确认回到世界主界面", report.reason)
+
 
 class _FakeClock:
     def __init__(self):
@@ -904,6 +970,62 @@ class TestTrainingFlowExit(unittest.TestCase):
         self.assertAlmostEqual(session.clicks[0][0], 700 * 1280 / 1920)
         self.assertAlmostEqual(session.clicks[0][1], 980 * 720 / 1080)
         self.assertEqual(session.keys, [])
+
+    def test_dismiss_indirect_only_presses_escape_until_world_is_confirmed(self):
+        flow, session, seen = self.make_flow([Scene("world")])
+        frames = [TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪"),
+                  TrainingSkip("仍是间接详情页"),
+                  TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪"),
+                  Scene("world")]
+
+        def sample(reward=False, in_run=False):
+            seen.append((reward, in_run))
+            frame = frames.pop(0) if len(frames) > 1 else frames[0]
+            if isinstance(frame, BaseException):
+                raise frame
+            return frame
+
+        flow.sample = sample
+        end = flow.dismiss_indirect_to_world()
+        self.assertEqual(end.page, "world")
+        self.assertEqual(session.keys, ["esc", "esc"])
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.scrolls, [])
+        self.assertEqual(seen, [(False, False)] * 4)
+
+    def test_dismiss_indirect_stops_when_a_battle_or_result_page_appears(self):
+        for page in ("battle", "result", "double", "single", "unknown"):
+            with self.subTest(page=page):
+                flow, session, _ = self.make_flow([
+                    TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪"), Scene(page)])
+                calls = []
+
+                def sample(reward=False, in_run=False):
+                    calls.append((reward, in_run))
+                    if len(calls) == 1:
+                        raise TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪")
+                    return Scene(page)
+
+                flow.sample = sample
+                with self.assertRaisesRegex(TrainingSkip, "未继续按键"):
+                    flow.dismiss_indirect_to_world()
+                # Only the initial Esc used to leave the indirect page was sent;
+                # nothing more is pressed once a battle/result page is seen.
+                self.assertEqual(session.keys, ["esc"])
+                self.assertEqual(session.clicks, [])
+
+    def test_dismiss_indirect_times_out_without_sending_extra_keys(self):
+        flow, session, _ = self.make_flow([Scene("world")])
+
+        def sample(reward=False, in_run=False):
+            raise TrainingTargetUnavailable("没有副本直达按钮，未前往或追踪")
+
+        flow.sample = sample
+        with self.assertRaisesRegex(RuntimeError, "未确认世界主界面"):
+            flow.dismiss_indirect_to_world()
+        self.assertTrue(session.keys)
+        self.assertEqual(set(session.keys), {"esc"})
+        self.assertEqual(session.clicks, [])
 
     def test_retry_clicks_result_button_once_and_enters_combat_flow(self):
         result = Scene("result", (700, 980), double_badge=True, retry=(1213, 987))

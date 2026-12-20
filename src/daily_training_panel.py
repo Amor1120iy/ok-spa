@@ -63,11 +63,13 @@ _FIELD_HELP = {
     ),
     "trainingQueueList": (
         "按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。"
-        "整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。",
+        "整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。"
+        "无法直达且尚未发出任何输入时，按返回键返回世界并尝试下一条。",
         "Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; "
         "up to 8 entries are allowed and duplicates are fine. Every entry shares the same "
         "stamina budget and reserve; the queue stops when a result is uncertain or the "
-        "balance cannot pay for another run.",
+        "balance cannot pay for another run. A dungeon that cannot be entered directly is "
+        "closed with the Back key and skipped only while no input has been sent for it.",
     ),
 }
 
@@ -470,8 +472,17 @@ class DailyTrainingOptions(QWidget):
             return _tr("队列为空，请添加条目。", "The queue is empty. Add entries.")
         numbered = "\n".join(
             f"{index}. {item.label}" for index, item in enumerate(items, 1))
+        estimate = training_queue.estimate_queue(
+            items, training_queue.policy_from_config(config))
+        low, high = estimate.min_stamina, estimate.max_stamina
+        span = f"{low}" if low == high else f"{low}–{high}"
+        plan = _tr(
+            "预计精力 {span}（{runs} 场；按每条都完成计划场数估算，实际以回执为准，不是上限）",
+            "Estimated stamina {span} for {runs} planned run(s) if every entry finishes; "
+            "actual receipts decide and this is not a cap.",
+        ).format(span=span, runs=estimate.planned_runs)
         prefix = "" if queue_enabled else _tr("未启用。已配置：", "Off. Configured: ") + "\n"
-        return prefix + numbered
+        return prefix + numbered + "\n" + plan
 
     def _edit_queue(self) -> None:
         if not self._editing:
@@ -483,7 +494,9 @@ class DailyTrainingOptions(QWidget):
         except training_queue.QueueError:
             items = ()
             invalid = True
-        dialog = TrainingQueueDialog(self, items=items, invalid=invalid)
+        dialog = TrainingQueueDialog(
+            self, items=items, invalid=invalid,
+            policy=training_queue.policy_from_config(self._config))
         if dialog.exec():
             self._apply_queue_items(dialog.items())
 

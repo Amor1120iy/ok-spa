@@ -15,6 +15,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from src import keybindings
+
 
 class NavigationError(RuntimeError):
     """The navigation cannot continue safely."""
@@ -418,15 +420,18 @@ def navigate(mode, first, session, guard=None, clock=None, observe_fn=None):
             continue
         guard()
         if key == "menu" and target == "esc":
-            session.press("esc")
+            session.press(keybindings.key_for("back"))
         elif key in ("approach", "near") and target == "w":
             if moved >= MAX_STEPS[mode]:
                 return "未找到活动交互提示，已停止前进"
-            _hold_key(session, guard, clock, "w", walk_hold_seconds(walk_streak))
+            _hold_key(
+                session, guard, clock, keybindings.key_for("walk"),
+                walk_hold_seconds(walk_streak),
+            )
             moved += 1
             walk_streak += 1
         elif key in ("interact", "talk", "join") and target == "f":
-            _hold_key(session, guard, clock, "f", 0.06)
+            _hold_key(session, guard, clock, keybindings.key_for("interact"), 0.06)
         else:
             areas = {**AREAS, mode: CARD_ART[mode], **ROUTE_AREAS[mode]}
             if key not in areas:
@@ -498,7 +503,7 @@ def _enter_coffee(session, guard, clock, observe_fn):
             return pressed
         ready_frames += 1
         if ready_frames >= 2:
-            session.press("f")
+            session.press(keybindings.key_for("interact"))
             presses += 1
             pressed = True
             ready_frames = 0

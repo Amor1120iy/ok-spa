@@ -124,6 +124,7 @@ config = {
     # 独立日常任务页：全部步骤一屏开关、拖动/方向键排序后直接运行。
     'custom_tabs': [
         ['src.daily_tasks_page', 'DailyTasksPage'],
+        ['src.keybindings_page', 'KeybindingsPage'],
     ],
     'onetime_tasks': [
         ['src.tasks.AutoDailyTask', 'AutoDailyTask'],

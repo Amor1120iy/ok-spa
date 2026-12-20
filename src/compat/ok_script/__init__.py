@@ -15,6 +15,10 @@ Framework surfaces covered by the installers behind this facade:
   (passive counters only, read by the log exporter).
 * Child session: ``ok.device.capture_methods.child_session.ChildSessionCaptureMethod``
   uses a dedicated agent connection for WGC frames.
+* Child-session input safety: ``ok.child_session.host.agent_script`` routes
+  every agent entrypoint to the generated guarded wrapper, and
+  ``ChildSessionInteraction._call`` re-raises refused inputs instead of
+  swallowing them (see ``src.child_session_safety``).
 * Screenshot privacy: ``ok.core.screenshot.Screenshot.to_pil_image`` and
   ``ok.notification.manager.NotificationManager._send``.
 * Error capture: ``ok.task.TaskExecutor.error_screenshot_name``,
@@ -70,6 +74,7 @@ def _install_foundations():
 
 
 def _install_runtime_policies(app):
+    from src.child_session_safety import install_child_session_safety
     from src.child_session_launch import install_child_session_game_launch
     from src.child_session_launch_guard import install_child_session_launch_guard
     from src.child_session_python import install_child_session_python_patch
@@ -77,6 +82,7 @@ def _install_runtime_policies(app):
     from src.startup_policy import disable_auto_start_game, prefer_manual_child_session_start
 
     install_child_session_python_patch()
+    install_child_session_safety()
     install_child_session_launch_guard()
     disable_auto_shortcuts(app)
     disable_auto_start_game(app)

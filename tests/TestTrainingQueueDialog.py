@@ -209,6 +209,40 @@ class TestTrainingQueueDialog(unittest.TestCase):
         # into the structured config shape the task reads.
         self.assertEqual(dialog.items(), [item])
 
+    def test_editor_previews_per_entry_and_total_estimate_from_policy(self):
+        from src.training_queue_dialog import TrainingQueueDialog
+        from src.training_queue import QueuePolicy
+        from src import training_options
+        categories = training_options.SUPPORTED_CATEGORIES
+        first = _queue_item(categories[0], training_options.dungeons_in(categories[0])[0], 1)
+        second = _queue_item(categories[1], training_options.dungeons_in(categories[1])[0], 3)
+        dialog = TrainingQueueDialog(
+            items=[first, second],
+            policy=QueuePolicy(multiplier="auto", reserve=30, combat_timeout=180.0))
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        self.app.processEvents()
+        self.assertEqual([row.estimate_label.text() for row in dialog.rows()],
+                         ["≈ 30–60 精力", "≈ 90–180 精力"])
+        self.assertIn("预计精力 120–240（4 场", dialog.estimate_label.text())
+        dialog.rows()[0].rounds_input.setValue(5)
+        self.app.processEvents()
+        self.assertEqual([row.estimate_label.text() for row in dialog.rows()],
+                         ["≈ 150–300 精力", "≈ 90–180 精力"])
+        self.assertIn("预计精力 240–480（8 场", dialog.estimate_label.text())
+
+        fixed = TrainingQueueDialog(
+            items=[first, second],
+            policy=QueuePolicy(multiplier="2x", reserve=0, combat_timeout=180.0))
+        self.addCleanup(fixed.deleteLater)
+        self.assertEqual([row.estimate_label.text() for row in fixed.rows()],
+                         ["≈ 60 精力", "≈ 180 精力"])
+        self.assertIn("预计精力 240（4 场", fixed.estimate_label.text())
+
+        empty = TrainingQueueDialog(policy=QueuePolicy())
+        self.addCleanup(empty.deleteLater)
+        self.assertEqual(empty.estimate_label.text(), "添加条目后显示预计精力。")
+
 
 if __name__ == "__main__":
     unittest.main()
