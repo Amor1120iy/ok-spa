@@ -2,15 +2,16 @@
 import time
 
 from ok import Logger
+from ok.task.exceptions import TaskDisabledException
 
 from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun)
-from src.estate_guard import DEFAULT_PATH, EstateGuard
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
 from src.tasks.MyBaseTask import MyBaseTask
 from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
+from src.task_control import is_task_cancel, task_is_disabled
 
 logger = Logger.get_logger(__name__)
 
@@ -36,6 +37,7 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
             "OCR Threshold": 0.75,
             "Navigation Timeout (s)": 30.0,
             "Step Timeout (s)": 10.0,
+            "Loading Timeout (s)": 60.0,
         })
         self.config_description.update({
             "Read Only (No Claim)": "Preview the estate income without clicking '当前可领取'. "
@@ -45,9 +47,11 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
             "OCR Threshold": "Minimum OCR confidence (0-1) for estate text and numbers.",
             "Navigation Timeout (s)": "Seconds allowed for reaching the estate page at the start.",
             "Step Timeout (s)": "Seconds allowed for each page transition or for the claim receipt.",
+            "Loading Timeout (s)": "Seconds allowed for loading screens, animations and page "
+                                   "transitions to finish. Waiting time pauses the Navigation and "
+                                   "Step Timeout clocks.",
         })
         self._reader = None
-        self._guard = None
 
     def validate_config(self, key, value):
         if key in ("Read Only (No Claim)", "Accept One Extra Column"):
@@ -66,6 +70,11 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
                     or not low <= value <= 120):
                 return f"{key} must be between {low} and 120 seconds."
             return None
+        if key == "Loading Timeout (s)":
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not 5 <= value <= 300):
+                return "Loading Timeout (s) must be between 5 and 300 seconds."
+            return None
         return None
 
     def _now(self):
@@ -74,12 +83,14 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
     def _observe(self):
         return self._reader.read()
 
-    def _guard_path(self):
-        return DEFAULT_PATH
+    def _is_stopped(self):
+        return bool(self.exit_is_set()) or task_is_disabled(self)
 
     def _wait_foreground(self, timeout):
         deadline = self._now() + timeout
         while not self._is_foreground():
+            if self._is_stopped():
+                return False
             if self._now() >= deadline:
                 return False
             self.sleep(0.2)
@@ -91,13 +102,6 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         else:
             x, y = action.point
             self.click_relative(x / REF_WIDTH, y / REF_HEIGHT, after_sleep=0.35)
-
-    def _clear_guard(self, run):
-        try:
-            self._guard.confirm(run.before, run.after, run.notes[-1] if run.notes else "")
-        except OSError as error:
-            run.notes.append(f"Receipt verified, but the guard file could not be updated "
-                             f"({type(error).__name__}); delete {self._guard.path} after checking.")
 
     def _execute(self, action, run):
         """Recheck the action on a brand-new frame, then (and only then) input."""
@@ -112,7 +116,7 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
                 run.abort("reader_error", f"Could not recheck the click on a fresh frame ({fresh.reason}); "
                           "no input was sent.")
                 return False
-            if fresh.view.page != action.source:
+            if not action.recovery and fresh.view.page != action.source:
                 run.abort("confirmation_failed", "The page changed before the action was confirmed; "
                           "no input was sent.")
                 return False
@@ -129,25 +133,24 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
             action = EstateAction("click", action.target, point, action.source)
 
         if not self._wait_foreground(run.step_timeout):
-            run.abort("not_foreground", "The game window was not in the foreground; no input was sent.")
+            if self._is_stopped():
+                run.abort("stopped", "The task was stopped before an action could be confirmed.")
+            else:
+                run.abort("not_foreground",
+                          "The game window was not in the foreground; no input was sent.")
             return False
         decision = self._input_guard_check()
         if not decision.ok:
             code = {"stopped": "stopped", "not_foreground": "not_foreground"}.get(decision.code, "input_guard")
             run.abort(code, decision.detail)
             return False
-        if action.kind == "click" and action.target == INCOME:
-            try:
-                self._guard.arm(run.before)
-            except (OSError, RuntimeError) as error:
-                run.abort("guard_failed", f"Could not store the claim guard "
-                          f"({type(error).__name__}); nothing was submitted.")
-                return False
         try:
             self._send(action)
         except Exception as error:
+            if is_task_cancel(error):
+                raise
             run.abort("send_error", f"The input call raised {type(error).__name__}; stopped without "
-                      "retrying. An armed claim guard is left in place if a click may have been sent.")
+                      "retrying. Check the in-game balance before the next run.")
             return False
         return True
 
@@ -156,6 +159,9 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         attempts = 0
         deadline = self._now() + min(1.5, max(0.0, float(run.step_timeout)))
         while True:
+            if self._is_stopped():
+                run.abort("stopped", "The task was stopped before an action could be confirmed.")
+                return None
             attempts += 1
             fresh = self._observe()
             if fresh.reason in FATAL_READER_REASONS or fresh.reason.startswith("reader_error"):
@@ -193,7 +199,7 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
     def _report(self, run):
         report = run.report()
         self.info_set("Task Result", report)
-        self.log_info(report, notify=True)
+        self.log_info(report, notify=run.outcome != "stopped")
         record_event(type(self).__name__, f"outcome_{run.outcome or 'unknown'}")
         record_diagnostic(
             self, "task_outcome", outcome=run.outcome or "unknown", result=bool(run.succeeded),
@@ -201,32 +207,18 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         return report
 
     def run(self):
-        self._guard = EstateGuard(self._guard_path())
-        pending = self._guard.pending()
-        if pending:
-            msg = ("Blocked: a previous City Estate income click has not been verified. "
-                   "No input was sent. Check the in-game balance, then delete "
-                   f"{self._guard.path} to unlock.")
-            self.info_set("Task Result", msg)
-            self.log_warning(msg, notify=True)
-            record_event(type(self).__name__, "blocked_unverified_pending")
-            record_diagnostic(
-                self, "task_outcome", outcome="blocked_unverified_pending", result=False,
-            )
-            return False
-
         self._reader = EstateReader(self, float(self.config.get("OCR Threshold", 0.75)))
         run = EstateRun(
             self._now(),
             navigate_timeout=float(self.config.get("Navigation Timeout (s)", 30.0)),
             step_timeout=float(self.config.get("Step Timeout (s)", 10.0)),
+            loading_timeout=float(self.config.get("Loading Timeout (s)", 60.0)),
             read_only=bool(self.config.get("Read Only (No Claim)", True)),
             accept_one_extra=bool(self.config.get("Accept One Extra Column", False)),
         )
-        guard_attempted = False
         try:
             while not run.finished:
-                if self.exit_is_set():
+                if self._is_stopped():
                     run.abort("stopped", "The task was stopped before an action could be confirmed.")
                     break
                 reading = self._observe()
@@ -238,19 +230,26 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
                     run.abort("reader_error", message)
                     break
                 action = run.tick(reading, self._now())
-                if run.confirmed and not guard_attempted:
-                    guard_attempted = True
-                    self._clear_guard(run)
                 if action is not None:
                     if not self._execute(action, run):
                         break
                 else:
                     self.sleep(0.15)
         except Exception as error:
-            logger.exception(error)
-            run.abort("error", f"Stopped after {type(error).__name__}. No retry was made; "
-                      "check the guard file if a claim click may already have been sent.")
+            if is_task_cancel(error):
+                run.abort("stopped", "The task was stopped before an action could be confirmed.")
+            else:
+                logger.exception(error)
+                run.abort("error", f"Stopped after {type(error).__name__}. No retry was made; "
+                          "check the in-game balance if a claim click may already have been sent.")
+        # The stop button may be pressed after the last game action succeeded
+        # but before this final report.  Do not announce that result as a
+        # success or let the daily runner start its next module.
+        if run.outcome != "stopped" and self._is_stopped():
+            run.abort("stopped", "The task was stopped before the final report.")
         self._report(run)
+        if run.outcome == "stopped":
+            raise TaskDisabledException()
         return self.succeeded(run)
 
     @staticmethod

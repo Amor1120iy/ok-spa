@@ -1,10 +1,13 @@
-"""One-click daily routine with individually ordered, fail-closed steps.
+"""One-click daily routine with individually ordered, independently verified steps.
 
 The dedicated Daily Tasks page exposes each step's switch and a reorderable
-plan. The task's original settings and run options stay unchanged. City Estate
-retains its claim guard; reward and extra pages keep their separate
-fail-closed runners. Adjacent steps handled by the same runner are sent in the
-chosen order, and the first non-completed step stops the rest of the run.
+plan. The task's original settings and run options stay unchanged. City Estate,
+reward pages, extra pages and the optional training module each verify their
+own claim receipt. Adjacent steps handled by the same runner are sent in the
+chosen order. A failed step does not end the run: later independent steps are
+still attempted; each step's result stays beside its Daily Tasks row with a
+compact marker and hover reason, and the final message lists them as well.
+Nothing is persisted between runs, so an unconfirmed claim never locks a later run.
 """
 from datetime import datetime
 from pathlib import Path
@@ -12,24 +15,23 @@ import time
 import uuid
 
 from ok import Logger
+from ok.task.exceptions import TaskDisabledException
 
-from src.action_gateway import ActionGateway
-from src.action_journal import ActionJournal
 from src.daily import ModuleResult, build_report, report_filename, write_report
 from src.daily_extras import DailyExtrasRunner
 from src.daily_plan import (
     DAILY_STEPS, DEFAULT_PLAN_ORDER, GROUP_BY_ID, LEGACY_MASTER_KEY, ORDER_KEY,
     PROGRESS_CURRENT_KEY, PROGRESS_DONE_KEY, PROGRESS_TOTAL_KEY,
-    STEP_CONFIG_KEYS, VERSION_KEY, enabled_steps, execution_groups,
-    migrate_plan, step_state_key, validate_order,
+    STEP_BY_ID, STEP_CONFIG_KEYS, VERSION_KEY, enabled_steps, execution_groups,
+    migrate_plan, step_reason_key, step_state_key, validate_order,
 )
-from src.daily_rewards import (DEFAULT_DAILY_GUARD_PATH, DailyRewardsRunner,
-                               TaskRewardsSession, report_text)
+from src.daily_rewards import DailyRewardsRunner, TaskRewardsSession, report_text
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
 from src import training_options
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
+from src.task_control import is_task_cancel, task_is_disabled
 from src.tasks.AutoEstateTask import AutoEstateTask
 
 logger = Logger.get_logger(__name__)
@@ -51,11 +53,12 @@ class AutoDailyTask(AutoEstateTask):
             "One-click daily routine with an independent switch for every step. Turn "
             "steps on or off and drag them into the order you want: City Estate ordinary "
             "income, 城中漫游 rewards, 侦探行令 rewards, 阶段计划 rewards, sign-in, and mailbox "
-            "claim-all. Sign-in and mail are opt-in OCR steps. The first incomplete step "
-            "stops later steps; every claim remains fail-closed and never buys levels, "
-            "passes or bundles. The optional Run Auto Training module runs a chosen "
-            "training dungeon before the daily steps and also fails closed. Foreground, "
-            "Simplified Chinese UI and 16:9 only."
+            "claim-all. Sign-in and mail are opt-in OCR steps. A failed step does not end "
+            "the run: later steps still run, and the final message lists which steps "
+            "succeeded and which failed. Every claim is checked against its receipt and "
+            "never buys levels, passes or bundles. The optional Run Auto Training module "
+            "runs a chosen training dungeon before the daily steps. Foreground, Simplified "
+            "Chinese UI and 16:9 only."
         )
         self.default_config.update({
             step.config_key: step.default_enabled for step in DAILY_STEPS
@@ -183,42 +186,30 @@ class AutoDailyTask(AutoEstateTask):
     def _module_result(self, estate_ok):
         run = self._last_estate_run
         if run is None:
-            # AutoEstateTask returns before creating a run only for a pending guard.
-            guard_path = self._guard.path if self._guard is not None else "configs/estate-guard.json"
+            reason = "City Estate ended without a result; no claim was confirmed."
             return ModuleResult(
                 module="city_estate",
-                status="blocked",
+                status="failed",
                 success=False,
-                outcome="blocked_unverified_pending",
-                guard_pending=True,
-                report=(
-                    "Blocked: a previous City Estate income click has not been verified. "
-                    "No input was sent. Check the in-game balance, then delete "
-                    f"{guard_path} to unlock."
-                ),
+                outcome="error",
+                report=reason,
+                reasons={"estate": reason},
             )
-
-        guard_pending = bool(self._guard.pending())
-        if not (run.succeeded and estate_ok):
+        if run.outcome == "stopped":
+            status = "stopped"
+        elif not (run.succeeded and estate_ok):
             status = "failed"
         elif not run.home:
             status = "partial"
-        elif guard_pending:
-            status = "partial"
         else:
             status = "completed"
-
-        notes = list(run.notes)
-        if guard_pending and run.succeeded:
-            notes.append(
-                "The claim guard is still pending. The next daily run will be blocked "
-                "until the balance is checked and the guard file is removed."
-            )
-        report = run.report()
-        if guard_pending and run.succeeded:
-            report += ("\nThe claim guard is still pending; the next daily run will be blocked "
-                       "until the guard file is removed after a balance check.")
-        guard = getattr(self, "_guard", None)
+        reasons = {}
+        if status != "completed":
+            details = [str(note).strip() for note in run.notes if str(note).strip()]
+            if not run.home:
+                details.append("Main screen return was not confirmed.")
+            reason = "; ".join(dict.fromkeys(details)) or run.report()
+            reasons["estate"] = reason
         return ModuleResult(
             module="city_estate",
             status=status,
@@ -226,9 +217,9 @@ class AutoDailyTask(AutoEstateTask):
             outcome=run.outcome or ("return_unconfirmed" if not run.home else "unknown"),
             returned_home=bool(run.home),
             claim_confirmed=bool(run.confirmed),
-            guard_pending=guard_pending,
-            notes=notes,
-            report=report,
+            notes=list(run.notes),
+            report=run.report(),
+            reasons=reasons,
         )
 
     def _reward_sections(self):
@@ -241,30 +232,27 @@ class AutoDailyTask(AutoEstateTask):
         return [step.id for step in enabled_steps(self.config)
                 if step.group == "extras"]
 
-    def _rewards_skip_reason(self, estate):
-        if not self._reward_sections() and not self._extra_sections():
-            return "No reward or extra steps are enabled in the daily plan."
-        if bool(self.config.get("Read Only (No Claim)", True)):
-            return "Daily rewards were skipped because Read Only (No Claim) is on."
-        if estate is not None and (estate.status == "blocked" or estate.guard_pending):
-            return "Daily rewards were skipped because City Estate has a pending claim guard."
-        if estate is not None and not estate.returned_home:
-            return "Daily rewards were skipped because City Estate did not confirm the main screen."
-        return None
-
     def _run_rewards(self, sections=None):
-        gateway = self._make_rewards_gateway()
         selected = list(self._reward_sections() if sections is None else sections)
         runner = DailyRewardsRunner(TaskRewardsSession(self),
                                     sections=selected,
-                                    gateway=gateway, report_unselected=False)
+                                    report_unselected=False)
         report = runner.run()
-        guard_pending = bool(getattr(report, "guard_pending", False))
-        if guard_pending:
-            status = "blocked"
-        else:
-            status = "failed" if report.outcome in ("failed", "stopped") else report.outcome
+        status = ("failed" if report.outcome == "failed"
+                  else report.outcome if report.outcome in ("completed", "partial", "stopped")
+                  else "failed")
         summary = "; ".join(f"{name}={value}" for name, value in report.sections.items()) or "none"
+        reasons = {
+            name: str(report.reasons[name])
+            for name, value in report.sections.items()
+            if value in ("failed", "stopped", "blocked")
+            and report.reasons.get(name)
+        }
+        steps = self._section_steps(report.sections, selected, report.outcome)
+        if report.outcome == "stopped":
+            for name in selected:
+                reasons.setdefault(
+                    name, str(report.reason) or "The task was stopped; no further input was sent.")
         return ModuleResult(
             module="daily_rewards",
             status=status,
@@ -272,24 +260,33 @@ class AutoDailyTask(AutoEstateTask):
             outcome=summary,
             returned_home=bool(report.returned_home),
             claim_confirmed=bool(report.claim_confirmed),
-            guard_pending=guard_pending,
             notes=list(report.notes),
             report=report_text(report),
+            steps=steps,
+            reasons=reasons,
         )
 
     def _run_extras(self, sections=None):
-        gateway = self._make_rewards_gateway()
         selected = list(self._extra_sections() if sections is None else sections)
         runner = DailyExtrasRunner(TaskRewardsSession(self),
                                    sections=selected,
-                                   gateway=gateway, report_unselected=False)
+                                   report_unselected=False)
         report = runner.run()
-        guard_pending = bool(getattr(report, "guard_pending", False))
-        if guard_pending:
-            status = "blocked"
-        else:
-            status = "failed" if report.outcome in ("failed", "stopped") else report.outcome
+        status = ("failed" if report.outcome == "failed"
+                  else report.outcome if report.outcome in ("completed", "partial", "stopped")
+                  else "failed")
         summary = "; ".join(f"{name}={value}" for name, value in report.sections.items()) or "none"
+        reasons = {
+            name: str(report.reasons[name])
+            for name, value in report.sections.items()
+            if value in ("failed", "stopped", "blocked")
+            and report.reasons.get(name)
+        }
+        steps = self._section_steps(report.sections, selected, report.outcome)
+        if report.outcome == "stopped":
+            for name in selected:
+                reasons.setdefault(
+                    name, str(report.reason) or "The task was stopped; no further input was sent.")
         return ModuleResult(
             module="daily_extras",
             status=status,
@@ -297,34 +294,25 @@ class AutoDailyTask(AutoEstateTask):
             outcome=summary,
             returned_home=bool(report.returned_home),
             claim_confirmed=bool(report.claim_confirmed),
-            guard_pending=guard_pending,
             notes=list(report.notes),
             report=report_text(report),
+            steps=steps,
+            reasons=reasons,
         )
 
-    def _rewards_guard_path(self):
-        guard = getattr(self, "_guard", None)
-        if guard is not None:
-            return guard.path.parent / "daily-guard.json"
-        return DEFAULT_DAILY_GUARD_PATH
-
-    def _runtime_guard_check(self):
-        """Shared read-only input guard (stop / foreground / keys held)."""
-        from src.input_guard import GuardDecision
-        probe = getattr(type(self), "_input_guard_check", None)
-        if probe is None:
-            return GuardDecision.allow()
-        return probe(self)
-
-    def _make_rewards_gateway(self):
-        return ActionGateway(ActionJournal(self._rewards_guard_path()),
-                             runtime_check=self._runtime_guard_check)
-
-    def _training_guard_path(self):
-        guard = getattr(self, "_guard", None)
-        if guard is not None:
-            return guard.path.parent / "training-guard.json"
-        return Path("configs") / "training-guard.json"
+    @staticmethod
+    def _section_steps(sections, selected, outcome=None):
+        """Normalise runner section outcomes into final per-step states."""
+        states = {}
+        for name in selected:
+            value = sections.get(name)
+            if value is None:
+                states[name] = "stopped" if outcome == "stopped" else "skipped"
+            elif value in ("failed", "stopped", "blocked"):
+                states[name] = value
+            else:
+                states[name] = "completed"
+        return states
 
     def _run_training(self):
         mode = (
@@ -346,8 +334,6 @@ class AutoDailyTask(AutoEstateTask):
                 reason=("Choose a training dungeon category and a dungeon before running; "
                         "no click was sent."),
             ), None
-        gateway = ActionGateway(ActionJournal(self._training_guard_path()),
-                                runtime_check=self._runtime_guard_check)
         runner = TrainingRunner(
             TaskRewardsSession(self), mode=mode,
             limit_runs=int(self.config.get(
@@ -357,19 +343,21 @@ class AutoDailyTask(AutoEstateTask):
             combat_timeout=float(self.config.get(
                 "Training Combat Timeout (s)",
                 training_options.TRAINING_DEFAULTS["Training Combat Timeout (s)"],
-            )),
-            gateway=gateway)
+            )))
         report = runner.run()
         if report.outcome == "not_applicable":
             return report, None
-        pending = bool(report.guard_pending)
-        status = ("blocked" if pending else
-                  "failed" if report.outcome in ("failed", "stopped") else report.outcome)
+        status = ("failed" if report.outcome == "failed"
+                  else report.outcome if report.outcome in ("completed", "partial", "stopped")
+                  else "failed")
+        reasons = ({"training": str(report.reason)}
+                   if status != "completed" and report.reason else {})
         return report, ModuleResult(
             module="auto_training", status=status, success=status == "completed",
             outcome=report.outcome, returned_home=bool(report.returned_home),
-            claim_confirmed=bool(report.claim_confirmed), guard_pending=pending,
+            claim_confirmed=bool(report.claim_confirmed),
             notes=list(report.notes), report=training_report_text(report),
+            reasons=reasons,
         )
 
     def _run_plan_group(self, kind, members):
@@ -391,15 +379,31 @@ class AutoDailyTask(AutoEstateTask):
                 returned_home=bool(report.returned_home),
                 claim_confirmed=False, notes=list(report.notes),
                 report=training_report_text(report),
+                reasons=({"training": str(report.reason)}
+                         if report.reason else {}),
             )
         return self._run_extras(members)
 
-    def _publish_plan_step(self, step_id, state):
-        self.info_set(step_state_key(step_id), state)
+    def _stopped_group_result(self, module, label, members):
+        """Normalise a group interrupted by the stop button into a stopped result."""
+        return ModuleResult(
+            module=module,
+            status="stopped",
+            success=False,
+            outcome="stopped",
+            report=f"{label} stopped because the task was stopped.",
+            reasons={step_id: "The task was stopped by the user."
+                     for step_id in members},
+        )
 
-    def _publish_plan_group(self, members, state):
+    def _publish_plan_step(self, step_id, state, reason=""):
+        self.info_set(step_state_key(step_id), state)
+        # Always overwrite: a new run must never inherit last run's error text.
+        self.info_set(step_reason_key(step_id), str(reason or "").strip())
+
+    def _publish_plan_group(self, members, state, reason=""):
         for step_id in members:
-            self._publish_plan_step(step_id, state)
+            self._publish_plan_step(step_id, state, reason)
 
     def run(self):
         started_at = self._wall_now()
@@ -412,10 +416,11 @@ class AutoDailyTask(AutoEstateTask):
         disabled_ids = [step.id for step in DAILY_STEPS if step.id not in enabled_ids]
         read_only = bool(self.config.get("Read Only (No Claim)", True))
         read_only_skips = []
-        skip_messages = []
         notices = []
         results = []
+        cancelled = False
         completed_steps = 0
+        step_results = {}
         active_total = sum(
             len(members) for kind, members in groups
             if not (kind != "estate" and read_only)
@@ -427,12 +432,22 @@ class AutoDailyTask(AutoEstateTask):
         self.info_set(PROGRESS_DONE_KEY, 0)
         self.info_set(PROGRESS_TOTAL_KEY, active_total)
         self.info_set(PROGRESS_CURRENT_KEY, "")
-        for index, (kind, members) in enumerate(groups):
+        for kind, members in groups:
+            # ok-script's stop button calls task.disable() (it does not set the
+            # process exit event and task.sleep does not check it).  Check
+            # between groups so a stop pressed while one module is finishing
+            # can never start the next module.
+            if task_is_disabled(self):
+                cancelled = True
+                break
             if kind != "estate" and read_only:
                 # Read-only still allows the estate balance inspection, but no
                 # claim page or training flow is opened. Name skipped switches.
                 read_only_skips.extend(members)
-                self._publish_plan_group(members, "skipped")
+                reason = "Read Only (No Claim) is on; this step was not run."
+                self._publish_plan_group(members, "skipped", reason)
+                for step_id in members:
+                    step_results[step_id] = "skipped"
                 continue
             group = GROUP_BY_ID[kind]
             module = group.module
@@ -441,52 +456,102 @@ class AutoDailyTask(AutoEstateTask):
             self.info_set(PROGRESS_CURRENT_KEY, ",".join(members))
             try:
                 result = self._run_plan_group(kind, members)
-            except Exception as error:  # runners fail closed; never retry
-                logger.exception(error)
-                result = ModuleResult(
-                    module=module,
-                    status="failed",
-                    success=False,
-                    outcome="error",
-                    report=(f"{label} stopped after {type(error).__name__}. "
-                            "No retry was made."),
-                )
+            except Exception as error:  # a runner that raises is reported as failed; never retry
+                if is_task_cancel(error) or task_is_disabled(self):
+                    cancelled = True
+                    result = self._stopped_group_result(module, label, members)
+                else:
+                    logger.exception(error)
+                    result = ModuleResult(
+                        module=module,
+                        status="failed",
+                        success=False,
+                        outcome="error",
+                        report=(f"{label} stopped after {type(error).__name__}. "
+                                "No retry was made."),
+                        reasons={
+                            step_id: f"{type(error).__name__}: {error}"
+                            for step_id in members
+                        },
+                    )
+            # A runner can return normally just as the stop button is pressed
+            # (for example during its final wait or report logging).  Do not
+            # start another group and do not announce this run as completed.
+            if result.status != "stopped" and task_is_disabled(self):
+                result = self._stopped_group_result(module, label, members)
             if result.status == "not_applicable":
                 # An unconfigured or unavailable training dungeon does not block
                 # the independent daily rewards. Keep it visible as skipped,
                 # without counting it as a completed or failed daily module.
-                self._publish_plan_group(members, "skipped")
+                reason = (
+                    (getattr(result, "reasons", None) or {}).get(members[0])
+                    or result.report or f"{label} was not applicable."
+                )
+                self._publish_plan_group(members, "skipped", reason)
+                for step_id in members:
+                    step_results[step_id] = "skipped"
                 active_total -= len(members)
                 self.info_set(PROGRESS_TOTAL_KEY, active_total)
                 notices.append(result.report or f"{label} was not applicable.")
                 continue
             results.append(result)
             succeeded = result.status == "completed"
-            self._publish_plan_group(
-                members, "completed" if succeeded else result.status,
+            group_states = {
+                step_id: ("completed" if succeeded else result.status)
+                for step_id in members
+            }
+            for step_id, state in (getattr(result, "steps", None) or {}).items():
+                if step_id in group_states:
+                    group_states[step_id] = state
+            reasons = getattr(result, "reasons", None) or {}
+            for step_id in members:
+                state = group_states[step_id]
+                reason = str(reasons.get(step_id, "") or "").strip()
+                if (state in ("failed", "blocked", "partial", "stopped")
+                        and not reason):
+                    reason = (result.report or "").strip() or str(result.outcome or "")
+                self._publish_plan_step(step_id, state, reason)
+                step_results[step_id] = group_states[step_id]
+            completed_steps = sum(
+                1 for state in step_results.values() if state == "completed"
             )
-            if succeeded:
-                completed_steps += len(members)
-                self.info_set(PROGRESS_DONE_KEY, completed_steps)
-            if result.status != "completed":
-                remaining = [
-                    step_id
-                    for _, later_members in groups[index + 1:]
-                    for step_id in later_members
-                ]
-                for _, later_members in groups[index + 1:]:
-                    self._publish_plan_group(later_members, "skipped")
-                if remaining:
-                    skip_messages.append(
-                        f"Skipped remaining daily steps after {label} ended as "
-                        f"{result.status}: {', '.join(remaining)}."
-                    )
+            self.info_set(PROGRESS_DONE_KEY, completed_steps)
+            # A failed step is reported but never ends the run: every later
+            # independent step still gets its turn.
+            if cancelled or result.status == "stopped":
+                cancelled = True
                 break
+        if cancelled:
+            # Stopping ends the run immediately: later enabled steps must stay
+            # visibly unperformed instead of running or showing the previous
+            # run's result.
+            for kind, members in groups:
+                for step_id in members:
+                    if step_id in step_results:
+                        continue
+                    if kind != "estate" and read_only:
+                        state = "skipped"
+                        reason = "Read Only (No Claim) is on; this step was not run."
+                    else:
+                        state = "stopped"
+                        reason = "The task was stopped before this step started."
+                    self._publish_plan_step(step_id, state, reason)
+                    step_results[step_id] = state
         self.info_set(PROGRESS_CURRENT_KEY, "")
+        # The last group can finish normally just as its stop button is
+        # pressed.  There is no next loop iteration to observe that, so do not
+        # turn a run stopped before its final report into a success.
+        if not cancelled and task_is_disabled(self):
+            cancelled = True
 
         finished_at = self._wall_now()
         run_id = uuid.uuid4().hex[:8]
         parts = [f"Daily Automation · {{status}}"]
+        if step_results:
+            parts.append("Step results: " + "; ".join(
+                f"{STEP_BY_ID[step_id].title_en}={state}"
+                for step_id, state in step_results.items()
+            ) + ".")
         for result in results:
             if result.module == "city_estate":
                 parts.append(f"City Estate: {result.outcome}.")
@@ -501,7 +566,6 @@ class AutoDailyTask(AutoEstateTask):
                 f"Skipped steps: {', '.join(read_only_skips)}."
             )
         parts.extend(notice for notice in notices if notice)
-        parts.extend(skip_messages)
         report = build_report(
             run_id=run_id,
             started_at=started_at,
@@ -509,14 +573,26 @@ class AutoDailyTask(AutoEstateTask):
             duration_seconds=time.monotonic() - started_clock,
             results=results,
             message="\n".join(parts),
+            cancelled=cancelled,
         )
         status = report["status"]
         message = f"Daily Automation · {status}\n" + "\n".join(parts[1:])
         report["message"] = message
         # Keep the task return value tied to the aggregate report, not just one click.
         success = bool(report["success"])
+        if not cancelled and task_is_disabled(self):
+            # Frame reading and report assembly can also yield to the UI.  The
+            # final stop check happens before any notification or report save.
+            cancelled = True
+            report["status"] = "stopped"
+            report["success"] = False
+            message = f"Daily Automation · stopped\n" + "\n".join(parts[1:])
+            report["message"] = message
+            success = False
         self.info_set("Task Result", message)
-        if success:
+        if cancelled:
+            self.log_info(message, notify=False)
+        elif success:
             self.log_info(message, notify=True)
         else:
             self.log_warning(message, notify=True)
@@ -535,4 +611,8 @@ class AutoDailyTask(AutoEstateTask):
         except (OSError, ValueError) as error:
             # Reporting must not turn an already-verified game action into a retry.
             self.log_warning(f"Daily report was not saved ({type(error).__name__}).", notify=False)
+        if cancelled:
+            # Unwind through ok-script's cancellation path so the executor
+            # removes the running task and emits its normal Stopped event.
+            raise TaskDisabledException()
         return success

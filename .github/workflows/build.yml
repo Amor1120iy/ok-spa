@@ -35,17 +35,13 @@ jobs:
       - name: Run unit tests
         run: python run_tests.py
 
-      - name: Set installer version
+      - name: Resolve release version
         shell: pwsh
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           $appVersion = $env:RELEASE_TAG -replace '^v', ''
           "APP_VERSION=$appVersion" >> $env:GITHUB_ENV
-          # Package the tagged checkout with release defaults, leaving source development unchanged.
-          $path = 'src/config.py'
-          $source = Get-Content $path -Raw -Encoding utf8
-          if (!$source.Contains('version = "dev"')) { throw 'Missing development version marker' }
           # Stable: 0.15 / 0.1.5. Test builds keep the stable number and append betaN: 0.15beta1.
           if ($appVersion -notmatch '^\d+\.\d+(\.\d+)?(beta[1-9]\d*)?$') { throw 'Invalid version' }
           if ($appVersion -match 'beta[1-9]\d*$') {
@@ -53,8 +49,8 @@ jobs:
           } else {
             'APP_PRERELEASE=false' >> $env:GITHUB_ENV
           }
-          $source.Replace('version = "dev"', ('version = "' + $appVersion + '"')) | Set-Content $path -Encoding utf8NoBOM -NoNewline
-          python -B -c "from src.config import config; assert not config['mcp']['enabled']"
+          # The action clones the tagged commit; release versions are resolved at runtime in src/config.py.
+          python -B -c "from src.config import config; assert config['version'] == 'dev' and config['mcp']['enabled']"
 
       - name: Build with PyAppify Action
         id: build-app
@@ -99,14 +95,20 @@ jobs:
 
             ### ✨ 新功能
 
-            - **异常截图与日志导出**：任务因异常停止时立即将当时的游戏画面保存到 `screenshots/error/`，并在日志中记录对应路径；错误截图不参与普通截图的清理，最多保留最新 40 张。在日志页导出时，错误截图会优先打包，不受「仅最近 24 小时」限制；随后再打包文本日志、近期截图与图片。`logs/` 内的二进制截图不再挤占文本日志的额度，`export_info.txt` 会列出已包含的错误截图与被截断的日志。截图仍遵循隐私遮罩设置。
-            - **F9 运行状态通知**：按 `F9` 启动、暂停、继续或取消启动时，系统托盘通知会提示 ok-spa 当前是「已开启」还是「已关闭」；直接点击界面上的运行按钮不会额外发送这类通知，关闭系统托盘通知后也不会弹出提示。
+            - **子会话后台运行（ChildSession）**：新增独立的 Windows 子会话运行方式，在后台做任务或打牌时不再占用宿主桌面的键鼠。首次使用需以管理员身份启用并登录 Windows 账号；启用或登录后会自动切换抓屏与交互方式，停止子会话或退出时还原。支持在子会话内通过官方启动器拉起游戏、将游戏窗口无边框铺满子会话，并在运行栏显示启动阶段。子会话默认不随 ok-spa 自动启动，需要时在 Child Session 页手动开启；游戏仍须保持正常的 16:9 画面。
+            - **自动兑换兑换码**：新增手动任务，按顺序提交在线兑换码列表（默认开启，来自九游玩家整理的帖子，并非官方接口）、四个内置码及自定义补充码。输入后先核对文字，确认按钮只点击一次；只有游戏明确提示兑换成功才记为成功，其余结果如实报告为已使用、无效或过期、繁忙、失败、未确认或已跳过。奖励需自行在游戏内邮件领取，任务仅适配简体中文界面与 16:9 画面。
+            - **日志导出附带诊断信息**：导出的日志压缩包会附带运行环境、抓帧健康统计（抓帧尝试、空帧、异常、后端切换、耗时分布和连续相同帧）以及脱敏后的配置副本。导出只收录文本日志，不再把 `logs/` 里的图片计入文本额度；脱敏不保证覆盖所有自定义字段，分享前仍需人工检查。
+            - **更清爽的设置说明**：任务与全局设置中的字段解释改为标题旁的小问号，悬停时才显示说明卡片；上方空间不足时会向下显示，并保持卡片在屏幕内。
+            - **配置写入保护**：应用与任务配置改为原子写入；若读取到损坏的 JSON，会先保留 `<原名>.corrupt-<时间>.json` 备份，再按默认值重建，不直接覆盖原文件。
 
             ### 🚀 优化与修复
 
-            - **自动收集线索**：点击「结束观察」前增加按钮内文字核对，避免月卡等界面的金色「续订」按钮因外形相似被误判。
-            - **红藤卡牌花色识别**：对低饱和花色图案增加保守的颜色复核（例如绿色羽毛），证据不足时仍保持不确定，不凭猜测继续。
-            - **红藤卡牌等待更稳**：出牌／弃牌后仍立即确认次数变化或换页；长时间未确认时改为约每秒一次的低频观察，超过 60 秒只记录警告，不再停止或禁用任务，也不会重复出牌或弃牌。暂停、停止仍立即生效。
+            - **日常任务**：单个步骤失败不再中止整次运行，后续独立步骤仍会继续；每个步骤的成功、失败／受阻／停止、部分完成和跳过都会以紧凑标记保留在行旁，悬停可查看原因，结束消息也会列出步骤结果。停止会立即终止后续输入，未执行的已启用步骤不再被记为成功或跳过。任务不再保留跨运行的领取拦截记录；若提示领取结果未确认，请先在游戏内核对余额、奖励或体力，再决定是否重新运行。
+            - **城市地产**：加载画面、过场动画和页面切换时暂停导航与领取计时，由单独的加载超时控制；无法识别任何界面时，每隔约 3 秒按一次 `Esc` 尝试恢复。领取回执未确认时不会自动重复点击，也不会影响下一次运行。
+            - **辅助战斗**：自动战斗的连击被手动左键、右键或左 `Shift` 打断后，会在约 0.12 秒内自动重新按住左键继续；仅适用于默认真实前台输入，且要求游戏在前台、技能栏可见。
+            - **自动收集线索**：16:9 下只扫描右上角的界面标题，降低后台检查开销；未识别到标题时仍由右下角的寻找线索提示兜底，16:10 等旧比例保留全帧查找兼容。
+            - **发布版版本识别**：发布包在运行时读取 PyAppify 版本，修复以 Git 源码模式打包的发布版被误判为开发版的问题；仅源码运行默认开启开发 MCP。
+            - **依赖更新**：ok-script 升级至 3.0.31，PyAppify 升级至 1.0.30，并更新相关依赖。
 
           files: pyappify_dist/*
 

@@ -138,15 +138,15 @@ class TestReleasePackaging(unittest.TestCase):
     def test_http_update_toolchain_is_pinned(self):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         for line in (
-            "ok-script[adb, default, ocr, qt]==3.0.27b7",
-            "pyappify[standalone]==1.0.29",
+            "ok-script[adb,default,ocr,qt]==3.0.31",
+            "pyappify[standalone]==1.0.30",
             "websockets==17.4",
         ):
             self.assertIn(line, requirements)
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         qt = project["project"]["optional-dependencies"]["qt"]
-        self.assertIn("ok-script[adb,default,ocr,qt]==3.0.27b7", qt)
-        self.assertIn("pyappify[standalone]==1.0.29", qt)
+        self.assertIn("ok-script[adb,default,ocr,qt]==3.0.31", qt)
+        self.assertIn("pyappify[standalone]==1.0.30", qt)
 
         verifier = (ROOT / "test_http_setup.py").read_text(encoding="utf-8")
         self.assertIn('NAME = "ok-spa"', verifier)

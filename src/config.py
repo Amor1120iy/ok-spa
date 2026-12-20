@@ -5,8 +5,24 @@ import os
 from src.quick_launch import game_launch_option
 from src.screenshot_privacy import privacy_mask_option
 
+
+def _runtime_version():
+    """发布版从 PyAppify 运行状态取版本；源码运行保持 version 标记。"""
+    try:
+        import pyappify
+        from pyappify.updates import uses_launcher
+        # HTTP/ZIP 包带安装清单；Git setup 由启动器拉起，二者都没有工作区版本注入。
+        if pyappify.is_package_install() or uses_launcher():
+            return getattr(pyappify, 'app_version', None) or 'packaged'
+    except Exception:
+        pass
+    return version
+
+
 version = "dev"
-# version 保持 dev，由打包流程在发布时注入版本号
+# PyAppify 以 use_git_url 克隆标签对应的仓库，工作流改写工作区 config.py 不会进入安装包。
+# 因此发布版必须在运行时识别：否则会误用 dev，开启开发 MCP 并套用源码任务栏身份。
+version = _runtime_version()
 
 gui_config = {
     'type': 'qt',
@@ -59,6 +75,15 @@ config = {
         # 注意：BitBlt 回退在游戏被遮挡时可能拿到旧帧；WGC 不可用的机器需保持游戏可见。
         'capture_method': ['WGC', 'BitBlt_RenderFull', 'BitBlt'],
     },
+    # 子会话后台运行（ok-script 内置 ChildSession）：游戏跑在独立的 Windows 会话里，
+    # 由 agent 在子会话内抓屏并注入键鼠，宿主桌面可以继续做别的事。
+    # 只有存在该键时界面才显示「Child Session」页、连接方式里才有 ChildSession 可选；
+    # 还需在页面里启用 Windows 子会话并登录一次；启用或登录后 ok-spa 会自动把抓屏方式
+    # 和交互方式切换为 ChildSession，停止子会话或退出时还原（见 src/child_session_methods.py）。
+    'child_session': {
+        # 子会话页预览画面的宽高比（16:9）。
+        'resolution': (1920, 1080),
+    },
     # 本项目只支持《白银之城》PC 客户端，不配置 'adb' 键（也不要在配置里写空的 'adb': {}）：
     # ok-script 的 DeviceManager 按 `adb is None` 判断是否关闭 ADB，空字典会被当成
     # “已启用 ADB”，启动后就会探测本机 MuMu 等模拟器并尝试拉起 adb / adb_connect。
@@ -88,7 +113,7 @@ config = {
     # 开发代理（见 AGENTS.md / tools/mcp_call.py）用它执行探测、重载与截图；
     # 不进行开发时可把 enabled 改为 False，普通任务运行不依赖 MCP。
     'mcp': {
-        'enabled': version == 'dev',  # 发布构建注入版本号，开发接口默认关闭
+        'enabled': version == 'dev',  # 仅源码运行（dev）默认启用，发布版默认关闭
         'port': 8765,
         'artifact_directory': 'logs/mcp',
         'retention_days': 7,
@@ -104,6 +129,7 @@ config = {
         ['src.tasks.AutoDailyTask', 'AutoDailyTask'],
         ['src.tasks.AutoTrainingTask', 'AutoTrainingTask'],
         ['src.tasks.AutoEstateTask', 'AutoEstateTask'],
+        ['src.tasks.AutoRedeemCodeTask', 'AutoRedeemCodeTask'],
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
     ],
