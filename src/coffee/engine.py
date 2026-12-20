@@ -27,6 +27,8 @@ _FAST_CUPS = 5
 _FAST_LEVEL = 6
 _POLL_INTERVAL = 0.04
 _START_GRACE = 2.5
+_MODE_SWITCH_TIMEOUT = 6.0
+_SELECTION_CONFIRM_TIMEOUT = 1.2
 _UID_RE = re.compile(r"(?i)UID\s*[:：]?\s*\d+")
 _MODE_NAMES = {"daily": "日常营业", "fast": "日常速刷", "peak": "峰值营业"}
 _CONTINUE = object()
@@ -64,6 +66,9 @@ class _RunState:
     started: float = 0.0
     claim_at: float = 0.0
     ops: int = 0
+    tile_step: int | None = None
+    tile_index: int | None = None
+    tile_until: float = 0.0
 
 
 class CoffeeEngine:
@@ -262,15 +267,27 @@ class CoffeeEngine:
             state.last = clock()
             s.sleep(1.5)
             return _CONTINUE
+        if state.stage == "switch":
+            if on_menu:
+                self._log("已回到峰值营业页面")
+                state.stage = "menu"
+                state.last = clock()
+                return _CONTINUE
+            if clock() - state.started > _MODE_SWITCH_TIMEOUT:
+                self._save(a, "peak_state")
+                raise CoffeeExit("切换峰值营业超时，请确认已解锁峰值营业")
+            return _CONTINUE
         if state.stage == "after" and on_menu:
             self._log("已回到峰值营业页面")
             state.stage = "menu"
             return _CONTINUE
         if state.stage == "after" and self._match(a, "daily") > 0.79:
             # 结算后游戏回到「日常营业」标签，切回峰值营业
+            self._log("切回峰值营业")
             s.click(422, 124)
-            state.last = clock()
-            s.sleep(1.5)
+            state.stage = "switch"
+            state.started = state.last = clock()
+            s.sleep(0.6)
             return _CONTINUE
         if state.stage == "menu":
             if not on_menu:
@@ -282,6 +299,15 @@ class CoffeeEngine:
                     return _CONTINUE
                 if not state.rounds and self._match(a, "claim3") > 0.75:
                     state.rounds, state.stage, state.target = 1, "after", 7  # 从领奖页接着跑
+                    return _CONTINUE
+                if not state.rounds and self._match(a, "daily") > 0.79:
+                    # 从大世界进入后游戏默认停在「日常营业」。任务已明确选择
+                    # Peak，所以只从已确认的营业页签切换一次，再等待开局页。
+                    self._log("切换到峰值营业")
+                    s.click(422, 124)
+                    state.stage = "switch"
+                    state.started = state.last = clock()
+                    s.sleep(0.6)
                     return _CONTINUE
                 if not state.rounds:
                     raise CoffeeExit("请打开峰值营业页面后再启动")
@@ -642,8 +668,19 @@ class CoffeeEngine:
         items = state.planned.get(step)
         if items is None:
             return _CONTINUE
+        if state.tile_step != step:
+            state.tile_step = state.tile_index = None
+            state.tile_until = 0.0
         got = vision.selected(a, step)
+        if got is None:
+            # Intermediate selection animation: wait for a stable frame.
+            return _CONTINUE
+        if state.tile_index is not None and state.tile_index in got:
+            state.tile_step = state.tile_index = None
+            state.tile_until = 0.0
         if any(j not in items for j in got):
+            state.tile_step = state.tile_index = None
+            state.tile_until = 0.0
             if state.reset >= 3:
                 self._save(a, "state")
                 raise CoffeeExit("连续重置，已停止")
@@ -661,6 +698,12 @@ class CoffeeEngine:
             return _CONTINUE
         missing = [j for j in items if j not in got]
         if missing:
+            now = clock()
+            if state.tile_index is not None and now < state.tile_until:
+                # The click may still be travelling through the foreground /
+                # agent path, or the game may not have started its animation.
+                # Do not send a second press for the same recipe tile.
+                return _CONTINUE
             state.clicks += 1
             if state.clicks > 9:
                 self._save(a, "state")
@@ -674,6 +717,9 @@ class CoffeeEngine:
             if callable(park):
                 park()
             s.sleep(0.095)
+            state.tile_step = step
+            state.tile_index = missing[0]
+            state.tile_until = clock() + _SELECTION_CONFIRM_TIMEOUT
             return _CONTINUE
         if (
             self._match(a, "next") > 0.68
@@ -685,6 +731,8 @@ class CoffeeEngine:
             if step == 1:
                 state.cups += 1
             state.planned.clear()
+            state.tile_step = state.tile_index = None
+            state.tile_until = 0.0
             state.reset = 0
             state.last = clock()
             s.sleep(
