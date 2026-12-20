@@ -24,7 +24,7 @@ from src.daily_plan import (
 from src.daily_plan_panel import DailyPlanPanel, DailyOverviewRow, Separator, _tr
 from src.daily_training_panel import DailyTrainingOptions
 from src.task_icons import task_icon
-from src import training_options
+from src import training_options, training_queue
 from src.ui_polish import _confirm_dialog, config_has_changes
 
 
@@ -61,6 +61,7 @@ def _default_display_config() -> dict:
         training_options.TRAINING_DUNGEON_CATEGORY: training_options.NOT_SELECTED,
     })
     config.update(training_options.TRAINING_DEFAULTS)
+    config.update(training_queue.TRAINING_QUEUE_DEFAULTS)
     for category in training_options.SUPPORTED_CATEGORIES:
         config[category] = training_options.CHOOSE
     return config
@@ -309,15 +310,19 @@ class DailyTasksPage(CustomTab):
         return config_has_changes(task.config, task.default_config, list(_PLAN_KEYS))
 
     def _training_selection_missing(self, task) -> bool:
-        """Whether a real (non-preview) run would try training without a dungeon."""
+        """Whether a real (non-preview) run would try training without a valid choice."""
         if task is None or self._plan is None:
             return False
         config = self._plan.config
-        return bool(
-            not config.get("Read Only (No Claim)", True)
-            and config.get("Run Auto Training", False)
-            and training_options.selected(config) is None
-        )
+        if (config.get("Read Only (No Claim)", True)
+                or not config.get("Run Auto Training", False)):
+            return False
+        if training_queue.enabled(config):
+            try:
+                return not training_queue.read(config)
+            except training_queue.QueueError:
+                return True
+        return training_options.selected(config) is None
 
     def _selected_step(self, task=None):
         task = self._task if task is None else task
@@ -445,10 +450,17 @@ class DailyTasksPage(CustomTab):
             run_tip = _tr("只读预览只核对城市地产，不领取奖励，也不执行历练。",
                           "Read-only preview checks City Estate only; no rewards or training.")
         elif self._training_selection_missing(task):
-            run_tip = _tr(
-                "已启用自动历练，但还没选好副本。请选择副本分类和具体副本。",
-                "Auto Training is on but no dungeon is ready. Choose a category and dungeon.",
-            )
+            if self._plan is not None and training_queue.enabled(self._plan.config):
+                run_tip = _tr(
+                    "已启用历练队列，但队列为空或条目无效。请打开「编辑队列…」添加有效条目。",
+                    "The training queue is on but empty or invalid. Open Edit queue and "
+                    "add valid entries.",
+                )
+            else:
+                run_tip = _tr(
+                    "已启用自动历练，但还没选好副本。请选择副本分类和具体副本。",
+                    "Auto Training is on but no dungeon is ready. Choose a category and dungeon.",
+                )
         else:
             run_tip = _tr("按当前顺序运行已启用的步骤。",
                           "Run the enabled steps in their saved order.")

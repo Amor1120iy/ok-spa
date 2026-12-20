@@ -16,7 +16,7 @@ from src.event_log import record_event
 from src.diagnostic_log import record_diagnostic
 from src.daily import ModuleResult, build_report, report_filename, write_report
 from src.training import training_report_text
-from src import training_options
+from src import training_options, training_queue
 from src.tasks.AutoDailyTask import AutoDailyTask
 
 
@@ -41,14 +41,16 @@ class AutoTrainingTask(AutoDailyTask):
             "chooses the highest unlocked difficulty, fights and claims the planned reward. "
             "Weekly bosses with a separate party flow are not supported. Choose a fixed number "
             "of completed battles, or keep running while you have enough stamina for the next "
-            "battle; a doubled claim still counts as one run. Each charge and receipt is "
+            "battle; a doubled claim still counts as one run. Optionally enable Training Queue "
+            "to run up to eight category/dungeon/run-count entries in order under the same "
+            "stamina budget and reserve. Each charge and receipt is "
             "verified before continuing. "
             "It never buys stamina or changes your team. "
             "Foreground, Simplified Chinese UI and 16:9 only."
         )
         keys = (*training_options.SELECTION_KEYS, "Training Mode", "Training Runs",
                 "Training Claim Multiplier", training_options.TRAINING_RESERVED_STAMINA,
-                "Training Combat Timeout (s)")
+                "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS)
         # The standalone task should not show the daily switches or City Estate
         # options inherited from its runner helper parent.
         self.default_config = {key: self.default_config[key] for key in keys}
@@ -59,7 +61,7 @@ class AutoTrainingTask(AutoDailyTask):
         inherited_types = self.config_type
         self.config_type = {}
         for key in (*training_options.SELECTION_KEYS, "Training Mode",
-                    "Training Claim Multiplier"):
+                    "Training Claim Multiplier", *training_queue.QUEUE_KEYS):
             entry = dict(inherited_types[key])
             entry.pop("hidden", None)
             self.config_type[key] = entry

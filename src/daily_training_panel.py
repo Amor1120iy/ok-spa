@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout, QLabel, QWidget
 
 from ok.ui.qt.kit import Button, ComboBox, Label, NumberBox
-from src import training_options
+from src import training_options, training_queue
 from src.hover_help import HelpCue, merge_help
 from src.pending_charges import PendingChargeLedger, default_ledger
 from src.pending_review_ui import PendingReviewDialog
@@ -50,6 +50,23 @@ _FIELD_HELP = {
         "exits through the world HUD and re-reads the actual balance from the training "
         "list instead of using Retry. A balance equal to the reserve never enters. "
         "0 keeps the previous behaviour.",
+    ),
+    "trainingQueueEnabled": (
+        "按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；"
+        "领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、"
+        "窗口失焦或手动停止时，整队停止。",
+        "Run several training entries in order. When enabled, the category, dungeon, mode and "
+        "run count above do not apply to the queue; the reward multiplier, reserved stamina "
+        "and combat timeout apply to the whole queue. The queue stops when an entry does not "
+        "finish as requested, a claim needs manual review, focus is lost or the task is stopped.",
+    ),
+    "trainingQueueList": (
+        "按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。"
+        "整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。",
+        "Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; "
+        "up to 8 entries are allowed and duplicates are fine. Every entry shares the same "
+        "stamina budget and reserve; the queue stops when a result is uncertain or the "
+        "balance cannot pay for another run.",
     ),
 }
 
@@ -132,6 +149,29 @@ class DailyTrainingOptions(QWidget):
         self.runs_input.setAccessibleName(_tr("目标完成轮数", "Runs to complete"))
         self.runs_input.valueChanged.connect(self._on_runs_changed)
         self._add_help_row(form, _tr("目标轮数", "Runs"), self.runs_input)
+
+        self.queue_checkbox = QCheckBox(_tr("按队列执行", "Run as queue"), self)
+        self.queue_checkbox.setObjectName("trainingQueueEnabled")
+        self.queue_checkbox.setAccessibleName(_tr("启用历练队列", "Enable training queue"))
+        self.queue_checkbox.stateChanged.connect(self._on_queue_enabled_changed)
+        self._add_help_row(form, _tr("历练队列", "Training queue"), self.queue_checkbox)
+
+        queue_row = QWidget(self)
+        queue_row.setObjectName("trainingQueueList")
+        queue_layout = QHBoxLayout(queue_row)
+        queue_layout.setContentsMargins(0, 0, 0, 0)
+        queue_layout.setSpacing(8)
+        self.queue_summary = Label("", "secondary", queue_row, word_wrap=True)
+        self.queue_summary.setObjectName("trainingQueueSummary")
+        self.queue_button = Button(
+            _tr("编辑队列…", "Edit queue…"), variant="subtle", size="small", parent=queue_row)
+        self.queue_button.setObjectName("trainingQueueButton")
+        self.queue_button.setAccessibleName(_tr("编辑历练队列", "Edit training queue"))
+        self.queue_button.clicked.connect(self._edit_queue)
+        queue_layout.addWidget(self.queue_summary, 1)
+        queue_layout.addWidget(self.queue_button, 0)
+        self.queue_row = queue_row
+        self._add_help_row(form, _tr("队列条目", "Queue entries"), self.queue_row)
 
         self.multiplier_combo = ComboBox(parent=self)
         self.multiplier_combo.setObjectName("trainingMultiplier")
@@ -343,17 +383,24 @@ class DailyTrainingOptions(QWidget):
             ))
             if int(self.reserve_input.value()) != reserve:
                 self.reserve_input.setValue(reserve)
+            queue_enabled = training_queue.enabled(config)
+            if self.queue_checkbox.isChecked() != queue_enabled:
+                self.queue_checkbox.setChecked(queue_enabled)
+            self.queue_summary.setText(self._queue_summary_text(config, queue_enabled))
 
-            _sync_enabled(self.category_combo, self._editing)
-            _sync_enabled(self.dungeon_combo, self._editing and supported)
-            _sync_enabled(self.mode_combo, self._editing)
+            _sync_enabled(self.category_combo, self._editing and not queue_enabled)
+            _sync_enabled(self.dungeon_combo,
+                          self._editing and supported and not queue_enabled)
+            _sync_enabled(self.mode_combo, self._editing and not queue_enabled)
             fixed = mode == training_options.TRAINING_MODE_FIXED
             _sync_visible(self.runs_input, fixed)
             _sync_visible(self._row_titles[self.runs_input], fixed)
-            _sync_enabled(self.runs_input, self._editing and fixed)
+            _sync_enabled(self.runs_input, self._editing and fixed and not queue_enabled)
             _sync_enabled(self.multiplier_combo, self._editing)
             _sync_enabled(self.reserve_input, self._editing)
             _sync_enabled(self.timeout_input, self._editing)
+            _sync_enabled(self.queue_checkbox, self._editing)
+            _sync_enabled(self.queue_button, self._editing)
             self.note.setText(self._note_text)
             self._sync_help_tips()
         finally:
@@ -396,3 +443,45 @@ class DailyTrainingOptions(QWidget):
 
     def _on_reserve_changed(self, value) -> None:
         self._commit(training_options.TRAINING_RESERVED_STAMINA, int(value))
+
+    def _on_queue_enabled_changed(self, _state: int) -> None:
+        self._commit(training_queue.TRAINING_QUEUE_ENABLED,
+                     bool(self.queue_checkbox.isChecked()))
+
+    def _queue_summary_text(self, config, queue_enabled: bool) -> str:
+        try:
+            items = training_queue.parse_queue(
+                config.get(training_queue.TRAINING_QUEUE, []))
+        except training_queue.QueueError:
+            return _tr(
+                "队列条目无效，请打开编辑器重新选择。",
+                "The queue entries are invalid. Open the editor and choose them again.",
+            )
+        if not items:
+            return _tr("队列为空，请添加条目。", "The queue is empty. Add entries.")
+        prefix = "" if queue_enabled else _tr("未启用。已配置：", "Off. Configured: ")
+        return prefix + " → ".join(item.label for item in items)
+
+    def _edit_queue(self) -> None:
+        if not self._editing:
+            return
+        try:
+            items = training_queue.parse_queue(
+                self._config.get(training_queue.TRAINING_QUEUE, []))
+        except training_queue.QueueError:
+            items = ()
+        from ok.ui.qt.tasks.ModifyListDialog import ModifyListDialog
+        dialog = ModifyListDialog(
+            [item.label for item in items], self,
+            options_available=list(training_queue.QUEUE_OPTIONS),
+            allow_duplication=True,
+        )
+        dialog.list_modified.connect(self._apply_queue_labels)
+        dialog.exec()
+
+    def _apply_queue_labels(self, labels) -> None:
+        if not self._editing:
+            return
+        selected = [str(label) for label in labels
+                    if str(label) in training_queue.QUEUE_ENTRIES]
+        self._commit(training_queue.TRAINING_QUEUE, selected)

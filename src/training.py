@@ -50,6 +50,14 @@ def training_report_text(report):
     ]
     if report.reason:
         lines.append("Stopped: " + report.reason)
+    entries = getattr(report, "queue_items", None) or ()
+    if entries:
+        lines.append(f"Queue entries run: {len(entries)}.")
+        for index, entry in enumerate(entries, 1):
+            lines.append(
+                f"  {index}. {entry['label']}: {entry['outcome']}; verified "
+                f"{entry['confirmed_runs']}/{entry['rounds']} run(s), "
+                f"stamina spent {entry['confirmed_points']}.")
     return "\n".join(lines + list(report.notes))
 
 

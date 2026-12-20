@@ -906,7 +906,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 # The training row edits the same embedded task settings that
                 # the standalone task uses; an enabled but incomplete setup
                 # is explained and cannot be started from this page.
-                from src import training_options
+                from src import training_options, training_queue
                 from src.hover_help import HelpCue
                 def pick(combo, value):
                     index = combo.findData(value)
@@ -970,7 +970,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert panel.note.isHidden()
                 assert panel.category_combo.toolTip() == ''
                 training_cues = panel.findChildren(HelpCue)
-                assert len(training_cues) == 7
+                assert len(training_cues) == 9
                 training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
                 assert training_help == {
                     'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
@@ -980,6 +980,8 @@ class TestDailyTasksPage(unittest.TestCase):
                     'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',
                     'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                     'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
+                    'trainingQueueEnabledHelp': '按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、窗口失焦或手动停止时，整队停止。',
+                    'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。',
                 }
                 assert not any(
                     phrase in tip
@@ -989,6 +991,83 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert all(cue.toolTip() != panel.note.text() for cue in training_cues)
                 assert all(cue.accessibleName() == cue.toolTip() for cue in training_cues)
                 base_tips = [cue.toolTip() for cue in training_cues]
+
+                # Queue mode replaces the single-dungeon controls. It gates
+                # starting until at least one valid entry is configured, and
+                # the editor stores the picked labels in order (duplicates kept).
+                panel.queue_checkbox.setChecked(True)
+                app.processEvents()
+                assert task.config[training_queue.TRAINING_QUEUE_ENABLED] is True
+                assert not page.run_button.isEnabled()
+                assert '历练队列' in page.run_button.toolTip()
+                assert not panel.category_combo.isEnabled()
+                assert not panel.dungeon_combo.isEnabled()
+                assert not panel.mode_combo.isEnabled()
+                assert not panel.runs_input.isEnabled()
+                assert panel.multiplier_combo.isEnabled()
+                assert panel.reserve_input.isEnabled()
+                assert panel.queue_button.isEnabled()
+                assert panel.queue_summary.text() == '队列为空，请添加条目。'
+                first_entry = training_queue.QUEUE_OPTIONS[0]
+                second_entry = training_queue.QUEUE_OPTIONS[-1]
+
+                class FakeSignal:
+                    def __init__(self):
+                        self.slots = []
+
+                    def connect(self, slot):
+                        self.slots.append(slot)
+
+                    def emit(self, value):
+                        for slot in list(self.slots):
+                            slot(value)
+
+                class FakeDialog:
+                    def __init__(self, items, parent=None, options_available=None,
+                                 allow_duplication=False):
+                        self.items = list(items)
+                        self.parent = parent
+                        self.options_available = options_available
+                        self.allow_duplication = allow_duplication
+                        self.list_modified = FakeSignal()
+
+                    def exec(self):
+                        self.list_modified.emit([first_entry, second_entry, first_entry])
+                        return 1
+
+                with patch('ok.ui.qt.tasks.ModifyListDialog.ModifyListDialog', FakeDialog):
+                    panel.queue_button.click()
+                    app.processEvents()
+                assert task.config[training_queue.TRAINING_QUEUE] == [
+                    first_entry, second_entry, first_entry]
+                assert panel.queue_summary.text() == ' → '.join(
+                    [first_entry, second_entry, first_entry])
+                assert page.run_button.isEnabled()
+
+                # Corrupt or hand-edited entries are rejected, never guessed.
+                task.config[training_queue.TRAINING_QUEUE] = ['not a valid entry']
+                panel.reload()
+                page._refresh()
+                app.processEvents()
+                assert '无效' in panel.queue_summary.text()
+                assert not page.run_button.isEnabled()
+                panel._apply_queue_labels([first_entry, second_entry])
+                app.processEvents()
+                assert task.config[training_queue.TRAINING_QUEUE] == [first_entry, second_entry]
+                assert page.run_button.isEnabled()
+
+                panel.queue_checkbox.setChecked(False)
+                app.processEvents()
+                assert task.config[training_queue.TRAINING_QUEUE_ENABLED] is False
+                assert panel.queue_summary.text().startswith('未启用。已配置：')
+                assert panel.category_combo.isEnabled()
+                assert panel.dungeon_combo.isEnabled()
+                assert panel.mode_combo.isEnabled()
+                assert panel.runs_input.isEnabled()
+                assert page.run_button.isEnabled()
+                panel._apply_queue_labels([])
+                app.processEvents()
+                assert task.config[training_queue.TRAINING_QUEUE] == []
 
                 # Read-only preview gates the real run but keeps the training
                 # choices untouched for the next non-preview run.

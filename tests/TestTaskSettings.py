@@ -35,7 +35,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
         visible_keys = {
             'Training Dungeon Category', 'Training Mode', 'Training Runs',
             'Training Claim Multiplier', 'Training Reserved Stamina',
-            'Training Combat Timeout (s)',
+            'Training Combat Timeout (s)', 'Training Queue Enabled', 'Training Queue',
         }
         # One key per dungeon category stores the selected dungeon when that
         # category is chosen; DailyTrainingOptions edits exactly these keys.
@@ -286,6 +286,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'Training Claim Multiplier': '2x',
                 'Training Reserved Stamina': 30,
                 'Training Combat Timeout (s)': 300.0,
+                'Training Queue Enabled': False,
+                'Training Queue': [],
             }
             training = make_task('AutoTrainingTask', train_defaults)
             detail.show_task(training, False)
@@ -302,7 +304,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             assert options.category_combo.toolTip() == ''
             assert controller._resolve(options.category_combo) is None
             training_cues = settings.findChildren(HelpCue)
-            assert len(training_cues) == 7
+            assert len(training_cues) == 9
             training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
             assert training_help == {
                 'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
@@ -312,6 +314,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',
                 'trainingReserveHelp': '保留不参与历练的精力（0–240）。大于 0 时每场结算后不点「再来一次」，而是退回世界界面并重新进入历练列表读取实际余额，再决定是否继续；余额等于预留值时不入场。0 表示保持原有行为。',
                 'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
+                'trainingQueueEnabledHelp': '按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、窗口失焦或手动停止时，整队停止。',
+                'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。',
             }
             assert all(cue.accessibleName() == cue.toolTip() for cue in training_cues)
             assert all(controller._resolve(cue)[0] is cue for cue in training_cues)
@@ -374,6 +378,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingMultiplierHelp': 'Reward claim multiplier: Auto, 1×, or 2×.',
                 'trainingReserveHelp': 'Stamina kept out of training (0–240). When above zero, each verified receipt exits through the world HUD and re-reads the actual balance from the training list instead of using Retry. A balance equal to the reserve never enters. 0 keeps the previous behaviour.',
                 'trainingTimeoutHelp': 'Timeout for one battle, in seconds.',
+                'trainingQueueEnabledHelp': 'Run several training entries in order. When enabled, the category, dungeon, mode and run count above do not apply to the queue; the reward multiplier, reserved stamina and combat timeout apply to the whole queue. The queue stops when an entry does not finish as requested, a claim needs manual review, focus is lost or the task is stopped.',
+                'trainingQueueListHelp': 'Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; up to 8 entries are allowed and duplicates are fine. Every entry shares the same stamina budget and reserve; the queue stops when a result is uncertain or the balance cannot pay for another run.',
             }
             print('TASK_SETTINGS_OK')
             """

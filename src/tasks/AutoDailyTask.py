@@ -28,7 +28,7 @@ from src.daily_plan import (
 from src.daily_rewards import DailyRewardsRunner, TaskRewardsSession, report_text
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
-from src import training_options
+from src import training_options, training_queue
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
 from src.task_control import is_task_cancel, task_is_disabled
@@ -70,6 +70,7 @@ class AutoDailyTask(AutoEstateTask):
         })
         self.default_config.update(training_options.TRAINING_DEFAULTS)
         training_options.configure(self)
+        training_queue.configure(self)
         self.config_description.update({
             "Claim Daily Rewards": "Legacy compatibility setting. It is applied only once "
                                    "during migration to carry an old off state into the "
@@ -141,7 +142,7 @@ class AutoDailyTask(AutoEstateTask):
         for key in (*training_options.SELECTION_KEYS, "Run Auto Training",
                     "Training Mode", "Training Runs", "Training Claim Multiplier",
                     training_options.TRAINING_RESERVED_STAMINA,
-                    "Training Combat Timeout (s)"):
+                    "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS):
             self.config_type.setdefault(key, {})["hidden"] = True
         self._last_estate_run = None
 
@@ -186,6 +187,8 @@ class AutoDailyTask(AutoEstateTask):
                     <= training_options.TRAINING_COMBAT_TIMEOUT_MAX):
                 return "Training Combat Timeout (s) must be between 30 and 900."
             return None
+        if key in training_queue.QUEUE_KEYS:
+            return training_queue.validation_error(key, value)
         return super().validate_config(key, value)
 
     def _report(self, run):
@@ -343,27 +346,40 @@ class AutoDailyTask(AutoEstateTask):
                 "Training Claim Multiplier",
                 training_options.TRAINING_DEFAULTS["Training Claim Multiplier"],
             )]
-        dungeon = training_options.selected(self.config)
-        if dungeon is None:
-            return TrainingReport(
-                outcome="not_applicable", mode=mode,
-                reason=("Choose a training dungeon category and a dungeon before running; "
-                        "no click was sent."),
-            ), None
-        runner = TrainingRunner(
-            TaskRewardsSession(self), mode=mode,
-            limit_runs=int(self.config.get(
-                "Training Runs", training_options.TRAINING_DEFAULTS["Training Runs"])),
-            multiplier=multiplier,
-            dungeon=dungeon,
-            combat_timeout=float(self.config.get(
-                "Training Combat Timeout (s)",
-                training_options.TRAINING_DEFAULTS["Training Combat Timeout (s)"],
-            )),
-            reserve=int(self.config.get(
-                training_options.TRAINING_RESERVED_STAMINA,
-                training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
-            )))
+        combat_timeout = float(self.config.get(
+            "Training Combat Timeout (s)",
+            training_options.TRAINING_DEFAULTS["Training Combat Timeout (s)"],
+        ))
+        reserve = int(self.config.get(
+            training_options.TRAINING_RESERVED_STAMINA,
+            training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
+        ))
+        if training_queue.enabled(self.config):
+            try:
+                items = training_queue.read(self.config)
+            except training_queue.QueueError as exc:
+                return TrainingReport(
+                    outcome="not_applicable", mode="queue", reason=str(exc),
+                ), None
+            runner = training_queue.TrainingQueueRunner(
+                TaskRewardsSession(self), items, multiplier=multiplier,
+                combat_timeout=combat_timeout, reserve=reserve,
+            )
+        else:
+            dungeon = training_options.selected(self.config)
+            if dungeon is None:
+                return TrainingReport(
+                    outcome="not_applicable", mode=mode,
+                    reason=("Choose a training dungeon category and a dungeon before running; "
+                            "no click was sent."),
+                ), None
+            runner = TrainingRunner(
+                TaskRewardsSession(self), mode=mode,
+                limit_runs=int(self.config.get(
+                    "Training Runs", training_options.TRAINING_DEFAULTS["Training Runs"])),
+                multiplier=multiplier, dungeon=dungeon,
+                combat_timeout=combat_timeout, reserve=reserve,
+            )
         report = runner.run()
         if report.outcome == "not_applicable":
             return report, None
