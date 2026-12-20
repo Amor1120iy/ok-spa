@@ -20,6 +20,8 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Opt in to the framework's opt-in Windows Task Scheduler integration.
+        self.support_schedule_task = True
         self.icon = task_icon("cardgame")
         self.name = "Redvine Card Game"
         self.description = (

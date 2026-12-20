@@ -24,6 +24,9 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # This task (and the daily/training tasks built on it) can run from
+        # ok-script's Windows Task Scheduler tab when the user creates one.
+        self.support_schedule_task = True
         self.icon = task_icon("estate")
         self.name = "City Estate Income"
         self.description = (

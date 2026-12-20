@@ -109,6 +109,12 @@ Field explanations in task settings and global settings take no space in the for
 
 The Notification page groups delivery providers into separate cards: system tray, Bark, Discord, Telegram, WeCom, QQ Bot, PushPlus, SMTP email, and the unstable QQ / WeChat desktop clients. Each channel keeps its own master switch, and its detail fields appear only after it is enabled. Grouping changes only the presentation; configuration keys and delivery behavior stay the same.
 
+## Scheduled runs {#scheduled-runs}
+
+The **Scheduled** page in the sidebar is provided by ok-script and uses Windows Task Scheduler to launch ok-spa and run the selected one-time task at a chosen time, even when the app is not open. City Estate Income, Daily Automation (the hidden engine behind Daily Tasks; Auto Training is also available), Auto Training, Redvine Card Game, and Coffee Workshop can currently be scheduled. Auto Redeem Codes and background trigger tasks do not appear in the schedule picker.
+
+A schedule can run daily, weekly, monthly, once, or at a custom interval, with a start time, timeout, custom period, and an option to exit the app after the task finishes. Scheduled runs use the same task settings and foreground requirements as manual runs: keep the game window visible and operable while the task runs. If the game needs to be launched automatically, configure game startup in the task settings first. ok-spa does not retry failed runs or catch up on missed schedules after game updates, network issues, or OCR changes; pending Auto Training charge records or a damaged record also block training under the normal rules until you verify and archive them. Scheduling is available only on Windows; edit or delete schedules on the same page.
+
 ## Screenshot and notification privacy mask
 
 The **Screenshot Privacy** section on the Settings page controls images saved or sent outside the game-recognition path. `Mask Private Info in Screenshots` is on by default; when enabled, it covers only the bottom-left UID area with solid black, with no other region options. Ratio-based masking is used only for a confirmed 16:9 game client view without dark edge bands (or ok-script's known title-bar capture, using its 1920×1080 client area). Other aspect ratios, frames with black bars or borders, nearly black frames, and layouts that cannot be confirmed are saved as a same-size opaque placeholder instead, so a shifted UID cannot slip outside the mask. Both masking and placeholders apply only to copies and never change the original frame used for game recognition.

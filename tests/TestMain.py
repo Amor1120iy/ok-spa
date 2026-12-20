@@ -128,6 +128,20 @@ class TestOkSpaTasks(TaskTestCase):
         # 项目只支持 PC 客户端：不配置 adb，否则框架会启动/探测 MuMu 等模拟器。
         self.assertNotIn('adb', config)
 
+    def test_unattended_tasks_opt_in_to_the_schedule_tab(self):
+        from ok import og
+        from src.tasks.AutoCardGameTask import AutoCardGameTask
+        from src.tasks.AutoCoffeeTask import AutoCoffeeTask
+        from src.tasks.AutoDailyTask import AutoDailyTask
+        from src.tasks.AutoTrainingTask import AutoTrainingTask
+
+        for task_class in (
+            AutoEstateTask, AutoDailyTask, AutoTrainingTask,
+            AutoCardGameTask, AutoCoffeeTask,
+        ):
+            task = task_class(og.executor, None)
+            self.assertTrue(task.support_schedule_task, task_class.__name__)
+
     # ---- AutoResolveTask (trigger task) ----
 
     def test_prompt_tasks_poll_at_twenty_five_hertz(self):
