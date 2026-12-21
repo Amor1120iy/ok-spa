@@ -52,27 +52,53 @@ class StubView:
         return self.locs.get(tuple(box), ())
 
 
-def slot_frame(available=("I", "II", "III")):
-    frame = np.full((1080, 1920, 3), 255, dtype=np.uint8)
-    for tier, center in zip(vision.TIERS, vision.SLOT_CENTERS):
-        if tier not in available:
-            frame[930:1005, center - 100:center + 130] = 0
+def _paint_plus(frame, center):
+    """Draw a bright plus like the one in each empty party slot."""
+    frame[886:895, center - 12:center + 12] = 255
+    frame[878:903, center - 3:center + 3] = 255
+
+
+def registration_frame(
+    available=("I", "II", "III"), selected="II", *,
+    button="登记入住", team_empty=False,
+):
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    for tier, center in zip(vision.TIERS, vision.DIFFICULTY_CENTERS):
+        if tier in available:
+            frame[945:1010, center - 70:center + 70] = (170, 170, 170)
+    if selected in available:
+        center = vision.DIFFICULTY_CENTERS[vision.TIERS.index(selected)]
+        frame[1005:1019, center - 12:center + 18] = (245, 245, 245)
+    for left, top, right, bottom in vision.REGISTER_BUTTON_WINGS:
+        frame[top:bottom, left:right] = (125, 180, 230)
+    if team_empty:
+        for center in vision.PARTY_CENTERS:
+            _paint_plus(frame, center)
     return frame
 
 
-def registration_view(available=("I", "II", "III"), selected="II", mode_frame=None):
+def registration_view(
+    available=("I", "II", "III"), selected="II", mode_frame=None, *,
+    button="登记入住", team_empty=False,
+):
     wordmap = {}
-    for tier, center in zip(vision.TIERS, vision.SLOT_CENTERS):
-        wordmap[(center - 100, 930, center + 160, 1020)] = (tier,)
+    for tier, center in zip(vision.TIERS, vision.DIFFICULTY_CENTERS):
+        if tier in available:
+            caption = "度I" if tier == "I" else "难度" + tier
+            wordmap[(center - 100, 935, center + 120, 1025)] = (caption,)
+    if button == "配置阵容" or team_empty:
+        wordmap[vision.RECOMMENDED_TAB_BOX] = ("推荐搭档",)
     texts = {
         vision.HEADER: vision.HOTEL,
         vision.REGISTER_TITLE: vision.LAYER,
         vision.REGISTER_DIFFICULTY: "难度" + selected,
-        vision.REGISTER_BUTTON: "登记入住",
+        vision.REGISTER_BUTTON: button,
     }
     return StubView(
         texts=texts, wordmap=wordmap,
-        frame=mode_frame if mode_frame is not None else slot_frame(available),
+        frame=mode_frame if mode_frame is not None else registration_frame(
+            available, selected, button=button, team_empty=team_empty,
+        ),
     )
 
 
@@ -251,17 +277,33 @@ class TestHotelVision(unittest.TestCase):
         action = vision.registration_action(view, mode="lowest")
         self.assertEqual(
             (action.kind, action.label, action.point, action.tier),
-            ("click", "选择难度 I", (116, 959), "I"),
+            (
+                "click", "选择难度 I",
+                (vision.DIFFICULTY_CENTERS[0], vision.DIFFICULTY_Y), "I",
+            ),
         )
         selected = registration_view(selected="I")
         action = vision.registration_action(selected, mode="lowest")
         self.assertEqual(
             (action.kind, action.label, action.point, action.tier),
-            ("click", "登记入住难度I", (1518, 988), "I"),
+            (
+                "click", "登记入住难度I",
+                vision.REGISTER_BUTTON_CLICK, "I",
+            ),
         )
         self.assertEqual(
             vision.registration_action(
                 registration_view(selected="I", available=("I",)), mode="highest").label,
+            "登记入住难度I",
+        )
+        # OCR can drop the first tab's caption; the bright tab still counts.
+        no_caption = registration_view(selected="I")
+        no_caption.wordmap.pop(
+            (vision.DIFFICULTY_CENTERS[0] - 100, 935,
+             vision.DIFFICULTY_CENTERS[0] + 120, 1025), None,
+        )
+        self.assertEqual(
+            vision.registration_action(no_caption, mode="lowest").label,
             "登记入住难度I",
         )
         self.assertIsNone(vision.registration_action(
@@ -270,11 +312,12 @@ class TestHotelVision(unittest.TestCase):
             registration_view(selected="II"), mode="unknown_mode"))
 
     def test_registration_requires_bright_slots_and_button_wings(self):
-        dark_locked = registration_view(
-            available=("I", "II", "III"), selected="III", mode_frame=slot_frame(("I", "II")),
-        )
-        # III has an OCR word but its slot is dark in the frame, so only I/II
-        # are confirmed and "难度III" is no longer a valid selected value.
+        dark_locked = registration_view(selected="III")
+        center = vision.DIFFICULTY_CENTERS[2]
+        dark_locked.frame[940:1020, center - 70:center + 70] = 0
+        # III has an OCR word but its tab is dark in the frame. I and II are
+        # both bright and none of them is visibly selected, so the state is
+        # ambiguous and no input is sent.
         self.assertIsNone(vision.registration_action(dark_locked, mode="lowest"))
         dim_wing = registration_view(selected="I")
         dim_wing.frame[969:994, 1510:1575] = 0
@@ -282,6 +325,43 @@ class TestHotelVision(unittest.TestCase):
         wrong_button = registration_view(selected="I")
         wrong_button.texts[vision.REGISTER_BUTTON] = "登记"
         self.assertIsNone(vision.registration_action(wrong_button, mode="lowest"))
+
+    def test_registration_configures_empty_party_with_recommended_team(self):
+        empty = registration_view(selected="I", button="配置阵容", team_empty=True)
+        action = vision.registration_action(empty, mode="lowest")
+        self.assertEqual(
+            (action.kind, action.label, action.point, action.tier),
+            (
+                "click", "打开推荐搭档",
+                vision.RECOMMENDED_TAB_POINT, "I",
+            ),
+        )
+        occupied = registration_view(selected="I", button="配置阵容")
+        self.assertEqual(
+            vision.registration_action(occupied, mode="lowest").kind, "stop",
+        )
+        no_tab = registration_view(selected="I", button="配置阵容", team_empty=True)
+        no_tab.wordmap.pop(tuple(vision.RECOMMENDED_TAB_BOX), None)
+        self.assertEqual(
+            vision.registration_action(no_tab, mode="lowest").kind, "stop",
+        )
+
+    def test_recommended_team_picks_first_enabled_action(self):
+        first = OcrWord("应用", x=1210, y=550, width=48, height=24)
+        view = StubView(locs={vision.RECOMMENDED_ACTIONS: (
+            OcrWord("缺少主控", x=1180, y=350, width=120, height=24),
+            first,
+            OcrWord("应用", x=1210, y=700, width=48, height=24),
+        )})
+        action = vision.recommended_team_action(view)
+        self.assertEqual(
+            (action.kind, action.label, action.point),
+            ("click", "应用推荐搭档", first.center),
+        )
+        missing = StubView(locs={vision.RECOMMENDED_ACTIONS: (
+            OcrWord("缺少主控", x=1180, y=350, width=120, height=24),
+        )})
+        self.assertIsNone(vision.recommended_team_action(missing))
 
     def test_entry_actions(self):
         interaction = StubView(texts={
@@ -502,7 +582,9 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(result.rooms, ((1, 3), (2, 3), (3, 3)))
         clicks = _clicks(session)
         self.assertEqual([c[1:] for c in clicks], [
-            (449, 482), (1650, 989), (1235, 981), (116, 959), (1518, 988),
+            (449, 482), (1650, 989), (1235, 981),
+            (vision.DIFFICULTY_CENTERS[0], vision.DIFFICULTY_Y),
+            vision.REGISTER_BUTTON_CLICK,
         ])
         self.assertEqual([a for a in session.actions if a[0] == "turn"],
                          [("turn", "right_small")])
@@ -515,6 +597,74 @@ class TestHotelEngine(unittest.TestCase):
         )
         self.assertIn("stop", session.saved)
         combat.run.assert_called_once()
+
+    def test_team_setup_applies_recommended_team_then_registers(self):
+        session = FakeSession()
+        apply_word = OcrWord("应用", x=1210, y=550, width=48, height=24)
+
+        def reader(frame):
+            clicks = len(_clicks(session))
+            if clicks == 0:
+                return registration_view(
+                    selected="I", button="配置阵容", team_empty=True,
+                )
+            if clicks == 1:
+                return StubView(locs={vision.RECOMMENDED_ACTIONS: (
+                    OcrWord("缺少主控", x=1180, y=350, width=120, height=24),
+                    apply_word,
+                )})
+            if clicks == 2:
+                return registration_view(selected="I")
+            return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("纪念品选择", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [
+                vision.RECOMMENDED_TAB_POINT,
+                apply_word.center,
+                vision.REGISTER_BUTTON_CLICK,
+            ],
+        )
+
+    def test_team_setup_never_repeats_tab_or_apply_while_page_stays(self):
+        for stuck_at in ("tab", "apply"):
+            with self.subTest(stuck_at=stuck_at):
+                session = FakeSession()
+                apply_word = OcrWord("应用", x=1210, y=550, width=48, height=24)
+
+                def reader(frame, stuck_at=stuck_at):
+                    clicks = len(_clicks(session))
+                    if clicks == 0:
+                        return registration_view(
+                            selected="I", button="配置阵容", team_empty=True,
+                        )
+                    if stuck_at == "tab":
+                        return registration_view(
+                            selected="I", button="配置阵容", team_empty=True,
+                        )
+                    return StubView(locs={vision.RECOMMENDED_ACTIONS: (apply_word,)})
+
+                engine = HotelEngine(
+                    session, mode="lowest", reader=reader,
+                    hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+                )
+                result = engine.run()
+                self.assertFalse(result.ok)
+                expected = (
+                    [vision.RECOMMENDED_TAB_POINT] if stuck_at == "tab"
+                    else [vision.RECOMMENDED_TAB_POINT, apply_word.center]
+                )
+                self.assertEqual(
+                    [click[1:] for click in _clicks(session)], expected,
+                )
+                self.assertIn("未重复点击", result.message)
 
     def test_unknown_doors_are_searched_a_bounded_number_of_times(self):
         session = FakeSession()

@@ -43,6 +43,7 @@ MAX_BONUS_CLICKS = 3
 MAX_SETTLEMENT_PRESSES = 3
 MAX_EXIT_CLICKS = 3
 HOME_CONFIRM_FRAMES = 2
+TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,9 @@ class HotelEngine:
         self._exit_clicked_at = None
         self._exit_clicks = 0
         self._home_frames = 0
+        self._team_tab_at = None
+        self._team_apply_at = None
+        self._team_apply_clicks = 0
 
     # ---- reporting -------------------------------------------------------
     def _info(self, label: str, message: str):
@@ -172,6 +176,11 @@ class HotelEngine:
         if kind == "click":
             if self._pending_card_title is not None:
                 self._card_click_at = now
+            elif action.label == "打开推荐搭档":
+                self._team_tab_at = now
+            elif action.label.startswith("应用推荐搭档"):
+                self._team_apply_at = now
+                self._team_apply_clicks += 1
             elif action.label.startswith("住宿激励："):
                 self._bonus_clicked_at = now
                 self._bonus_clicks += 1
@@ -434,9 +443,49 @@ class HotelEngine:
 
         if self.register_sent:
             return None
+        recommended = None
+        if self._team_tab_at is not None or self._team_apply_at is not None:
+            recommended = vision.recommended_team_action(view)
+        if recommended is not None:
+            if self._team_apply_at is not None:
+                if now - self._team_apply_at >= TEAM_SETUP_TIMEOUT_SECONDS:
+                    return HotelAction(
+                        "stop",
+                        "应用推荐搭档后列表仍未关闭，已停止（未重复点击）。",
+                    )
+                self._known_wait = True
+                return None
+            if self._team_apply_clicks:
+                return None
+            return recommended
         registration = registration_action(view, mode=self.mode, offset=self.offset)
         if registration is not None:
+            if registration.label == "打开推荐搭档":
+                if self._team_apply_at is not None:
+                    if now - self._team_apply_at >= TEAM_SETUP_TIMEOUT_SECONDS:
+                        return HotelAction(
+                            "stop",
+                            "应用推荐搭档后阵容仍未就绪，已停止（未重复输入）。",
+                        )
+                    self._known_wait = True
+                    return None
+                if self._team_tab_at is not None:
+                    if now - self._team_tab_at >= TEAM_SETUP_TIMEOUT_SECONDS:
+                        return HotelAction(
+                            "stop",
+                            "打开推荐搭档后页面未切换，已停止（未重复点击）。",
+                        )
+                    self._known_wait = True
+                    return None
             return registration
+        if (self._team_apply_at is not None
+                and now - self._team_apply_at < TEAM_SETUP_TIMEOUT_SECONDS):
+            self._known_wait = True
+            return None
+        if (self._team_tab_at is not None
+                and now - self._team_tab_at < TEAM_SETUP_TIMEOUT_SECONDS):
+            self._known_wait = True
+            return None
         hit = None
         if self.hit_factory is not None:
             try:
