@@ -276,6 +276,7 @@ class CardGameRunner:
                 raise ValueError(f"{name} must be a finite number >= {minimum}")
 
         self.session = session
+        self.claim_budget = None
         self.rewards = bool(rewards)
         self.mode = mode
         self.pilot_idle_timeout = float(pilot_idle_timeout)
@@ -643,6 +644,8 @@ class CardGameRunner:
                    f"重试 {pending.retries} 次")
         self._log(message)
         self._save_debug(self._last_frame, "campaign_unconfirmed")
+        if self.claim_budget and self.claim_budget.pending:
+            message += f"，请核对待核记录 {self.claim_budget.pending}"
         raise _Stop(message)
 
     @staticmethod
@@ -674,7 +677,7 @@ class CardGameRunner:
             if self.session.now() >= deadline:
                 return False
 
-    def _campaign_click(self, x, y, wait=4, *, action, retry=False):
+    def _campaign_click(self, x, y, wait=4, *, action, retry=False, balance=None):
         if self._unconfirmed is not None:
             self._stop_unconfirmed()
         before = self._last_lines
@@ -684,7 +687,18 @@ class CardGameRunner:
         safe = retry and action in ("挑战", "开始竞秘", "点击空白处继续", "点击任意处继续")
         transition = _Transition(action, x, y)
         while True:
-            self._click(x, y, 0.0, transition=transition)
+            if action == "领取奖励" and self.claim_budget is not None:
+                if type(balance) is not int or not 5 <= balance <= 300:
+                    raise _Stop("无法核对行程，已停止")
+                try:
+                    self.claim_budget.dispatch(
+                        lambda: self._click(x, y, 0.0, transition=transition),
+                        kind="red_vine", travel_passes=5, balance=balance,
+                    )
+                except CardGameExit as exc:
+                    raise _Stop(str(exc)) from exc
+            else:
+                self._click(x, y, 0.0, transition=transition)
             if self._wait_control_gone(before, action, wait * 0.55):
                 self._unconfirmed = None
                 return
@@ -754,7 +768,20 @@ class CardGameRunner:
             state["tried"] = True
             self._campaign_click(cancel["cx"], cancel["cy"], 2, action="取消")
             self._log("取消补充，不购买")
+            if self.claim_budget and self.claim_budget.pending:
+                raise _Stop("已取消补充，请核对待核记录")
             return None
+        if self.claim_budget and self.claim_budget.pending:
+            # The transition guard already requires two receipt frames.
+            # Recheck the cached second frame before allowing a new action.
+            if not (state["tried"] and _btn(ls, "重新挑战") and _btn(ls, "退出")
+                    and not any(word in t for word in ("领取奖励", "跳过", "购买", "补充", "不足", "取消"))):
+                raise _Stop("领奖结果不明，请检查待核记录")
+            try:
+                self.claim_budget.received()
+            except CardGameExit as exc:
+                raise _Stop(str(exc)) from exc
+            self.rewards = self.claim_budget.remaining > 0
         if "红藤尽头" in t and _btn(ls, "结算"):
             self._log("通关，点结算")
             state["last"] = "win"
@@ -779,7 +806,8 @@ class CardGameRunner:
                 state["tried"] = True
                 reward = self._verify_claim(reward, energy)
                 self._log("尝试领取奖励，行程", energy)
-                self._campaign_click(reward["cx"], reward["cy"], 5, action="领取奖励")
+                self._campaign_click(reward["cx"], reward["cy"], 5,
+                                     action="领取奖励", balance=energy)
                 return None
             if self.mode == "single" and lost:
                 return "single_done"
@@ -881,6 +909,8 @@ class CardGameRunner:
                     raise
                 if self._unconfirmed is not None:
                     self._stop_unconfirmed()
+                if self.claim_budget and self.claim_budget.pending:
+                    raise _Stop("领奖中断，请检查待核记录") from exc
                 if _is_transient(exc):
                     transient += 1
                     if transient > self.max_transient:
@@ -903,6 +933,8 @@ class CardGameRunner:
                     raise
                 if self._unconfirmed is not None:
                     self._stop_unconfirmed()
+                if self.claim_budget and self.claim_budget.pending:
+                    raise _Stop("领奖中断，请检查待核记录") from exc
                 state["errors"] += 1
                 self._log("本轮异常", state["errors"], repr(exc))
                 if state["errors"] >= self.max_errors:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ok import Logger
 
+from src.claim_budget import ClaimBudget, valid_limit
 from src.activity_nav import NavigationError, ensure_ready
 from src.coffee.adapter import CoffeeSession
 from src.coffee.engine import CoffeeEngine, CoffeeExit
@@ -32,9 +33,11 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             "prompt is cancelled and the task stops."
         )
         self.default_config.update({
+            "Reward Claim Limit": 0,
             "Mode": "Daily",
         })
         self.config_description.update({
+            "Reward Claim Limit": "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings.",
             "Mode": "Coffee Workshop mode: Daily = finish unstarred Daily Service levels; "
                     "Fast = quick clear of Daily Service; Peak = complete Peak Service shifts.",
         })
@@ -45,12 +48,18 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
         })
 
     def validate_config(self, key, value):
+        if key == "Reward Claim Limit" and not valid_limit(value):
+            return "Reward Claim Limit must be an integer from 0 to 99."
         if key == "Mode":
             if value not in ("Daily", "Fast", "Peak"):
                 return "Mode must be Daily, Fast, or Peak."
         return None
 
     def run(self):
+        limit = self.config.get("Reward Claim Limit", 0)
+        if not valid_limit(limit):
+            self.info_set("Task Result", "Reward Claim Limit must be an integer from 0 to 99.")
+            return False
         mode = self.config.get("Mode", "Daily")
         error = self.validate_config("Mode", mode)
         if error:
@@ -61,8 +70,13 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             return False
         session = CoffeeSession(self)
         try:
+            budget = ClaimBudget(self.name, limit, CoffeeExit)
+            budget.preflight()
             ensure_ready("coffee", session)
-            CoffeeEngine(session).run(mode)
+            engine = CoffeeEngine(session)
+            engine.claim_budget = budget
+            engine.run(mode)
+            budget.check_complete()
         except NavigationError as exc:
             message = str(exc)
             self.info_set("Task Result", message)
@@ -102,6 +116,8 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             if callable(close_session):
                 close_session()
         message = "Coffee Workshop run finished."
+        if budget.limit:
+            message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(self, "task_outcome", outcome="finished", result=True, mode=mode)
