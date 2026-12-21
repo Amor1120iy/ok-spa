@@ -31,6 +31,12 @@ The first three and last four digits are enough to tell accounts apart inside on
 
 Anything unexpected **stops the rotation immediately** and no further input is sent: a captcha or agreement screen, a screen that cannot be identified, an empty login list, a confirmation dialog this run did not trigger, a UID that cannot be read or does not match, or more steps than the hard cap.
 
+## Where it runs
+
+The rotation rides on the **Auto Login** trigger task. The login screen is a static picture polled once per second, so a switch advances one step per frame: one frame recognises the list and clicks the account, the next recognises the confirmation dialog and clicks confirm, and the following one reads the world UID to finish the check. While the rotation is in progress that task does not click "CLICK TO START"; as soon as it finishes or stops the normal login click resumes.
+
+A stop is reported once and the game then starts on whichever account is currently logged in, so the interface is never left stuck on the login screen; restart the game or the app to try again. Only text already on the login screen is read — the phone mask (`138****5678` style), the confirm button and the bottom-left UID — and nothing is screenshotted or logged verbatim.
+
 ## Interaction with the pending charge ledger
 
 Rotation **cannot bypass** the pending charge records: while any charge is still unreconciled the rotation stops at the first step and asks you to reconcile it from the task settings first. A corrupt or unreadable ledger stops it just as firmly — the feature never switches accounts on top of an unclear record.
@@ -47,6 +53,6 @@ The new **Accounts** page in the sidebar maintains the entry table:
 
 ## Limitations
 
-- This feature is **experimental**: the saved-login list, the confirmation dialog and the world UID are verified by offline tests, and real interfaces may still need manual confirmation because of resolution and version differences.
+- This feature is **experimental**: recognition matches text formats (the phone mask, the confirm button label, the bottom-left UID). Offline tests cover every branch, but real font weight, scaling and interface versions can still make a read fail — a failure only stops the rotation, it never clicks the wrong account.
 - Only accounts already saved inside the game are supported; an account that needs a verification code cannot be switched by this feature.
 - After a successful switch only keys that **already exist** in the task config are written. If the running version has no profile or training goal settings yet, that metadata stays on the entry and no new setting is created.

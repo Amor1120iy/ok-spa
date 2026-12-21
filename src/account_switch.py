@@ -228,26 +228,35 @@ class RotationDriver:
         """Run until a decision is terminal, recording every step taken."""
         last = _stop("没有观察到任何登录界面")
         for _ in range(self.max_steps):
-            try:
-                observation = self.observe()
-            except Exception as error:  # noqa: BLE001 - a failed read stops the run
-                return self._finish(_stop(f"读取登录界面失败：{error}"))
-            decision = self.session.step(observation)
-            self.decisions.append(decision)
+            decision = self.advance()
             last = decision
-            if decision.stopped:
-                return decision
-            if decision.action == CLICK_ACCOUNT:
-                accepted = self._act(self.click_account, decision.entry)
-                if not accepted:
-                    return self._finish(_stop("点击登录列表里的账号失败，已停止", decision.entry))
-            elif decision.action == CONFIRM_SWITCH:
-                accepted = self._act(self.confirm, decision.entry)
-                if not accepted:
-                    return self._finish(_stop("确认切换账号失败，已停止", decision.entry))
-            elif decision.action == DONE:
+            if decision.stopped or decision.action == DONE:
                 return decision
         return self._finish(_stop("轮换步数超过上限，已停止", last.entry))
+
+    def advance(self) -> Decision:
+        """Take exactly one step: observe once, act once, report the decision.
+
+        A non-terminal action means the caller should observe the next frame
+        (the login screen takes one frame per step).  Every failure returns a
+        terminal stop, so a caller can never continue on a half-switched
+        account.
+        """
+        try:
+            observation = self.observe()
+        except Exception as error:  # noqa: BLE001 - a failed read stops the run
+            return self._finish(_stop(f"读取登录界面失败：{error}"))
+        decision = self.session.step(observation)
+        self.decisions.append(decision)
+        if decision.stopped or decision.action == DONE:
+            return decision
+        if decision.action == CLICK_ACCOUNT:
+            if not self._act(self.click_account, decision.entry):
+                return self._finish(_stop("点击登录列表里的账号失败，已停止", decision.entry))
+        elif decision.action == CONFIRM_SWITCH:
+            if not self._act(self.confirm, decision.entry):
+                return self._finish(_stop("确认切换账号失败，已停止", decision.entry))
+        return decision
 
     def _act(self, action, entry) -> bool:
         try:

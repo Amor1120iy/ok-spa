@@ -30,6 +30,10 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
         self.trigger_interval = 1.0
         self._last_click_at = 0.0
         self._missing_template_warned = False
+        # 多账号轮换（默认关闭，configs/accounts.json 里 enabled 才启用）。
+        self._rotation = None
+        self._rotation_checked = False
+        self._rotation_notified = False
         self.default_config.update({
             "_enabled": True,
             "_cooldown_default_v2": False,
@@ -102,6 +106,9 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
         if not self._is_foreground():  # 匹配期间切到其他窗口则丢弃结果。
             record_poll(self, "focus_lost_after_match", box=describe_box(box))
             return False  # 不计入冷却。
+        if self._advance_rotation():
+            # 轮换还没走完，或刚刚停止：这一帧不点「CLICK TO START」。
+            return False
         # 用户提供的登录界面截图：点一下底部的「CLICK TO START」即可进入游戏。
         self.click_relative(*LOGIN_CLICK_POINT, after_sleep=0.1)
         clicked_at = time.monotonic()
@@ -117,4 +124,46 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
             f"Login screen detected (confidence {box.confidence:.2f}); clicked the screen to enter the game.",
             notify=True,
         )
+        return True
+
+    def _advance_rotation(self):
+        """Advance the optional account rotation; True while it owns this frame.
+
+        The rotation is opt-in and off unless ``configs/accounts.json`` says
+        otherwise.  Each login frame advances it by one step, so a switch that
+        spans the list, the dialog and the open world fits the normal trigger
+        cadence.  A stop is logged once and then the normal login click resumes
+        so the user is never locked out of the game.
+        """
+        if not self._rotation_checked:
+            self._rotation_checked = True
+            try:
+                from src.account_rotation import LoginRotation
+
+                self._rotation = LoginRotation.from_disk()
+            except Exception as error:  # noqa: BLE001 - a broken book must not stop login
+                logger.warning(f"account rotation unavailable: {error}")
+                self._rotation = None
+        rotation = self._rotation
+        if rotation is None or rotation.done:
+            return False
+        if rotation.last_stop:
+            if not self._rotation_notified:
+                self._rotation_notified = True
+                self.log_info(f"多账号轮换已停止：{rotation.last_stop}", notify=True)
+            return False
+        try:
+            decision = rotation.advance(self)
+        except Exception as error:  # noqa: BLE001 - never trap the user on the login screen
+            logger.error(f"account rotation failed: {error}")
+            self._rotation = None
+            return False
+        if decision is not None and decision.stopped:
+            return False
+        if rotation.done:
+            entry = getattr(decision, "entry", None)
+            label = getattr(entry, "label", "")
+            self.log_info(f"已切换到账号 {label}，正在进入游戏", notify=True)
+            return False
+        # A step was taken; let the next frame observe the new screen.
         return True
