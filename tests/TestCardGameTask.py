@@ -219,6 +219,26 @@ class TestAutoCardGameTask(unittest.TestCase):
                 task.log_warning.assert_called_once_with(str(exc), notify=True)
                 task.log_info.assert_not_called()
 
+    def test_exit_after_dispatch_includes_pending_record_id(self):
+        for exc in (CardGameExit("领奖中断，请检查待核记录"), RuntimeError("secret detail")):
+            with self.subTest(exc=type(exc).__name__):
+                task = self.make_task()
+                task.config["Claim Rewards"] = True
+                task.config["Reward Claim Limit"] = 1
+                with patch("src.tasks.AutoCardGameTask.CardSession"), \
+                        patch("src.tasks.AutoCardGameTask.ensure_ready"), \
+                        patch("src.tasks.AutoCardGameTask.ClaimBudget") as budget_cls, \
+                        patch("src.tasks.AutoCardGameTask.CardGameRunner") as runner_cls:
+                    budget = budget_cls.return_value
+                    budget.pending = "charge-0001"
+                    budget.with_pending.side_effect = (
+                        lambda message: f"{message}。请核对待核记录 charge-0001")
+                    runner_cls.return_value.run.side_effect = exc
+                    self.assertFalse(task.run())
+                message = task.info_set.call_args.args[1]
+                self.assertIn("请核对待核记录 charge-0001", message)
+                task.log_warning.assert_called_once_with(message, notify=True)
+
     def test_unexpected_exception_is_logged_and_returned_as_failure(self):
         task = self.make_task()
         with patch("src.tasks.AutoCardGameTask.CardSession"), \
