@@ -29,7 +29,11 @@ logger = Logger.get_logger(__name__)
 
 START_TIMEOUT_SECONDS = 12.0
 HUD_LOSS_GRACE_SECONDS = 0.35
-RESULT_TIMEOUT_SECONDS = 5.0
+# A finishing ultimate can hide the combat HUD for several seconds before the
+# result page appears.  Wait through that animation instead of treating it as
+# a lost fight; defeat/aborted still stop immediately and the overall fight
+# timeout below remains the upper bound.
+RESULT_TIMEOUT_SECONDS = 20.0
 FIGHT_TIMEOUT_SECONDS = 240.0
 POLL_SECONDS = 0.08
 PROMPT_COOLDOWN_SECONDS = 0.8
