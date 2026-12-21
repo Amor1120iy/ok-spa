@@ -177,6 +177,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             if callable(close_session):
                 close_session()
         message = result.message
+        self.record_income("rooms", len(result.rooms))
         self.info_set("Task Result", message)
         if result.ok:
             self.log_info(message, notify=True)

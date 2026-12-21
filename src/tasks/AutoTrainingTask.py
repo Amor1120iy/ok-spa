@@ -126,6 +126,9 @@ class AutoTrainingTask(AutoDailyTask):
                         "No retry was made."),
             )
         text = outcome.report or (training_report_text(report) if report is not None else "")
+        confirmed = getattr(report, "confirmed_runs", None)
+        if isinstance(confirmed, int) and confirmed > 0:
+            self.record_settled(confirmed, "training_reward")
         finished_at = datetime.now().astimezone()
         payload = build_report(
             run_id=uuid.uuid4().hex[:8], started_at=started_at, finished_at=finished_at,
@@ -162,3 +165,17 @@ class AutoTrainingTask(AutoDailyTask):
         except (OSError, ValueError):
             self.log_warning("Auto Training report was not saved.", notify=False)
         return success
+
+    def run_scope(self):
+        """Statistics group by dungeon, e.g. ``Categories/Dungeon``."""
+
+        category = str(self.config.get(training_options.TRAINING_DUNGEON_CATEGORY, "") or "")
+        if not category or category == training_options.NOT_SELECTED:
+            return ""
+        dungeon = str(self.config.get(category, "") or "")
+        if not dungeon or dungeon == training_options.NOT_SELECTED:
+            return category
+        return f"{category}/{dungeon}"
+
+    def run_mode(self):
+        return str(self.config.get("Training Mode", "") or "")
