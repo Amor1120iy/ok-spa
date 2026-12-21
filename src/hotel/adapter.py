@@ -17,6 +17,7 @@ class HotelSession(ForegroundSession):
     def __init__(self, task):
         super().__init__(task)
         self._down_keys: set[str] = set()
+        self._down_buttons: set[str] = set()
 
     @staticmethod
     def _normalize_frame(frame):
@@ -39,10 +40,42 @@ class HotelSession(ForegroundSession):
         finally:
             self._down_keys.discard(normalized)
 
+    def mouse_down(self, key="left"):
+        self._ensure_running()
+        normalized = str(key).strip().lower()
+        self.task.mouse_down(key=normalized)
+        self._down_buttons.add(normalized)
+
+    def mouse_up(self, key="left"):
+        # Like key_up, releasing must work after focus loss, pause or cancel.
+        normalized = str(key).strip().lower()
+        try:
+            self.task.mouse_up(key=normalized)
+        finally:
+            self._down_buttons.discard(normalized)
+
+    def right_click(self):
+        self._ensure_running()
+        self.task.right_click(-1, -1, after_sleep=0.05)
+        self._ensure_running()
+
+    def lock_target(self):
+        self._ensure_running()
+        from src.combat_input import send_lock_click
+
+        interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
+        send_lock_click("middle", interaction=interaction)
+        self._ensure_running()
+
     def release_held(self):
         for name in list(self._down_keys):
             try:
                 self.key_up(name)
+            except Exception:
+                pass
+        for button in list(self._down_buttons):
+            try:
+                self.mouse_up(button)
             except Exception:
                 pass
 

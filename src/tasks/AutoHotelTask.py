@@ -1,4 +1,4 @@
-"""Hilbert Hotel automation: enter, register, and navigate to the battle door."""
+"""Hilbert Hotel automation: enter, register, clear rooms, and settle for free."""
 from __future__ import annotations
 
 from ok import Logger
@@ -21,20 +21,22 @@ _DIFFICULTY_MODES = {
 
 
 class AutoHotelTask(ForegroundGuard, MyBaseTask):
-    """One foreground-only Hilbert Hotel session up to the battle entrance."""
+    """One foreground-only Hilbert Hotel free-flow run."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.icon = task_icon("hotel")
         self.name = "Hilbert Hotel"
         self.description = (
-            "Automates the free-flow part of Hilbert Hotel (Simplified Chinese UI, "
+            "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, "
             "16:9 at 1920x1080 reference): enter from the in-game main menu with "
-            "城中大事 visible, choose the requested difficulty, register, locate "
-            "each room door, and walk up to the battle entrance. Stops and saves a "
-            "screenshot whenever the difficulty is unclear, a special selection "
-            "appears, the room number conflicts, or a battle is about to start. It "
-            "does not fight battles, claim rewards, buy items, or buy stamina."
+            "城中大事 visible, choose the requested difficulty, register, find "
+            "battle doors, walk through rooms, fight simplified battles, confirm "
+            "the middle post-battle card, decline the stamina-for-reward offer, close "
+            "reward popups, and exit from the settlement summary. Stops and saves "
+            "a screenshot on unclear difficulty or progress, untrusted pages, "
+            "combat failure, lost focus, or timeout. It never buys items or "
+            "stamina, never chooses paid rewards, and never retries a failed battle."
         )
         self.default_config.update({
             "Difficulty": "Lowest",
