@@ -1618,8 +1618,8 @@ msgstr "Add an entry to see the stamina estimate."
 msgid "Hilbert Hotel"
 msgstr "希尔伯特旅馆"
 
-msgid "Automates the free-flow part of Hilbert Hotel (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, locate each room door, and walk up to the battle entrance. Stops and saves a screenshot whenever the difficulty is unclear, a special selection appears, the room number conflicts, or a battle is about to start. It does not fight battles, claim rewards, buy items, or buy stamina."
-msgstr "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找各房间的门并走到战斗入口。遇到难度不明、特殊选择页面、房号冲突或即将开战时停下并保存截图。不会自动战斗、领取奖励、购买物品或购买体力。"
+msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
+msgstr "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
 
 msgid "Difficulty"
 msgstr "目标难度"

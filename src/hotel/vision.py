@@ -51,7 +51,21 @@ FAILURE_TITLE = (815, 207, 1104, 279)
 SUMMARY_TITLE = (835, 29, 1078, 86)
 ROOM_TITLE = (101, 45, 259, 94)
 SHOP_BUY = (1580, 965, 1743, 1015)
-_STOP_CHOICE_TITLES = ("催化剂选择", "礼宾卡选择", "纪念品选择")
+# Post-battle and settlement pages captured from the full-run recording.
+SETTLEMENT_INTERACTION = (900, 510, 1320, 605)
+MODAL_ABANDON = (550, 715, 690, 800)
+REWARD_POPUP_TITLE = (840, 170, 1080, 290)
+REWARD_CLOSE_HINT = (800, 950, 1120, 1025)
+REWARD_BLANK_POINT = (300, 800)
+CARD_CONFIRM = (1620, 945, 1790, 1025)
+CARD_CONFIRM_GOLD = (1650, 955, 1780, 1020)
+CARD_MIDDLE_POINT = (960, 520)
+SETTLEMENT_TITLE = (835, 29, 1078, 86)
+SETTLEMENT_EXIT = (720, 940, 870, 1035)
+HOME_TRANSITION = (20, 900, 500, 1000)
+BATTLE_RESULT = (800, 200, 1120, 370)
+_CARD_TITLES = ("催化剂选择", "礼宾卡选择")
+_STOP_CHOICE_TITLES = ("纪念品选择", "催化剂重塑")
 
 _HARD_TIER = re.compile(r"辉煌岁月层级难度(III|IV|II|V)(?![IV])")
 _EASY = "辉煌岁月层级难度I"
@@ -345,7 +359,9 @@ def entry_action(view: FrameView, hit=None) -> HotelAction | None:
     if interaction == HOTEL and key == "F":
         return HotelAction("press", "进入希尔伯特旅馆", key="f")
     if interaction == "开启战斗" and key == "F":
-        return HotelAction("stop", "到达第一房战斗入口，首期不自动战斗")
+        return HotelAction(
+            "stop", "看到开战交互但未确认房号与进度，已停止（不发送猜测输入）。",
+        )
 
     if view.text(EVENT_TITLE, scale=view.text_scale) == "城中大事":
         if (view.text(EVENT_HOTEL, scale=view.text_scale) == HOTEL
@@ -376,16 +392,130 @@ def entry_action(view: FrameView, hit=None) -> HotelAction | None:
     return None
 
 
+def battle_result(view: FrameView) -> str | None:
+    """Return the positive battle outcome shown on the centred result banner."""
+    text = view.text(BATTLE_RESULT, scale=view.text_scale)
+    if "战斗胜利" in text:
+        return "victory"
+    if "战斗失败" in text:
+        return "defeat"
+    if "住宿中止" in text:
+        return "aborted"
+    return None
+
+
+def card_confirm_active(frame) -> bool:
+    """Whether the post-battle confirm button is gold (a card was selected).
+
+    The grey confirm button has a dark red channel; selecting a card turns the
+    whole button gold.  OCR often misses the small ``F`` keycap, so the button
+    colour is the reliable signal for advancing from "select" to "confirm".
+    """
+    if not isinstance(frame, np.ndarray) or frame.ndim != 3:
+        return False
+    if frame.shape[0] < CARD_CONFIRM_GOLD[3] or frame.shape[1] < CARD_CONFIRM_GOLD[2]:
+        return False
+    l, t, r, b = CARD_CONFIRM_GOLD
+    roi = frame[t:b, l:r, :3]
+    if roi.size == 0:
+        return False
+    blue = float(roi[:, :, 0].mean())
+    green = float(roi[:, :, 1].mean())
+    red = float(roi[:, :, 2].mean())
+    return red > 110.0 and green > 95.0 and red > blue * 1.15
+
+
+def card_action(view: FrameView) -> HotelAction | None:
+    """Propose selecting the middle card, or confirming a gold selection."""
+    title = view.text(ROOM_TITLE, scale=view.text_scale)
+    if title not in _CARD_TITLES:
+        return None
+    button = view.text(CARD_CONFIRM, scale=view.text_scale)
+    if "确认" not in button:
+        return None
+    if card_confirm_active(view.frame):
+        return HotelAction("press", f"{title}：确认所选卡牌", key="f")
+    return HotelAction("click", f"{title}：选择中间卡牌", CARD_MIDDLE_POINT)
+
+
+def lodging_bonus_action(view: FrameView) -> HotelAction | None:
+    """Decline the optional stamina-for-reward offer and nothing else."""
+    if view.text(MODAL_TITLE, scale=view.text_scale) != "住宿激励":
+        return None
+    if "放弃" not in view.text(MODAL_ABANDON, scale=view.text_scale):
+        return None
+    return HotelAction("click", "住宿激励：放弃（不消耗精力）", (615, 755))
+
+
+def reward_popup_action(view: FrameView) -> HotelAction | None:
+    """Close the generic obtained-reward popup by clicking a blank area."""
+    title = view.text(REWARD_POPUP_TITLE, scale=view.text_scale)
+    hint = view.text(REWARD_CLOSE_HINT, scale=view.text_scale)
+    if "已获得" not in title:
+        return None
+    if "点击空白" not in hint or "关闭" not in hint:
+        return None
+    return HotelAction("click", "关闭已获得奖励弹窗", REWARD_BLANK_POINT)
+
+
+def settlement_action(view: FrameView) -> HotelAction | None:
+    """Press F on the final-room settlement interaction, never on a modal."""
+    if view.text(MODAL_TITLE, scale=view.text_scale) == "住宿激励":
+        return None
+    hint = view.text(ROOM_START_HINT, scale=view.text_scale)
+    if "交互后结算本局" not in hint:
+        return None
+    interaction = view.text(SETTLEMENT_INTERACTION, scale=view.text_scale)
+    if "领取奖励" not in interaction:
+        return None
+    return HotelAction("press", "领取本局结算奖励", key="f")
+
+
+def final_boss_action(view: FrameView) -> HotelAction | None:
+    """Recognise the final room's boss interaction from its persistent hint.
+
+    Unlike ordinary battle doors, the boss room recording never showed an
+    ``F`` keycap or an ``开启战斗`` interaction label: only the room hint
+    ``与目标交互后开启战斗`` was readable before the battle began.  Callers
+    must already have confirmed that this is the final room.
+    """
+    hint = view.text(ROOM_START_HINT, scale=view.text_scale)
+    if "与目标交互后开启战斗" not in hint:
+        return None
+    if "选择一扇门" in hint:
+        return None
+    return HotelAction("battle", "开始旅馆首领战斗", key="f")
+
+
+def settlement_exit_action(view: FrameView) -> HotelAction | None:
+    """Click only the exit button on the post-run settlement summary."""
+    if view.text(SETTLEMENT_TITLE, scale=view.text_scale) != "退房离店":
+        return None
+    if "退出" not in view.text(SETTLEMENT_EXIT, scale=view.text_scale):
+        return None
+    return HotelAction("click", "结算页：退出（不重新挑战）", (793, 988))
+
+
+def returned_home(view: FrameView) -> bool:
+    """Positive evidence that the run ended and the hotel/lobby was re-entered."""
+    if "重归白银城" in view.text(HOME_TRANSITION, scale=view.text_scale):
+        return True
+    if HOTEL in view.text(HEADER, scale=view.text_scale):
+        return True
+    return (
+        view.text(MENU_EVENTS, scale=view.text_scale) == "城中大事"
+        and view.text(MENU_ROAM, scale=view.text_scale) == "城中动向"
+    )
+
+
 def special_stop(view: FrameView) -> str | None:
-    """Recognise pages that this first phase must not touch.
+    """Recognise pages that this task must not touch.
 
     These checks use the title regions observed in real captures.  Only exact
     titles stop the run; unknown or ambiguous wording waits for another frame
     or reaches the bounded no-action stop instead of guessing an action.
     """
     modal = view.text(MODAL_TITLE, scale=view.text_scale)
-    if modal == "住宿激励":
-        return "遇到住宿激励页面（可能消耗额外精力），首期不领取或放弃，已停止。"
     if modal == "客房寻珍":
         return "遇到客房寻珍（终止结算确认）页面，未提交，已停止。"
     if view.text(FAILURE_TITLE, scale=view.text_scale) == "战斗失败":
@@ -394,7 +524,7 @@ def special_stop(view: FrameView) -> str | None:
         return "识别到住宿中止页面，不视为通关，未退出或重新挑战，已停止。"
     room_title = view.text(ROOM_TITLE, scale=view.text_scale)
     if room_title == "商店" and view.text(SHOP_BUY, scale=view.text_scale) == "购买":
-        return "已到商店页面，首期不购买，也未确认免费退出，请手动处理。"
+        return "已到商店页面，本任务不购买，也未确认免费退出，请手动处理。"
     if room_title in _STOP_CHOICE_TITLES:
-        return f"遇到{room_title}页面，首期不自动选卡或确认，已停止。"
+        return f"遇到{room_title}页面，未自动选择或确认，已停止。"
     return None
