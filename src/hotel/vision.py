@@ -1,0 +1,400 @@
+"""Read-only screen recognition for the Hilbert Hotel free-flow task.
+
+All coordinates are on a 1920x1080, 16:9 game client.  The functions here only
+interpret a frame and propose one action; they never send input.  Anything that
+is not positively recognised returns ``None`` so the engine waits or stops.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+import re
+import unicodedata
+
+import cv2
+import numpy as np
+
+HOTEL = "希尔伯特旅馆"
+LAYER = "辉煌岁月层级"
+TIERS = ("I", "II", "III", "IV", "V")
+SLOT_CENTERS = (99, 383, 666, 949, 1232)
+TIER_MODES = ("lowest", "highest", "highest_minus_1")
+
+# Page layout on the 1920x1080 reference frame.
+HEADER = (100, 29, 297, 98)
+HOTEL_LAYER_ENTRY = (1115, 947, 1350, 1011)
+WEEKLY_REWARD = (72, 285, 235, 356)
+INTERACTION = (1050, 537, 1300, 590)
+INTERACTION_KEY = (913, 533, 983, 599)
+EVENT_TITLE = (103, 43, 241, 91)
+EVENT_HOTEL = (1620, 169, 1890, 218)
+EVENT_GO = (1560, 953, 1735, 1026)
+EVENT_GO_BRIGHT = (1490, 969, 1810, 1007)
+EVENT_LIST = (74, 138, 306, 978)
+MENU_EVENTS = (402, 469, 497, 497)
+MENU_ROAM = (402, 589, 497, 618)
+REGISTER_TITLE = (1430, 97, 1650, 138)
+REGISTER_DIFFICULTY = (1430, 132, 1565, 174)
+REGISTER_BUTTON = (1539, 953, 1742, 1026)
+REGISTER_BUTTON_WINGS = ((1510, 970, 1575, 1006), (1700, 970, 1765, 1006))
+ROOM_HUD = (30, 108, 395, 281)
+ROOM_HUD_LINE = (28, 235, 410, 280)
+ROOM_HUD_TIGHT = (30, 240, 290, 275)
+ROOM_HUD_MID = (50, 238, 370, 276)
+ROOM_PROMPT = (20, 280, 510, 335)
+ROOM_COUNTER = (49, 111, 160, 187)
+ROOM_START_HINT = (72, 287, 365, 328)
+DOOR_SEARCH = (320, 140, 1880, 500)
+DOOR_SEARCH_NARROW = (350, 120, 1550, 500)
+MODAL_TITLE = (466, 262, 626, 326)
+FAILURE_TITLE = (815, 207, 1104, 279)
+SUMMARY_TITLE = (835, 29, 1078, 86)
+ROOM_TITLE = (101, 45, 259, 94)
+SHOP_BUY = (1580, 965, 1743, 1015)
+_STOP_CHOICE_TITLES = ("催化剂选择", "礼宾卡选择", "纪念品选择")
+
+_HARD_TIER = re.compile(r"辉煌岁月层级难度(III|IV|II|V)(?![IV])")
+_EASY = "辉煌岁月层级难度I"
+_PROGRESS = re.compile(r"(?:进度)?([1-9][0-9]*)/([1-9][0-9]*)")
+_DOOR_NAMES = ("战斗", "精英战斗")
+
+
+@dataclass(frozen=True)
+class HotelAction:
+    """One proposed or executed step.  ``kind`` describes what input it needs."""
+
+    kind: str
+    label: str
+    point: tuple[int, int] | None = None
+    key: str | None = None
+    tier: str | None = None
+
+
+@dataclass(frozen=True)
+class OcrWord:
+    text: str
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return (round(self.x + self.width / 2), round(self.y + self.height / 2))
+
+
+def _clean(text) -> str:
+    if not isinstance(text, str):
+        return ""
+    return "".join(unicodedata.normalize("NFKC", text).split())
+
+
+class FrameView:
+    """Cached OCR access to one fresh 1920x1080 BGR frame.
+
+    ``task.ocr(frame=...)`` returns ok-script words whose coordinates are
+    relative to the supplied crop.  Crops are enlarged before OCR for the small
+    Chinese labels and the coordinates are mapped back to the reference frame.
+    """
+
+    def __init__(self, frame, task, *, text_scale: int = 3, door_scale: int = 2):
+        self.frame = frame
+        self.task = task
+        self.text_scale = text_scale
+        self.door_scale = door_scale
+        self._cache: dict[tuple, tuple[OcrWord, ...]] = {}
+
+    def valid(self) -> bool:
+        return (
+            isinstance(self.frame, np.ndarray)
+            and self.frame.shape[:2] == (1080, 1920)
+            and self.frame.ndim == 3
+        )
+
+    # Backwards-friendly alias for callers that treated validity as internal.
+    _valid = valid
+
+    def locate(self, box, *, scale: int | None = None) -> tuple[OcrWord, ...]:
+        if not self._valid():
+            return ()
+        l, t, r, b = (int(v) for v in box)
+        scale = self.door_scale if scale is None else int(scale)
+        key = (l, t, r, b, scale)
+        if key in self._cache:
+            return self._cache[key]
+        crop = self.frame[t:b, l:r, :3]
+        if crop.size == 0:
+            self._cache[key] = ()
+            return ()
+        if scale > 1:
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        try:
+            raw = self.task.ocr(frame=crop, threshold=.80, log=False, screenshot=False) or ()
+        except Exception:
+            raw = ()
+        words: list[OcrWord] = []
+        for word in raw:
+            name = _clean(getattr(word, "name", ""))
+            if not name:
+                continue
+            values = [getattr(word, k, None) for k in ("x", "y", "width", "height")]
+            if any(not isinstance(v, (int, float)) or not isfinite(v) for v in values):
+                continue
+            x, y, width, height = (float(v) / scale for v in values)
+            if width <= 0 or height <= 0:
+                continue
+            words.append(OcrWord(name, round(l + x), round(t + y), round(width), round(height)))
+        result = tuple(words)
+        self._cache[key] = result
+        return result
+
+    def words(self, box, *, scale: int | None = None) -> tuple[str, ...]:
+        return tuple(word.text for word in self.locate(box, scale=scale))
+
+    def text(self, box, *, scale: int | None = None) -> str:
+        return "".join(self.words(box, scale=scale))
+
+
+def _bright(frame, box, minimum: int = 3000) -> bool:
+    l, t, r, b = box
+    return int((frame[t:b, l:r, :3].min(axis=2) > 175).sum()) >= minimum
+
+
+def parse_progress(words) -> tuple[int, int] | None:
+    """Read exactly one consistent ``current/total`` hotel counter."""
+    values: set[tuple[int, int]] = set()
+    words = tuple(words)
+    if "辉煌岁月层级" not in "".join(words):
+        return None
+    for index, word in enumerate(words):
+        match = _PROGRESS.fullmatch(word)
+        if not match:
+            continue
+        if not word.startswith("进度") and "进度" not in words[max(index - 1, 0):index + 2]:
+            return None
+        values.add((int(match.group(1)), int(match.group(2))))
+    if len(values) != 1:
+        return None
+    current, total = values.pop()
+    return (current, total) if current <= total else None
+
+
+def target_tier(mode: str, highest: str | None, offset: int = 1) -> str | None:
+    """Map the user's difficulty preference onto an unlocked tier."""
+    if mode not in TIER_MODES:
+        return None
+    if mode == "lowest":
+        return "I"
+    if highest not in TIERS:
+        return None
+    if mode == "highest":
+        return highest
+    if type(offset) is int and 1 <= offset < len(TIERS):
+        return TIERS[max(0, TIERS.index(highest) - offset)]
+    return None
+
+
+def _slot_open(frame, center: int) -> bool:
+    """A readable bright badge and name; dim locked slots are not available."""
+    badge = frame[940:994, center - 26:center + 26, :3].min(axis=2)
+    name = frame[969:996, center + 28:center + 115, :3].min(axis=2)
+    return int((badge > 170).sum()) >= 165 and int((name > 155).sum()) >= 160
+
+
+def registration_action(
+    view: FrameView,
+    *,
+    mode: str = "lowest",
+    offset: int = 1,
+) -> HotelAction | None:
+    """Return the next action on the hotel difficulty registration page."""
+    frame = view.frame
+    if HOTEL not in view.text(HEADER, scale=view.text_scale):
+        return None
+    if view.text(REGISTER_TITLE, scale=view.text_scale) != LAYER:
+        return None
+
+    available: list[str] = []
+    for tier, x in zip(TIERS, SLOT_CENTERS):
+        slot_words = view.words((x - 100, 930, x + 160, 1020), scale=2)
+        if tier in slot_words and _slot_open(frame, x):
+            available.append(tier)
+    # Slots must be a contiguous unlocked prefix; never infer from a gap.
+    if not available or available != list(TIERS[:len(available)]):
+        return None
+    selected = view.text(REGISTER_DIFFICULTY, scale=view.text_scale)
+    if selected not in ("难度" + tier for tier in available):
+        return None
+    selected_tier = selected[2:]
+    highest = available[-1]
+    wanted = target_tier(mode, highest, offset)
+    if wanted is None:
+        return None
+    if wanted != selected_tier:
+        index = TIERS.index(wanted)
+        return HotelAction(
+            "click", f"选择难度 {wanted}", (SLOT_CENTERS[index] + 17, 959),
+            tier=wanted,
+        )
+
+    button = view.text(REGISTER_BUTTON, scale=view.text_scale)
+    if button != "登记入住":
+        return None
+    # The gold button has an animation; verify bright wings on both sides
+    # instead of trusting OCR alone.
+    for wing in REGISTER_BUTTON_WINGS:
+        l, t, r, b = wing
+        patch = frame[t:b, l:r, :3]
+        if (patch.min(axis=2) > 116).mean() < .70 or patch[:, :, 1].mean() < 160:
+            return None
+    return HotelAction("click", f"登记入住难度{wanted}", (1518, 988), tier=wanted)
+
+
+def _door_targets(view: FrameView) -> list[tuple[int, int]]:
+    """Find clearly labelled battle doors, sorted from nearest to screen centre."""
+    found: list[tuple[int, int]] = []
+    for box in (DOOR_SEARCH, DOOR_SEARCH_NARROW):
+        for word in view.locate(box, scale=view.door_scale):
+            if word.text not in _DOOR_NAMES:
+                continue
+            x, y = word.center
+            if not (20 <= word.width <= 130 and 10 <= word.height <= 60):
+                continue
+            if not (400 <= x <= 1780 and 145 <= word.y <= 440):
+                continue
+            if not any(abs(x - ux) <= 12 and abs(y - uy) <= 15 for ux, uy in found):
+                found.append((x, y))
+        if found:
+            break
+    found.sort(key=lambda point: abs(point[0] - 960))
+    return found
+
+
+def door_target(view: FrameView) -> tuple[int, int] | None:
+    """Return the unambiguous nearest battle door centre, or ``None``."""
+    targets = _door_targets(view)
+    if not targets:
+        return None
+    if len(targets) > 1:
+        # Two doors at nearly the same distance are ambiguous; never pick one
+        # by OCR ordering.
+        if abs(targets[1][0] - 960) - abs(targets[0][0] - 960) < 60:
+            return None
+    return targets[0]
+
+
+def room_evidence(view: FrameView) -> tuple[tuple[int, int] | None, str | None]:
+    """Read ``(current/total, difficulty)`` from the in-room HUD."""
+    words = view.words(ROOM_HUD, scale=view.text_scale)
+    progress = parse_progress(words)
+    if progress is None:
+        return None, None
+    wide = "".join(words)
+    match = _HARD_TIER.search(wide)
+    if match:
+        return progress, match.group(1)
+    line = view.text(ROOM_HUD_LINE, scale=view.text_scale)
+    match = _HARD_TIER.search(line)
+    if match:
+        return progress, match.group(1)
+    tight = view.text(ROOM_HUD_TIGHT, scale=view.text_scale)
+    match = _HARD_TIER.fullmatch(tight)
+    if match:
+        return progress, match.group(1)
+    if line == _EASY and (wide.endswith(_EASY) or (
+            wide.endswith(("辉煌岁月层级", "辉煌岁月层级难度"))
+            and view.text(ROOM_HUD_MID, scale=view.text_scale) == _EASY)):
+        return progress, "I"
+    return progress, None
+
+
+def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
+    """Require the room counter and the explicit next-room prompt on one frame."""
+    if not progress or progress[0] >= progress[1]:
+        return False
+    return view.text(ROOM_PROMPT, scale=view.text_scale) == "选择一扇门进入下一房间"
+
+
+def door_direction(x: int) -> tuple[str, str]:
+    """Return ``(turn command, label)`` for a door centre at ``x``."""
+    offset = x - 960
+    if abs(offset) <= 90:
+        return "w", "靠近战斗门"
+    side = "left" if offset < 0 else "right"
+    if abs(offset) <= 300:
+        return side + "_small", "对准战斗门"
+    return side, "对准战斗门"
+
+
+def entry_action(view: FrameView, hit=None) -> HotelAction | None:
+    """Return one entry/menu step towards the hotel registration page."""
+    frame = view.frame
+    if not view._valid():
+        return None
+    header = view.text(HEADER, scale=view.text_scale)
+    if HOTEL in header:
+        if LAYER in header:
+            return None  # registration_action handles this page
+        if (view.text(HOTEL_LAYER_ENTRY, scale=view.text_scale) == LAYER
+                and "每周报酬" in view.text(WEEKLY_REWARD, scale=view.text_scale)):
+            return HotelAction("click", "选择辉煌岁月层级", (1235, 981))
+        return None
+
+    interaction = view.text(INTERACTION, scale=view.text_scale)
+    key = view.text(INTERACTION_KEY, scale=view.text_scale)
+    if interaction == HOTEL and key == "F":
+        return HotelAction("press", "进入希尔伯特旅馆", key="f")
+    if interaction == "开启战斗" and key == "F":
+        return HotelAction("stop", "到达第一房战斗入口，首期不自动战斗")
+
+    if view.text(EVENT_TITLE, scale=view.text_scale) == "城中大事":
+        if (view.text(EVENT_HOTEL, scale=view.text_scale) == HOTEL
+                and view.text(EVENT_GO, scale=view.text_scale) == "前往"
+                and _bright(frame, EVENT_GO_BRIGHT)):
+            return HotelAction("click", "前往希尔伯特旅馆", (1650, 989))
+        l, t, r, b = EVENT_LIST
+        matches = [
+            word for word in view.locate(EVENT_LIST, scale=view.door_scale)
+            if word.text == HOTEL and 90 <= word.center[0] <= 285
+            and 160 <= word.center[1] <= 960
+        ]
+        if len(matches) == 1:
+            return HotelAction("click", "选择希尔伯特旅馆", matches[0].center)
+        return None
+
+    events = view.text(MENU_EVENTS, scale=view.text_scale)
+    roam = view.text(MENU_ROAM, scale=view.text_scale)
+    if events == "城中大事" and roam == "城中动向":
+        return HotelAction("click", "打开城中大事", (449, 482))
+    if hit is not None and (
+            hit("menu_anchor", 250, 255, 475, 355, threshold=.84)
+            or (hit("hud_h", 310, 25, 365, 88, threshold=.84)
+                and (hit("hud_tab", 1780, 1008, 1895, 1069, threshold=.84)
+                     or hit("hud_j", 38, 134, 108, 220, threshold=.81)))
+    ):
+        return HotelAction("press", "打开主菜单", key="esc")
+    return None
+
+
+def special_stop(view: FrameView) -> str | None:
+    """Recognise pages that this first phase must not touch.
+
+    These checks use the title regions observed in real captures.  Only exact
+    titles stop the run; unknown or ambiguous wording waits for another frame
+    or reaches the bounded no-action stop instead of guessing an action.
+    """
+    modal = view.text(MODAL_TITLE, scale=view.text_scale)
+    if modal == "住宿激励":
+        return "遇到住宿激励页面（可能消耗额外精力），首期不领取或放弃，已停止。"
+    if modal == "客房寻珍":
+        return "遇到客房寻珍（终止结算确认）页面，未提交，已停止。"
+    if view.text(FAILURE_TITLE, scale=view.text_scale) == "战斗失败":
+        return "识别到旅馆战斗失败页面，未重新挑战或结算，已停止。"
+    if view.text(SUMMARY_TITLE, scale=view.text_scale) == "住宿中止":
+        return "识别到住宿中止页面，不视为通关，未退出或重新挑战，已停止。"
+    room_title = view.text(ROOM_TITLE, scale=view.text_scale)
+    if room_title == "商店" and view.text(SHOP_BUY, scale=view.text_scale) == "购买":
+        return "已到商店页面，首期不购买，也未确认免费退出，请手动处理。"
+    if room_title in _STOP_CHOICE_TITLES:
+        return f"遇到{room_title}页面，首期不自动选卡或确认，已停止。"
+    return None

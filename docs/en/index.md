@@ -18,6 +18,7 @@ ok-spa turns repetitive in-game actions into tasks you can start, pause, and sto
 - [City Estate Income](estate.md): reads the forecast, balance, and cooldown of ordinary income. Preview is the default; claiming is optional.
 - [Coffee Workshop](coffee.md): automates service, drink preparation, and minigames in Daily, Fast, or Peak mode.
 - [Redvine Card Game](cardgame.md): reads your hand and handles plays, discards, in-game shop trades, and settlement. Reward claiming is off by default.
+- [Hilbert Hotel](hotel.md) (experimental): the first phase automates free movement only — entering the activity from the main menu, choosing the configured difficulty, registering, finding battle doors room by room, and walking to the battle entrance. It stops and saves a screenshot at the entrance or on special pages, and never starts a fight, claims rewards, or buys items. Offline tests only; not yet verified end to end in the live game.
 - [Combat assistance, auto login, story skip, and clue collection](tasks.md#combat-assistance): resident helpers that can be enabled separately on the Tasks page.
 
 ## Development

@@ -51,9 +51,10 @@ The main capabilities are listed below. See [Tasks at a Glance](https://yibotvt.
 - **City Estate Income**: reads the forecast, balance, and cooldown of ordinary income; it previews only and does not claim by default.
 - **Coffee Workshop**: navigates to the entrance and handles drink preparation, minigames, settlement, and reward claiming in Daily, Fast, and Peak modes. It never buys or refills stamina.
 - **Redvine Card Game** navigates to the entrance and handles plays, discards, shop trades, and settlement. Campaign mode recognizes the continue prompt and the next challenge after a win. Rewards are skipped by default, so no 5 travel passes are spent, and it never selects "Redvine's End".
+- **Hilbert Hotel (experimental)**: the first phase automates free movement only — entering the activity from the main menu, choosing the configured difficulty, registering, searching each room for a battle door, and walking up to the battle entrance. It stops and saves a screenshot at the "Start Battle" prompt or on special pages, and never starts a fight, claims rewards, or buys items. Supports only the Simplified Chinese UI and 16:9 screens; it currently has offline tests only and has not been verified end to end in the live game. See [Hilbert Hotel](https://yibotvt.github.io/en/docs/hotel/).
 - **Auto Redeem Codes**: after a manual start, clicks Settings > Account and then 前往 (Go) on the Redemption Code row, then enters and submits active online codes, four built-in codes, and an optional custom list. It verifies the field text before confirming and reports success only when the game explicitly shows a recognized success message. Rewards arrive through in-game mail. Requires the Simplified Chinese UI and a 16:9 foreground window.
 
-> **Experimental feature note:** Auto Training currently has offline test coverage only and has not been verified in the live game. OCR sign-in and mail claim-all are off by default and have not yet been calibrated on the current live client.
+> **Experimental feature note:** Auto Training and Hilbert Hotel currently have offline test coverage only and have not been verified in the live game. Hilbert Hotel stops at the battle entrance and does not fight or claim rewards for you. OCR sign-in and mail claim-all are off by default and have not yet been calibrated on the current live client.
 
 ### Background assistance
 
@@ -80,7 +81,7 @@ See [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration
 
 The [official website](https://yibotvt.github.io/en/) hosts the complete documentation in Chinese and English. Common entry points:
 
-- Task guides: [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) · [Daily Tasks and Auto Training](https://yibotvt.github.io/en/docs/daily/) · [City Estate Income](https://yibotvt.github.io/en/docs/estate/) · [Coffee Workshop](https://yibotvt.github.io/en/docs/coffee/) · [Redvine Card Game](https://yibotvt.github.io/en/docs/cardgame/) · [Auto Redeem Codes](https://yibotvt.github.io/en/docs/redeem/)
+- Task guides: [Tasks at a Glance](https://yibotvt.github.io/en/docs/tasks/) · [Daily Tasks and Auto Training](https://yibotvt.github.io/en/docs/daily/) · [City Estate Income](https://yibotvt.github.io/en/docs/estate/) · [Coffee Workshop](https://yibotvt.github.io/en/docs/coffee/) · [Redvine Card Game](https://yibotvt.github.io/en/docs/cardgame/) · [Hilbert Hotel](https://yibotvt.github.io/en/docs/hotel/) · [Auto Redeem Codes](https://yibotvt.github.io/en/docs/redeem/)
 - [Settings and Configuration](https://yibotvt.github.io/en/docs/configuration/): game path, display and input, templates, privacy mask, and updates
 - [FAQ](https://yibotvt.github.io/en/docs/faq/): common questions, risk notes, and how to report feedback
 - [Development and Release](https://yibotvt.github.io/en/docs/development/): running from source, testing, architecture boundaries, template adaptation, MCP debugging, and releases

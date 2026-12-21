@@ -51,9 +51,10 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 - **城市地产收益**：读取普通收益的预告、余额和冷却，默认只预览、不领取。
 - **咖啡工坊**：自动前往并完成饮品制作、小游戏、结算和领奖，支持日常、速刷、峰值模式；不会购买或补充体力。
 - **红藤卡牌**支持自动前往、出牌、弃牌和商店交易。自动推关时，结算后会识别继续提示和下一关的挑战按钮。默认跳过奖励，不消耗 5 行程，也不会选择「红藤尽头」。
+- **希尔伯特旅馆（实验性）**：首期自动完成自由行动——从主菜单进入活动、按设置选择目标难度、登记入住、逐房间寻找战斗门，并按住前进走到战斗入口。到达「开启战斗」提示或遇到特殊页面时会停下并保存截图，不会开战、领奖或购买物品。仅支持简体中文界面和 16:9 画面；目前只有离线测试，尚未完成真机端到端验证，详见[希尔伯特旅馆](https://yibotvt.github.io/docs/hotel/)。
 - **自动兑换兑换码**：手动启动后依次点击设置 > 账户，再点击兑换码行右侧的「前往」进入界面，依次输入并提交在线有效兑换码、四个内置兑换码和可自定义补充的兑换码。输入后先核对输入框文字，只有游戏明确提示兑换成功才记为成功；奖励通过游戏内邮件发放。需要简体中文界面与 16:9 前台窗口。
 
-> **实验性功能提示：** 自动历练目前仅有离线测试，尚未完成真实游戏验证；OCR 签到与邮件一键领取默认关闭，也尚未完成当前客户端的实机校准。
+> **实验性功能提示：** 自动历练与希尔伯特旅馆目前仅有离线测试，尚未完成真实游戏验证；希尔伯特旅馆只走到战斗入口，不会替你开战或领奖。OCR 签到与邮件一键领取默认关闭，也尚未完成当前客户端的实机校准。
 
 ### 常驻辅助
 
@@ -80,7 +81,7 @@ ok-spa 将游戏中的重复操作整理成可以随时暂停和停止的任务�
 
 [官网](https://yibotvt.github.io/)提供完整的中英文文档。常用入口：
 
-- 任务指南：[任务一览](https://yibotvt.github.io/docs/tasks/) · [日常任务与自动历练](https://yibotvt.github.io/docs/daily/) · [城市地产收益](https://yibotvt.github.io/docs/estate/) · [咖啡工坊](https://yibotvt.github.io/docs/coffee/) · [红藤卡牌](https://yibotvt.github.io/docs/cardgame/) · [自动兑换兑换码](https://yibotvt.github.io/docs/redeem/)
+- 任务指南：[任务一览](https://yibotvt.github.io/docs/tasks/) · [日常任务与自动历练](https://yibotvt.github.io/docs/daily/) · [城市地产收益](https://yibotvt.github.io/docs/estate/) · [咖啡工坊](https://yibotvt.github.io/docs/coffee/) · [红藤卡牌](https://yibotvt.github.io/docs/cardgame/) · [希尔伯特旅馆](https://yibotvt.github.io/docs/hotel/) · [自动兑换兑换码](https://yibotvt.github.io/docs/redeem/)
 - [设置与配置](https://yibotvt.github.io/docs/configuration/)：游戏路径、画面与输入、模板管理、隐私遮罩、版本更新
 - [常见问题](https://yibotvt.github.io/docs/faq/)：使用疑问、风险说明与反馈方式
 - [开发与发布](https://yibotvt.github.io/docs/development/)：源码运行、测试、架构边界、模板适配、MCP 调试与发布流程

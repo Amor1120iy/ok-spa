@@ -12,7 +12,9 @@
 | `src/tasks/` | 一次性任务与常驻触发任务 |
 | `src/` | 视觉识别、输入、地产流程、模板分组、更新和诊断等模块 |
 | `src/run_coordinator.py` | 运行、焦点暂停与显式停止的协调入口 |
-| `src/foreground_session.py` | 咖啡工坊、红藤卡牌共用的前台会话生命周期 |
+| `src/foreground_session.py` | 咖啡工坊、红藤卡牌与希尔伯特旅馆共用的前台会话生命周期 |
+| `src/hotel/` | 希尔伯特旅馆首期自由行动的画面识别、会话适配与引擎 |
+| `src/camera_control.py` | 历练与希尔伯特旅馆共用的相对鼠标转向辅助 |
 | `src/frame_geometry.py` | 截图画面的客户区裁切、16:9 校验与参考分辨率换算 |
 | `src/compat/ok_script/` | ok-script / pyappify 兼容适配器的统一安装入口 |
 | `assets/` | 战斗、咖啡工坊、红藤卡牌、活动导航和通用模板资源 |
@@ -25,7 +27,7 @@
 ## 架构边界
 
 - 运行协调：`RunCoordinator` 统一持有项目发起的焦点暂停与显式停止决策，`FocusPauseController` 只保留 Qt 定时器适配，停止热键和启动控制器通过同一协调器协作。ok-script 执行器仍是实际暂停、恢复动作的执行者；手动暂停、MCP 独占等外部状态保持权威，焦点恢复不会覆盖它们。
-- 前台会话：咖啡工坊和红藤卡牌的会话共用 `ForegroundSession` 的停止/暂停/焦点检查、抓帧、输入、计时和截图生命周期；玩法适配器只提供退出异常、帧归一化和各自的输入细节。截图画面的客户区裁切、16:9 校验和参考分辨率缩放集中在 `src/frame_geometry.py`。
+- 前台会话：咖啡工坊、红藤卡牌和希尔伯特旅馆的会话共用 `ForegroundSession` 的停止/暂停/焦点检查、抓帧、输入、计时和截图生命周期；玩法适配器只提供退出异常、帧归一化和各自的输入细节。截图画面的客户区裁切、16:9 校验和参考分辨率缩放集中在 `src/frame_geometry.py`。
 - 框架兼容：所有 ok-script / pyappify 私有接口适配由 `src/compat/ok_script/__init__.py` 的 `install()` 统一安装。`main.py` 使用 `full` 模式，`main_debug.py` 和 `web_main.py` 使用 `minimal` 模式；升级 ok-script 前先检查该入口和 `tests/TestCompatibilityFacade.py`。
 - 子会话解释器：源码版经 `tools/run_ok_spa.pyw` 用基础 Python 启动时，`sys.executable` 本身不带项目依赖。`src/child_session_python.py` 让 ok-script 改用项目 `.venv` 的 `pythonw.exe` 拉起子会话代理（自动启动、SYSTEM 计划任务与 UAC 助手都走这一处），子会话里的游戏启动助手也复用同一解析；真实虚拟环境与打包版沿用 ok-script 原有选择。
 - 子会话输入护栏：`src/child_session_safety.py` 在启用子会话兼容补丁时安装到子会话代理与宿主交互层。代理通过生成可复现的 `cache/child_session_agent.py` 包装入口加载它，并在 `Agent.handle` 执行每个非释放输入命令前做一次只读探针（窗口、会话、前台、用户按键占用）；拒绝时返回明确错误而不调用原输入处理，宿主 `_call` 遇到这种拒绝会抛出 `ChildSessionInputRefused` 结束当前动作。释放命令与只读命令始终放行，探针不跨调用保存“锁定”状态。该补丁同样经过 `ui_patch_guard` 的契约检查，测试见 `tests/TestChildSessionSafety.py`；它是尽力而为的护栏，不是安全边界。
@@ -33,6 +35,7 @@
 - 流程拆分：`TrainingFlow` 对外的流程方法保持不变，内部将历练导航和战斗循环拆成可单独测试的步骤，回归用例覆盖原有分支和输入释放顺序。
 - 键位：内置自动化发送的键盘按键统一从 `src/keybindings.key_for(action)` 解析，动作、默认值、白名单和冲突校验都在 `src/keybindings.py`，保存在 `configs/keybindings.json`；「按键设置」页由 `src/keybindings_page.py` 提供。鼠标按键、输入文本以及自动闪避/自动战斗各自的任务设置不走这张表。新增内置按键动作时把它加入 `ACTIONS`，不要在任务里再写字面键名。
 - 历练队列：`src/training_queue.py` 的 `QueuePolicy` 冻结倍率、预留、战斗超时与跳过策略，`estimate_queue()` 生成的分项计划只假设前项按计划完成（每场按 30/60 精力估）；运行器把策略与计划快照写入报告，每个条目仍由普通 `TrainingRunner` 执行。不可直达跳过只在尚未入场、未开战、没有未核对领奖时生效，由 `TrainingFlow.dismiss_indirect_to_world()` 只发送返回键并确认世界主界面；其余情况保持停止。
+- 希尔伯特旅馆：`src/hotel/vision.py` 只从当前画面读取界面文字与进度，不发出输入；`src/hotel/adapter.py` 把 `ForegroundSession` 的画面统一为 1920×1080 并在停止时松开按住的键；`src/hotel/engine.py` 用有界状态机完成进入、选难度、登记、寻门和前进，到战斗入口或特殊页面即停。转向复用 `src/camera_control.py`，不再单独实现一套鼠标转动。首期仅支持简体中文 16:9，目前只有离线测试，尚未完成真机端到端验证。
 - 红藤卡牌：`CardGameRunner` 保留会话、OCR 与战役流程，并把状态持久化、商店交易、回合出牌分别委托给 `src/cardgame/store.py`、`shop.py`、`pilot.py`；原有 runner 方法名继续作为兼容入口，便于测试和渐进迁移。
 - 日常任务：`src/daily_plan.py` 统一保存步骤/执行组元数据及中英文标题、说明，`src/training_options.py` 统一保存历练默认值、选项和范围；面板只负责渲染。自定义内联双语文案的语言选择集中在 `src/ui_text.py`。日常页每秒的定时刷新和任务事件刷新只写入实际变化的控件状态；历练设置重载时，只有分类对应的副本列表变化才清空并重建下拉框，避免空闲刷新导致闪烁或打断正在操作的下拉菜单。
 - 诊断日志：`src/diagnostic_log.py` 复用单个轮转文件 handler，并在目标变更、重置和进程退出时关闭；写入失败仍不影响任务执行。
@@ -57,7 +60,7 @@ py -3.12 -m venv .venv
 
 ## 模板与画面资源 {#templates-and-visual-assets}
 
-`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/navigation/templates/` 保存咖啡工坊与红藤卡牌的 1920×1080 活动导航裁图，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。
+`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/navigation/templates/` 保存咖啡工坊与红藤卡牌的 1920×1080 活动导航裁图，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。希尔伯特旅馆首期使用 OCR 和共享 HUD 模板，没有独立的素材目录。
 
 - 开发、截图、标定和测试以真实 **16:9** 画面为主，首选 2304×1296 采集，同时兼容 1920×1080 等常见分辨率和最低 1280×720 的客户端区域。不要把 16:10 截图拉伸后当作 16:9 样本。
 - 16:10 模板仅作历史兼容。旧的 16:10 模板在重新拍摄并标定前，按尚未适配 16:9 处理。

@@ -94,6 +94,12 @@ _COFFEE_MODE_OPTIONS = (
     ("Peak", "高峰模式", "Peak"),
 )
 
+_HOTEL_DIFFICULTY_OPTIONS = (
+    ("Lowest", "最低已解锁难度", "Lowest unlocked"),
+    ("Highest", "最高已解锁难度", "Highest unlocked"),
+    ("One Below Highest", "最高难度低一档", "One below highest"),
+)
+
 
 TASK_SETTINGS: dict[str, dict] = {
     "AutoBattleTask": {
@@ -163,6 +169,26 @@ TASK_SETTINGS: dict[str, dict] = {
         ),
         "note_zh": "启动后会实际营业、结算并领取奖励，但不会购买或补充体力。",
         "note_en": "Starting the task really runs the shop, settles sales, and claims rewards. It never buys or restores stamina.",
+    },
+    "AutoHotelTask": {
+        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住并沿房间寻路到战斗入口。",
+        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty, and follows the rooms to the battle entrance.",
+        "fields": (
+            _field(
+                "Difficulty", "目标难度", "Target difficulty", kind="enum",
+                options=_HOTEL_DIFFICULTY_OPTIONS,
+                tip_zh="旅馆住宿时选择的目标难度档位。",
+                tip_en="Difficulty tier to choose for the hotel stay.",
+            ),
+            _field(
+                "Tier Offset", "距最高难度档数", "Tiers below highest",
+                kind="int", minimum=1, maximum=4, step=1, decimals=0,
+                tip_zh="选择“最高难度低一档”时相对最高已解锁难度下调的档数。",
+                tip_en="How many tiers below the highest unlocked difficulty to choose for One Below Highest.",
+            ),
+        ),
+        "note_zh": "首期只自动走到战斗入口，不自动战斗、不领奖；遇到特殊选择、难度不明或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
+        "note_en": "This first version only walks to the battle entrance: it does not fight, claim rewards, or buy items. It stops and saves a screenshot on special selections, unclear difficulty, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",

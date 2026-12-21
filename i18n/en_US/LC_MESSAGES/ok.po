@@ -1833,3 +1833,36 @@ msgstr "≈ {span} stamina"
 
 msgid "Add an entry to see the stamina estimate."
 msgstr "Add an entry to see the stamina estimate."
+
+msgid "Hilbert Hotel"
+msgstr "Hilbert Hotel"
+
+msgid "Automates the free-flow part of Hilbert Hotel (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, locate each room door, and walk up to the battle entrance. Stops and saves a screenshot whenever the difficulty is unclear, a special selection appears, the room number conflicts, or a battle is about to start. It does not fight battles, claim rewards, buy items, or buy stamina."
+msgstr "Automates the free-flow part of Hilbert Hotel (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, locate each room door, and walk up to the battle entrance. Stops and saves a screenshot whenever the difficulty is unclear, a special selection appears, the room number conflicts, or a battle is about to start. It does not fight battles, claim rewards, buy items, or buy stamina."
+
+msgid "Difficulty"
+msgstr "Difficulty"
+
+msgid "Lowest"
+msgstr "Lowest"
+
+msgid "Highest"
+msgstr "Highest"
+
+msgid "One Below Highest"
+msgstr "One Below Highest"
+
+msgid "Tier Offset"
+msgstr "Tier Offset"
+
+msgid "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+msgstr "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+
+msgid "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
+msgstr "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
+
+msgid "Difficulty must be Lowest, Highest, or One Below Highest."
+msgstr "Difficulty must be Lowest, Highest, or One Below Highest."
+
+msgid "Tier Offset must be an integer from 1 to 4."
+msgstr "Tier Offset must be an integer from 1 to 4."

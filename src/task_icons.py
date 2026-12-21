@@ -18,6 +18,7 @@ TASK_ICON_KEYS = {
     "AutoEstateTask": "estate",
     "AutoCardGameTask": "cardgame",
     "AutoCoffeeTask": "coffee",
+    "AutoHotelTask": "hotel",
     "AutoLoginTask": "login",
     "AutoSkipStoryTask": "story",
     "AutoCollectCluesTask": "clues",

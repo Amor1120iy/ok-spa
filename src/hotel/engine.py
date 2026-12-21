@@ -1,0 +1,344 @@
+"""Bounded free-flow driver for the Hilbert Hotel (辉煌岁月) activity.
+
+The first phase only handles recognised entry, difficulty registration and
+walking through battle doors.  Combat, card choice and special reward pages are
+deliberately not automated: the engine stops before sending their keys, leaves
+a screenshot and reports why.  Every click or key press is confirmed on two
+consecutive fresh frames, and every W hold polls frames until its target
+changes or disappears.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from src.camera_control import turn_view
+from src.hotel import vision
+from src.hotel.vision import (
+    FrameView,
+    HotelAction,
+    door_direction,
+    door_target,
+    entry_action,
+    registration_action,
+    room_evidence,
+    room_prompt,
+    special_stop,
+    target_tier,
+)
+
+ROOM_WALK_SECONDS = 1.6
+WALK_POLL_SECONDS = 0.08
+ACTION_POLL_SECONDS = 0.12
+MAX_SEEK_TURNS = 8
+UNKNOWN_FRAME_LIMIT = 40
+UNSTABLE_FRAME_LIMIT = 20
+MAX_ACTIONS = 240
+FINAL_ROOM_WAIT_FRAMES = 15
+
+
+@dataclass(frozen=True)
+class HotelResult:
+    ok: bool
+    message: str
+    rooms: tuple[tuple[int, int], ...] = ()
+    actions: int = 0
+
+
+def _same_action(left: HotelAction | None, right: HotelAction | None) -> bool:
+    if left is None or right is None:
+        return False
+    if (left.kind, left.label, left.key) != (right.kind, right.label, right.key):
+        return False
+    if left.point is None or right.point is None:
+        return left.point == right.point
+    return (abs(left.point[0] - right.point[0]) <= 20
+            and abs(left.point[1] - right.point[1]) <= 20)
+
+
+class HotelEngine:
+    def __init__(
+        self,
+        session,
+        *,
+        mode: str = "lowest",
+        offset: int = 1,
+        reader=None,
+        hit_factory=None,
+        clock=None,
+    ):
+        if mode not in vision.TIER_MODES:
+            raise ValueError("旅馆难度模式无效")
+        self.session = session
+        self.mode = mode
+        self.offset = offset
+        self.task = session.task
+        self.reader = reader or (lambda frame: FrameView(frame, self.task))
+        self.hit_factory = hit_factory
+        self.clock = clock or session.now
+        self.guard = getattr(session, "_ensure_running", lambda: None)
+        self.expected_tier = target_tier(mode, None) if mode == "lowest" else None
+        self.register_sent = False
+        self.last_progress: tuple[int, int] | None = None
+        self.rooms: list[tuple[int, int]] = []
+        self.actions = 0
+        self.seeks = 0
+        self.final_wait = 0
+        self._pending: HotelAction | None = None
+        self._walk_stop_frame = None
+        self._unknown = 0
+        self._unstable = 0
+
+    # ---- reporting -------------------------------------------------------
+    def _info(self, label: str, message: str):
+        setter = getattr(self.task, "info_set", None)
+        if callable(setter):
+            try:
+                setter(label, message)
+            except Exception:
+                pass
+
+    def _log(self, message: str):
+        try:
+            self.session.log(f"旅馆：{message}")
+        except Exception:
+            pass
+
+    def _stop(self, message: str, frame=None) -> HotelResult:
+        self._info("旅馆停止", message)
+        self._log(message)
+        if frame is not None:
+            save = getattr(self.session, "save", None)
+            if callable(save):
+                try:
+                    save(frame, "stop")
+                except Exception:
+                    pass
+        return HotelResult(False, message, tuple(self.rooms), self.actions)
+
+    # ---- input -----------------------------------------------------------
+    def _execute(self, action: HotelAction) -> HotelResult | None:
+        """Perform a confirmed action.  Returns a result only when stopping."""
+        kind = action.kind
+        if kind == "stop":
+            return self._stop(action.label)
+        if kind == "click":
+            if action.point is None:
+                return self._stop("旅馆点击目标缺失，已停止")
+            self.session.click(*action.point)
+        elif kind == "press":
+            if not action.key:
+                return self._stop("旅馆按键目标缺失，已停止")
+            self.session.press(action.key)
+        elif kind == "turn":
+            if not action.key:
+                return self._stop("旅馆转向方向缺失，已停止")
+            turn_view(self.task, self.session, self.guard, action.key, feature="旅馆")
+            if action.label == "寻找战斗门":
+                self.seeks += 1
+        else:
+            return self._stop("旅馆动作无法识别，已停止")
+        self.actions += 1
+        self._pending = None
+        self._info("旅馆阶段", action.label)
+        self._log(action.label)
+        self.session.sleep(ACTION_POLL_SECONDS)
+        return None
+
+    def _hold_walk(self, seconds: float):
+        """Hold W while polling frames; return ('lost'|'room'|'stop', value)."""
+        session = self.session
+        session.key_down("w")
+        try:
+            end = self.clock() + float(seconds)
+            while True:
+                self.guard()
+                remaining = end - self.clock()
+                if remaining <= 0:
+                    return None
+                session.sleep(min(WALK_POLL_SECONDS, remaining))
+                self.guard()
+                frame = session.screen()
+                view = self.reader(frame)
+                stop = special_stop(view)
+                if stop:
+                    self._walk_stop_frame = frame
+                    return ("stop", stop)
+                room, tier = room_evidence(view)
+                if room is None:
+                    return ("lost", None)
+                if self.last_progress and room != self.last_progress:
+                    return ("room", room)
+                if not room_prompt(view, room):
+                    if self._room_start(view):
+                        self._walk_stop_frame = frame
+                        return ("stop", self.BATTLE_MESSAGE)
+                    return ("lost", None)
+                target = door_target(view)
+                if target is None or abs(target[0] - 960) > 90:
+                    return ("lost", None)
+                if self.clock() >= end:
+                    return None
+        finally:
+            session.key_up("w")
+
+    BATTLE_MESSAGE = (
+        "到达旅馆战斗入口。首期不自动进行旅馆战斗；请手动完成当前房间后重新运行。"
+    )
+
+    @staticmethod
+    def _room_start(view: FrameView) -> bool:
+        return (
+            view.text(vision.INTERACTION, scale=view.text_scale) == "开启战斗"
+            and view.text(vision.INTERACTION_KEY, scale=view.text_scale) == "F"
+            and view.text(vision.ROOM_START_HINT, scale=view.text_scale)
+            == "与目标交互后开启战斗"
+        )
+
+    def _perform_walk(self) -> HotelResult | None:
+        self.actions += 1
+        self._pending = None
+        self._walk_stop_frame = None
+        self._info("旅馆阶段", "靠近战斗门")
+        self._log("门标已居中，按住前进并监听新帧")
+        outcome = self._hold_walk(ROOM_WALK_SECONDS)
+        if outcome is not None:
+            kind, value = outcome
+            if kind == "stop":
+                return self._stop(value, self._walk_stop_frame)
+            if kind == "room":
+                self._observe_room(value)
+        self.session.sleep(ACTION_POLL_SECONDS)
+        return None
+
+    # ---- state -----------------------------------------------------------
+    def _observe_room(self, room: tuple[int, int]) -> bool:
+        """Track room progress; return False on a conflicting counter."""
+        previous = self.last_progress
+        if previous is not None:
+            if previous[1] != room[1] or room[0] < previous[0]:
+                self._info("旅馆进度", f"{previous[0]}/{previous[1]} → {room[0]}/{room[1]}")
+                return False
+            if room[0] == previous[0]:
+                return True
+        self.last_progress = room
+        if not self.rooms or self.rooms[-1] != room:
+            self.rooms.append(room)
+        self.seeks = 0
+        self.final_wait = 0
+        self._info("旅馆房间", f"{room[0]}/{room[1]}")
+        self._log(f"已确认房间 {room[0]}/{room[1]}")
+        return True
+
+    def _next_action(self, view: FrameView, frame) -> HotelAction | None:
+        room, tier = room_evidence(view)
+        if room is not None:
+            if not self._observe_room(room):
+                return HotelAction("stop", "房号或总数与已确认进度不符，未继续输入。")
+            if self.expected_tier is None:
+                return HotelAction(
+                    "stop",
+                    "当前在房间内，无法核实最高已解锁难度；请从旅馆大厅或登记页启动。",
+                )
+            if tier != self.expected_tier:
+                if tier is not None:
+                    return HotelAction(
+                        "stop",
+                        f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
+                    )
+                # Tier OCR can drop for a frame; only a positively confirmed
+                # target tier authorises door walking.
+                return None
+            if self._room_start(view):
+                return HotelAction("stop", self.BATTLE_MESSAGE)
+            if room[0] == room[1]:
+                return None
+            if not room_prompt(view, room):
+                return None
+            target = door_target(view)
+            if target is None:
+                if self.seeks >= MAX_SEEK_TURNS:
+                    return HotelAction(
+                        "stop",
+                        "转向寻找战斗门超过上限，仍未识别到明确门标，已停止。",
+                    )
+                return HotelAction("turn", "寻找战斗门", key="right_small")
+            key, label = door_direction(target[0])
+            if key == "w":
+                return HotelAction("walk", label, key="w")
+            return HotelAction("turn", label, key=key)
+
+        if self.register_sent:
+            return None
+        registration = registration_action(view, mode=self.mode, offset=self.offset)
+        if registration is not None:
+            return registration
+        hit = None
+        if self.hit_factory is not None:
+            try:
+                hit = self.hit_factory(frame)
+            except Exception:
+                hit = None
+        return entry_action(view, hit)
+
+    def run(self) -> HotelResult:
+        self._log("开始识别旅馆流程")
+        while True:
+            self.guard()
+            frame = self.session.screen()
+            view = self.reader(frame)
+            stop = special_stop(view)
+            if stop:
+                return self._stop(stop, frame)
+            action = self._next_action(view, frame)
+            if action is None:
+                if self.last_progress and self.last_progress[0] == self.last_progress[1]:
+                    self.final_wait += 1
+                    if self.final_wait >= FINAL_ROOM_WAIT_FRAMES:
+                        message = (
+                            f"已确认最后一房 {self.last_progress[0]}/{self.last_progress[1]}，"
+                            "未再检测到选门提示；未确认住宿结束，已停止。"
+                        )
+                        self._info("旅馆进度", message)
+                        return self._stop(message, frame)
+                self._unstable = 0
+                self._unknown += 1
+                if self._unknown >= UNKNOWN_FRAME_LIMIT:
+                    return self._stop("未识别到可执行的旅馆操作，已停止（未发送猜测输入）。", frame)
+                self.session.sleep(ACTION_POLL_SECONDS)
+                continue
+            self._unknown = 0
+            if action.kind == "stop":
+                return self._stop(action.label, frame)
+            if action.kind == "walk":
+                if not _same_action(self._pending, action):
+                    self._pending = action
+                    self._unstable += 1
+                    if self._unstable >= UNSTABLE_FRAME_LIMIT:
+                        return self._stop("连续多帧未确认同一旅馆操作，已停止（未发送猜测输入）。", frame)
+                    self.session.sleep(ACTION_POLL_SECONDS)
+                    continue
+                self._unstable = 0
+                result = self._perform_walk()
+                if result is not None:
+                    return result
+                continue
+            if not _same_action(self._pending, action):
+                self._pending = action
+                self._unstable += 1
+                if self._unstable >= UNSTABLE_FRAME_LIMIT:
+                    return self._stop("连续多帧未确认同一旅馆操作，已停止（未发送猜测输入）。", frame)
+                self.session.sleep(ACTION_POLL_SECONDS)
+                continue
+            self._unstable = 0
+            # A registration click is the commitment boundary.  Record its
+            # target before the click so a duplicate frame cannot click again.
+            if action.label.startswith("登记入住"):
+                self.expected_tier = action.tier
+                self.register_sent = True
+            elif action.label.startswith("选择难度"):
+                self.expected_tier = action.tier
+            if self.actions >= MAX_ACTIONS:
+                return self._stop("旅馆操作次数达到上限，已停止。", frame)
+            result = self._execute(action)
+            if result is not None:
+                return result
