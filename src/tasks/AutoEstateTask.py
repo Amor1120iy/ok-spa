@@ -7,6 +7,7 @@ from ok.task.exceptions import TaskDisabledException
 from src import keybindings
 from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun)
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
+from src.frame_geometry import map_reference_point
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
 from src.tasks.MyBaseTask import MyBaseTask
@@ -108,7 +109,9 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
             self.send_key(key, after_sleep=0.35)
         else:
             x, y = action.point
-            self.click_relative(x / REF_WIDTH, y / REF_HEIGHT, after_sleep=0.35)
+            geometry = getattr(self._reader, "last_geometry", None)
+            rx, ry = map_reference_point(x, y, (REF_WIDTH, REF_HEIGHT), geometry)
+            self.click_relative(rx, ry, after_sleep=0.35)
 
     def _execute(self, action, run):
         """Recheck the action on a brand-new frame, then (and only then) input."""
