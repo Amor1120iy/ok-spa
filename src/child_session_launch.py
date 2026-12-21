@@ -786,13 +786,32 @@ def _start_child_session_with_launcher(coordinator: ChildSessionGameLauncher, or
         log.error('child session game launcher failed', e)
         communicate.starting_emulator.emit(True, f'在子会话中启动游戏失败：{e}', 0)
         return False
-    result = original(controller, device, initial_refresh_done)
-    if result is not True or not task_start:
-        return result
-    from src.child_login import confirm_login
+    if not task_start:
+        return original(controller, device, initial_refresh_done)
+
+    # The upstream child helper emits done=True before it returns. The official
+    # launcher already found the game, so only repeat its readiness/focus steps.
+    # _do_start owns the sole success event after it enables tasks.
+    from src.child_login import confirm_login, LOGIN_TIMEOUT, cancelled
 
     try:
-        error = confirm_login(og.executor, controller, manager, fresh=not (existing and existing.get('exists')))
+        manager.do_refresh(True)
+        if not controller._wait_until_device_ready(refresh_first=False):
+            return False
+        window = manager.hwnd_window
+        if (cancelled(controller) or not manager.uses_child_session() or
+                not getattr(window, 'is_child_session', False) or not window.exists):
+            error = '子会话启动已取消或窗口已切换'
+        elif existing and existing.get('hwnd') and existing['hwnd'] != window.capture_target_signature[0]:
+            error = '子会话游戏窗口已更换，请重新启动任务'
+        elif not window.bring_to_front():
+            error = '无法将子会话游戏窗口切换到前台'
+        else:
+            communicate.starting_emulator.emit(False, None, LOGIN_TIMEOUT)
+            error = confirm_login(og.executor, controller, manager,
+                                  fresh=not (existing and existing.get('exists')))
+            if not error and cancelled(controller):
+                error = '子会话启动已取消'
     except Exception as exc:
         log.error('child login confirmation failed', exc)
         error = '子会话登录检查失败，请检查游戏画面'
@@ -822,9 +841,24 @@ def install_child_session_game_launch(app=None, *, controller_class=None,
     original = controller_class._start_child_session
 
     def _start_child_session(controller, device, initial_refresh_done=False):
-        return _start_child_session_with_launcher(
-            coordinator, original, controller, device, initial_refresh_done)
+        if getattr(controller, '_ok_spa_child_starting', False):
+            return False
+        controller._ok_spa_child_starting = getattr(controller, '_active_task', None) is not None
+        try:
+            return _start_child_session_with_launcher(
+                coordinator, original, controller, device, initial_refresh_done)
+        finally:
+            controller._ok_spa_child_starting = False
 
+    original_start = getattr(controller_class, 'start', None)
+    if original_start is not None:
+        def start(controller, *args, **kwargs):
+            # Reject before Handler.post, including a taskless Run Bar start.
+            if getattr(controller, '_ok_spa_child_starting', False):
+                return False
+            return original_start(controller, *args, **kwargs)
+
+        controller_class.start = start
     controller_class._start_child_session = _start_child_session
     controller_class._ok_spa_child_session_launch_installed = True
     _coordinator = coordinator

@@ -63,6 +63,8 @@ class _FakeManager:
         self.child_session_config = {'resolution': (1920, 1080)}
         self.client = client
         self.capture_selected = True
+        self.hwnd_window = Mock(is_child_session=True, exists=True)
+        self.do_refresh = Mock()
         self.device = {'device': 'windows'}
 
     def uses_child_session(self):
@@ -80,6 +82,7 @@ class _FakeController:
         self.start_timeout = 5
         self.exit_event = threading.Event()
         self.cancel = False
+        self._wait_until_device_ready = Mock(return_value=True)
 
     def _cancelled(self):
         return self.cancel
@@ -443,6 +446,72 @@ class TestEnsureGameStarted(_CoordinatorTestCase):
 
 
 class TestStartChildSessionWrapper(_CoordinatorTestCase):
+    def test_real_controller_keeps_cancel_until_confirmation_and_rejects_reentry(self):
+        from ok import og
+        from ok.core.start_controller import StartController
+        from ok.ui.qt.shell.run_bar import RunBar, compute_run_state
+
+        for outcome in ('cancel', 'timeout', 'success'):
+            with self.subTest(outcome=outcome):
+                coordinator, client, _ = self._coordinator()
+                client.window.update(exists=True)
+
+                class Controller(StartController):
+                    pass
+
+                with patch.object(coordinator, 'start'), patch.object(csl, '_coordinator', None):
+                    csl.install_child_session_game_launch(controller_class=Controller, coordinator=coordinator)
+                with patch('ok.core.start_controller.Handler'):
+                    controller = Controller({}, threading.Event())
+                controller.check_device_error = Mock(return_value=None)
+                controller.check_auto_hdr = Mock()
+                controller._start_gpu_driver_post_processing_check = Mock()
+                executor = Mock(current_task=None, exclusive_owner=None, paused=True)
+                task = Mock(enabled=False, _enabled=False, executor=executor)
+                trigger = Mock(enabled=False, _enabled=False, executor=executor, enable_after_start=True)
+                executor.get_all_tasks.return_value = [trigger]
+                events = []
+                bar = Mock(_starting=False)
+
+                def update(done, error, seconds):
+                    events.append((done, error))
+                    RunBar._on_starting(bar, done, error, seconds)
+                    bar._state = compute_run_state(executor, self.manager, bar._starting)
+
+                def confirm(*args, **kwargs):
+                    events.append(('confirm', bar._state.button))
+                    controller.start()
+                    controller.start(task)
+                    if outcome == 'cancel':
+                        RunBar.toggle_executor(bar)
+                    return 'login timeout' if outcome == 'timeout' else None
+
+                with (patch.object(og, 'executor', executor), patch.object(og, 'device_manager', self.manager),
+                      patch.object(og, 'app', Mock(start_controller=controller)),
+                      patch.object(communicate.task, 'emit'),
+                      patch.object(communicate.starting_emulator, 'emit', side_effect=update),
+                      patch('src.child_login.confirm_login', side_effect=confirm)):
+                    controller.start(task)
+                    result = controller.handler.post.call_args.args[0]()
+                self.assertIn(('confirm', 'cancel'), events)
+                controller.handler.post.assert_called_once()
+                self.assertEqual(controller._cancel_requested.is_set(), outcome == 'cancel')
+                self.assertIsNone(controller._active_task)
+                self.assertFalse(controller.is_task_pending(task))
+                self.assertFalse(bar._starting)
+                terminal = [error for done, error in events if done is True]
+                self.assertEqual(len(terminal), 1, events)
+                self.assertEqual(result, outcome == 'success')
+                if outcome == 'success':
+                    self.assertIsNone(terminal[0])
+                    executor.start.assert_called_once()
+                    self.assertTrue(task._enabled and trigger._enabled)
+                else:
+                    self.assertTrue(terminal[0])
+                    executor.start.assert_not_called()
+                    executor.enqueue_onetime_task.assert_not_called()
+                    self.assertFalse(task._enabled or trigger._enabled)
+
     def test_fresh_task_waits_for_login_and_propagates_timeout(self):
         coordinator, client, _ = self._coordinator()
         controller = _FakeController()
@@ -455,10 +524,28 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
                 coordinator, original, controller, self.manager.device)
 
         self.assertFalse(result)
-        original.assert_called_once()
+        original.assert_not_called()
+        controller._wait_until_device_ready.assert_called_once_with(refresh_first=False)
         confirm.assert_called_once()
         self.assertTrue(confirm.call_args.kwargs['fresh'])
         emit.assert_called_with(True, 'login timeout', 0)
+
+    def test_changed_window_or_focus_failure_stops_before_confirmation(self):
+        coordinator, client, _ = self._coordinator()
+        controller = _FakeController()
+        controller._active_task = object()
+        client.window.update(exists=True, hwnd=71)
+        window = self.manager.hwnd_window
+        with (patch('src.child_login.confirm_login') as confirm,
+              patch.object(communicate.starting_emulator, 'emit') as emit):
+            for hwnd in (72, 71):
+                window.capture_target_signature = (hwnd, 1920, 1080)
+                window.bring_to_front.return_value = False
+                self.assertFalse(csl._start_child_session_with_launcher(
+                    coordinator, Mock(), controller, self.manager.device))
+                self.assertTrue(emit.call_args.args[1])
+        window.bring_to_front.assert_called_once()
+        confirm.assert_not_called()
 
     def test_already_running_window_is_not_a_fresh_launch(self):
         coordinator, client, _ = self._coordinator()
@@ -479,6 +566,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
             self.assertTrue(csl._start_child_session_with_launcher(
                 coordinator, Mock(return_value=True), controller, self.manager.device))
             controller._active_task = object()
+            controller._wait_until_device_ready.return_value = False
             self.assertFalse(csl._start_child_session_with_launcher(
                 coordinator, Mock(return_value=False), controller, self.manager.device))
         confirm.assert_not_called()
