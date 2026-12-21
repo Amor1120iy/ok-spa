@@ -27,6 +27,7 @@ from src.frame_geometry import (
     ASPECT_RATIO,
     ASPECT_TOLERANCE,
     CAPTURE_WITH_TITLE_BAR,
+    CLIENT_LEFT,
     CLIENT_TOP,
     REF_HEIGHT,
     REF_WIDTH,
@@ -38,13 +39,13 @@ class ForegroundClickError(RuntimeError):
     """The foreground click was not sent because its safety checks failed."""
 
 
-def normalized_to_raw_point(point, raw_shape):
+def normalized_to_raw_point(point, raw_shape, geometry=None):
     """Map a 1920x1080 training coordinate back to the captured frame.
 
     ``training_flow.normalize_frame`` strips the top 52 rows from a
     1924x1134 capture before resizing it; other 16:9 captures are only scaled.
-    Keeping this conversion next to the click makes the real pointer land on
-    the same UI element as the calibrated templates.
+    When ``geometry`` carries a letterbox content rect, the point is mapped
+    into that rect of the client area instead of the whole frame.
     """
     try:
         x, y = float(point[0]), float(point[1])
@@ -57,6 +58,14 @@ def normalized_to_raw_point(point, raw_shape):
         or height <= 0
     ):
         raise ForegroundClickError("历练点击坐标超出标定画面，未切换前台点击")
+    if geometry is not None:
+        left, top, right, bottom = geometry.content_rect
+        origin_x = CLIENT_LEFT if (height, width) == CAPTURE_WITH_TITLE_BAR else 0
+        origin_y = CLIENT_TOP if (height, width) == CAPTURE_WITH_TITLE_BAR else 0
+        return (
+            origin_x + left + x * (right - left) / REF_WIDTH,
+            origin_y + top + y * (bottom - top) / REF_HEIGHT,
+        )
     if (height, width) == CAPTURE_WITH_TITLE_BAR:
         return x * width / REF_WIDTH, CLIENT_TOP + y
     if abs(width / height - ASPECT_RATIO) > ASPECT_TOLERANCE:
@@ -64,7 +73,7 @@ def normalized_to_raw_point(point, raw_shape):
     return x * width / REF_WIDTH, y * height / REF_HEIGHT
 
 
-def _prepare(task, point, raw_shape):
+def _prepare(task, point, raw_shape, geometry=None):
     """Resolve the foreground interaction and the raw/screen click points."""
     if task.exit_is_set():
         raise ForegroundClickError("任务已停止，未向历练界面发送前台点击")
@@ -88,14 +97,14 @@ def _prepare(task, point, raw_shape):
     get_abs = getattr(capture, "get_abs_cords", None)
     if not callable(get_abs):
         raise ForegroundClickError("无法将历练点击换算为屏幕坐标，未切换前台")
-    x, y = normalized_to_raw_point(point, raw_shape)
+    x, y = normalized_to_raw_point(point, raw_shape, geometry)
     raw_x, raw_y = int(round(x)), int(round(y))
     screen = get_abs(raw_x, raw_y)
     screen_x, screen_y = int(screen[0]), int(screen[1])
     return window, hwnd, raw_x, raw_y, (screen_x, screen_y)
 
 
-def click_training_point(task, point, raw_shape):
+def click_training_point(task, point, raw_shape, geometry=None):
     """Raise the game and send one real left click at a 1920x1080 UI point.
 
     Callers must have just recognised ``point`` on a fresh frame.  The helper
@@ -107,7 +116,7 @@ def click_training_point(task, point, raw_shape):
     ``ForegroundClickError`` without sending input.
     """
     try:
-        window, hwnd, raw_x, raw_y, screen = _prepare(task, point, raw_shape)
+        window, hwnd, raw_x, raw_y, screen = _prepare(task, point, raw_shape, geometry)
     except ForegroundClickError:
         raise
     except Exception as error:

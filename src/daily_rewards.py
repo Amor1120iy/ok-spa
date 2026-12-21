@@ -29,6 +29,7 @@ from src.daily_rewards_reader import (HEIGHT, PASS, WIDTH, RewardsReader,
 from src.estate import HOME
 from src.runtime_clock import active_monotonic, wait_while_paused
 from src.task_control import is_task_cancel, task_is_disabled
+from src.frame_geometry import geometry_of, map_reference_point
 
 
 STOPPED_MESSAGE = "The task was stopped; no further input was sent."
@@ -80,12 +81,16 @@ class TaskRewardsSession:
 
     def __init__(self, task):
         self.task = task
+        self._frame_geometry = None
+
+    def set_frame_geometry(self, geometry):
+        self._frame_geometry = geometry
 
     def capture(self):
         return self.task.next_frame()
 
     def click(self, x, y):
-        rx, ry = x / WIDTH, y / HEIGHT
+        rx, ry = map_reference_point(x, y, (WIDTH, HEIGHT), self._frame_geometry)
         self.task.move_relative(rx, ry)
         self.sleep(self.CLICK_HOVER_SECONDS)
         self.task.click_relative(rx, ry, down_time=self.CLICK_HOLD_SECONDS,
@@ -95,7 +100,8 @@ class TaskRewardsSession:
         self.task.send_key(key, after_sleep=0.35)
 
     def scroll(self, x, y, count):
-        self.task.scroll_relative(x / WIDTH, y / HEIGHT, count)
+        sx, sy = map_reference_point(x, y, (WIDTH, HEIGHT), self._frame_geometry)
+        self.task.scroll_relative(sx, sy, count)
 
     def sleep(self, seconds):
         self.task.sleep(seconds)
@@ -233,6 +239,9 @@ class DailyRewardsRunner:
         image = normalize_frame(self.session.capture())
         if image is None:
             raise RewardsError("No usable 16:9 game frame; stopped without input.", code="capture")
+        setter = getattr(self.session, "set_frame_geometry", None)
+        if callable(setter):
+            setter(geometry_of(image))
         self._last_frame = image
         return image
 
