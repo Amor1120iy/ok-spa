@@ -20,7 +20,6 @@ import numpy as np
 from src.daily_rewards_reader import HEIGHT, RewardsReader, WIDTH, gray
 
 SIGNIN_TITLE = "开幕签到"
-SIGNIN_EVENT_TAB = "十四日推演"
 SIGNIN_STATES = ("待领取", "已领取", "待签到")
 SIGNIN_ACTIONS = ("领取", "立即领取")
 
@@ -247,27 +246,34 @@ class DailyExtrasReader(RewardsReader):
         return MailSnapshot("unknown")
 
     def menu_entry(self, image, kind):
-        """Locate an unambiguous monthly-events or mailbox entry in the Esc menu."""
+        """Locate an unambiguous city-events or mailbox entry in the Esc menu.
+
+        The real Esc menu labels the sign-in hub 城中大事.  The previous
+        generic 活动/活动中心 guesses could match an unrelated entry; the
+        sign-in task never reached a verified page with those labels.
+        """
         if kind not in ("signin", "mail") or not self.is_menu(gray(image)):
             return None
         rows = self.full_rows(image)
         if kind == "signin":
-            labels = ("活动", "活动中心")
             candidates = [
                 (x, y) for text, x, y in rows
-                if text in labels and 90 <= x <= 470 and 310 <= y <= 510
+                if text == "城中大事" and 90 <= x <= 470 and 310 <= y <= 510
             ]
         else:
             return mail_entry_point(image)
         return candidates[0] if len(candidates) == 1 else None
 
     def signin_tab(self, image):
-        """Locate the 开幕签到 tab on the events hub, never from a random HUD word."""
+        """Locate a unique 开幕签到 entry on the city-events hub.
+
+        The hub's parent-tab wording is not assumed: only the task's own
+        visible title is required.  ``signin`` is checked before this method,
+        so the title on an already-open sign-in page is never clicked.
+        """
         rows = self.full_rows(image)
-        if not any(text == SIGNIN_EVENT_TAB for text, _, _ in rows):
-            return None
         candidates = [
             (x, y) for text, x, y in rows
-            if text == SIGNIN_TITLE and 20 <= x <= 400 and 120 <= y <= 370
+            if text == SIGNIN_TITLE and 20 <= x <= 1200 and 100 <= y <= 650
         ]
         return candidates[0] if len(candidates) == 1 else None

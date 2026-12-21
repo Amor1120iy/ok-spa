@@ -4,8 +4,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ok.task.exceptions import ExecutorBusyException
+from ok.task.exceptions import ExecutorBusyException, TaskDisabledException
 
+from src.combat_input import CombatInputCoordinator
 from src.mcp_task_guard import install_mcp_task_guard
 
 
@@ -14,7 +15,19 @@ class TestMcpTaskGuard(unittest.TestCase):
         self.executor_module = importlib.import_module("ok.task.TaskExecutor")
         self.TaskExecutor = self.executor_module.TaskExecutor
         self.original = self.TaskExecutor.acquire_exclusive
+        self.original_release = self.TaskExecutor.release_exclusive
         self.original_prepare = self.TaskExecutor._prepare_task_for_run
+        self.guard_module = importlib.import_module("src.mcp_task_guard")
+        self.combat_input = CombatInputCoordinator()
+        self.combat_input_patcher = patch.object(
+            self.guard_module, "combat_input", self.combat_input
+        )
+        self.combat_input_patcher.start()
+        self.release_held_inputs = Mock()
+        self.release_held_inputs_patcher = patch.object(
+            self.guard_module, "release_held_inputs", self.release_held_inputs
+        )
+        self.release_held_inputs_patcher.start()
         self.communicate = Mock()
         self.communicate_patcher = patch.object(
             self.executor_module, "communicate", self.communicate
@@ -23,8 +36,11 @@ class TestMcpTaskGuard(unittest.TestCase):
 
     def tearDown(self):
         self.TaskExecutor.acquire_exclusive = self.original
+        self.TaskExecutor.release_exclusive = self.original_release
         self.TaskExecutor._prepare_task_for_run = self.original_prepare
         self.communicate_patcher.stop()
+        self.release_held_inputs_patcher.stop()
+        self.combat_input_patcher.stop()
 
     def make_executor(self, tasks=(), trigger_tasks=()):
         executor = self.TaskExecutor.__new__(self.TaskExecutor)
@@ -51,7 +67,8 @@ class TestMcpTaskGuard(unittest.TestCase):
             executor.acquire_exclusive("mcp:run-1")
 
         self.assertEqual(
-            raised.exception.owner, "an active automatic task; turn it off before using MCP"
+            raised.exception.owner,
+            "an active one-time task; turn it off before using MCP",
         )
         self.assertIsNone(executor._exclusive_owner)
         self.assertEqual(executor._job_queue, [queued])
@@ -59,6 +76,8 @@ class TestMcpTaskGuard(unittest.TestCase):
         queued.future.cancel.assert_not_called()
         executor._wake_executor.assert_not_called()
         self.communicate.executor_exclusive.emit.assert_not_called()
+        self.assertTrue(self.combat_input.can_drive("any trigger"))
+        self.release_held_inputs.assert_not_called()
 
     def test_running_task_also_blocks_even_if_its_enabled_flag_is_clear(self):
         for enabled, running in ((False, True), (True, True)):
@@ -71,23 +90,92 @@ class TestMcpTaskGuard(unittest.TestCase):
                 self.assertIsNone(executor._exclusive_owner)
                 task.disable.assert_not_called()
 
-    def test_enabled_or_running_trigger_blocks_mcp_before_it_can_pause_it(self):
+    def test_enabled_or_running_trigger_does_not_block_mcp(self):
         for enabled, running in ((True, False), (False, True), (True, True)):
             with self.subTest(enabled=enabled, running=running):
+                self.communicate.reset_mock()
                 trigger = Mock(enabled=enabled, running=running)
                 executor = self.make_executor(trigger_tasks=[trigger])
                 install_mcp_task_guard()
 
-                with self.assertRaises(ExecutorBusyException) as raised:
-                    executor.acquire_exclusive("mcp:run-1")
+                self.assertTrue(executor.acquire_exclusive("mcp:run-1"))
 
-                self.assertEqual(
-                    raised.exception.owner, "an active automatic task; turn it off before using MCP"
-                )
-                self.assertIsNone(executor._exclusive_owner)
+                self.assertEqual(executor._exclusive_owner, "mcp:run-1")
+                self.assertFalse(self.combat_input.can_drive(trigger))
                 trigger.disable.assert_not_called()
-                executor._wake_executor.assert_not_called()
-                self.communicate.executor_exclusive.emit.assert_not_called()
+                self.release_held_inputs.assert_called_once_with(executor)
+                executor._wake_executor.assert_called_once_with()
+                self.communicate.executor_exclusive.emit.assert_called_once_with(
+                    "mcp:run-1"
+                )
+                self.assertTrue(executor.release_exclusive("mcp:run-1"))
+                self.assertTrue(self.combat_input.can_drive(trigger))
+                self.release_held_inputs.reset_mock()
+
+    def test_exclusive_mcp_pauses_active_trigger_and_release_resumes_it(self):
+        trigger = Mock(enabled=True, running=True)
+        executor = self.make_executor(trigger_tasks=[trigger])
+        executor.current_task = trigger
+        executor.current_job = None
+        executor.debug_mode = False
+        executor.paused = False
+        executor.is_executor_thread = lambda: True
+        install_mcp_task_guard()
+
+        self.assertTrue(executor.acquire_exclusive("mcp:run-1"))
+        self.assertFalse(self.combat_input.can_drive(trigger))
+        with self.assertRaises(TaskDisabledException):
+            executor.check_enabled(check_pause=False)
+        self.assertTrue(trigger.enabled)
+        trigger.disable.assert_not_called()
+
+        self.assertTrue(executor.release_exclusive("mcp:run-1"))
+        self.assertIsNone(executor._exclusive_owner)
+        self.assertTrue(self.combat_input.can_drive(trigger))
+        executor.check_enabled(check_pause=False)
+        self.assertTrue(trigger.enabled)
+        trigger.disable.assert_not_called()
+        self.communicate.executor_exclusive.emit.assert_called_with(None)
+
+    def test_mcp_acquisition_suspends_held_attack_before_releasing_owner(self):
+        class Attacker:
+            def __init__(self):
+                self.held = True
+                self.suspensions = 0
+
+            def suspend_attack_for_prompt(self):
+                self.suspensions += 1
+                self.held = False
+                return True
+
+        attacker = Attacker()
+        self.combat_input.bind_attacker(attacker)
+        executor = self.make_executor(trigger_tasks=[attacker])
+        install_mcp_task_guard()
+
+        self.assertTrue(executor.acquire_exclusive("mcp:run-1"))
+
+        self.assertFalse(attacker.held)
+        self.assertEqual(attacker.suspensions, 1)
+        self.assertFalse(self.combat_input.can_drive(attacker))
+        self.release_held_inputs.assert_called_once_with(executor)
+
+        self.assertTrue(executor.release_exclusive("mcp:run-1"))
+        self.assertTrue(self.combat_input.can_drive(attacker))
+        self.assertEqual(attacker.suspensions, 1)
+        self.assertEqual(self.release_held_inputs.call_count, 1)
+
+    def test_wrong_owner_release_does_not_drop_mcp_input_hold(self):
+        executor = self.make_executor()
+        install_mcp_task_guard()
+        self.assertTrue(executor.acquire_exclusive("mcp:run-1"))
+
+        self.assertFalse(executor.release_exclusive("mcp:another-run"))
+
+        self.assertEqual(executor._exclusive_owner, "mcp:run-1")
+        self.assertFalse(self.combat_input.can_drive("trigger"))
+        self.assertTrue(executor.release_exclusive("mcp:run-1"))
+        self.assertTrue(self.combat_input.can_drive("trigger"))
 
     def test_disabled_trigger_does_not_block_mcp(self):
         trigger = Mock(enabled=False, running=False)

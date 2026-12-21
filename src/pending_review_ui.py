@@ -336,7 +336,6 @@ class PendingReviewDialog(QDialog):
             variant="secondary", size="small", parent=card,
         )
         button.setObjectName(f"pendingArchive_{record.get('id', '')}")
-        button._ok_no_hover_help = True
         button.setToolTip("")
         if running:
             button.setEnabled(False)

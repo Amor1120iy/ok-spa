@@ -124,7 +124,8 @@ class TestChildSessionGameLauncher(_CoordinatorTestCase):
         with open(cancel_file, 'w', encoding='utf-8'):
             pass
 
-        self.assertEqual(coordinator.tick(), 'launching')
+        with patch.object(ql, 'child_session_game_window_size', return_value=None):
+            self.assertEqual(coordinator.tick(), 'launching')
 
         self.assertEqual(len(client.launched), 1)
         kwargs = client.launched[0]
@@ -135,11 +136,26 @@ class TestChildSessionGameLauncher(_CoordinatorTestCase):
         self.assertIn(f'--launcher-exe "{self.launcher}"', arguments)
         self.assertIn(self.status_file, arguments)
         self.assertIn(os.path.join(self.project, 'logs', csl.LOG_FILE_NAME), arguments)
+        self.assertNotIn('--window-size', arguments)
         self.assertFalse(os.path.exists(cancel_file))
         self.resolver.assert_called_once_with({'device': 'windows'})
 
         self.assertEqual(coordinator.tick(), 'launching')
         self.assertEqual(len(client.launched), 1)
+
+    def test_tick_passes_the_configured_game_resolution_to_helper(self):
+        coordinator, client, _clock = self._coordinator()
+        with patch.object(ql, 'child_session_game_window_size', return_value=(1920, 1080)):
+            self.assertEqual(coordinator.tick(), 'launching')
+        self.assertEqual(len(client.launched), 1)
+        self.assertIn('--window-size 1920x1080', client.launched[0]['args'])
+
+    def test_tick_leaves_helper_default_when_resolution_is_kept(self):
+        coordinator, client, _clock = self._coordinator()
+        with patch.object(ql, 'child_session_game_window_size', return_value=None):
+            self.assertEqual(coordinator.tick(), 'launching')
+        self.assertEqual(len(client.launched), 1)
+        self.assertNotIn('--window-size', client.launched[0]['args'])
 
     def test_resolver_failure_is_reported_and_not_retried_every_tick(self):
         coordinator, client, _clock = self._coordinator()
@@ -535,12 +551,14 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
 
 
 class TestChildSessionLaunchHelper(_CoordinatorTestCase):
-    def _run_helper(self, cancel_file=''):
+    def _run_helper(self, cancel_file='', window_size=''):
         status_file = os.path.join(self.project, 'logs', csl.STATUS_FILE_NAME)
         log_file = os.path.join(self.project, 'logs', csl.LOG_FILE_NAME)
         argv = ['--launcher-exe', self.launcher, '--status-file', status_file, '--log-file', log_file]
         if cancel_file:
             argv += ['--cancel-file', cancel_file]
+        if window_size:
+            argv += ['--window-size', window_size]
         saved = sys.stdout, sys.stderr
         try:
             code = csl.helper_main(argv)
@@ -551,41 +569,76 @@ class TestChildSessionLaunchHelper(_CoordinatorTestCase):
     def test_helper_reports_started_game(self):
         with patch.object(ql, 'enable_dpi_awareness') as dpi, \
                 patch.object(ql, 'launch_via_official_launcher', return_value=4321) as launch, \
-                patch.object(ql, 'ensure_game_window_borderless_fullscreen', return_value=True) as fullscreen:
+                patch.object(ql, 'ensure_game_window_resolution') as resize:
             code, status, log_file = self._run_helper()
         self.assertEqual(code, 0)
         dpi.assert_called_once_with()
         launch.assert_called_once_with(launcher_exe=self.launcher)
-        fullscreen.assert_called_once_with()
+        resize.assert_not_called()
         self.assertEqual(status['state'], 'started')
         self.assertEqual(status['hwnd'], 4321)
         self.assertEqual(status['launcher_exe'], self.launcher)
-        self.assertIs(status['fullscreen'], True)
+        self.assertIsNone(status['window_size'])
         with open(log_file, 'r', encoding='utf-8') as handle:
-            self.assertIn('child session launch helper started', handle.read())
+            log_text = handle.read()
+        self.assertIn('child session launch helper started', log_text)
+        self.assertIn('game window keeps the resolution chosen by the game', log_text)
+        self.assertIsNone(ql._cancel_check.get())
+
+    def test_helper_resizes_the_game_window_when_a_resolution_is_chosen(self):
+        with patch.object(ql, 'enable_dpi_awareness'), \
+                patch.object(ql, 'launch_via_official_launcher', return_value=4321), \
+                patch.object(ql, 'ensure_game_window_resolution', return_value=True) as resize:
+            code, status, log_file = self._run_helper(window_size='1920x1080')
+        self.assertEqual(code, 0)
+        resize.assert_called_once_with(1920, 1080)
+        self.assertEqual(status['state'], 'started')
+        self.assertEqual(status['hwnd'], 4321)
+        self.assertEqual(status['window_size'], [1920, 1080])
+        with open(log_file, 'r', encoding='utf-8') as handle:
+            self.assertIn('game window client area is 1920x1080', handle.read())
         self.assertIsNone(ql._cancel_check.get())
 
     def test_helper_reports_launcher_error(self):
         error = ql.QuickLaunchError('官方启动器已启动，但没有找到启动器窗口。请手动打开官方启动器后重试。')
         with patch.object(ql, 'enable_dpi_awareness'), \
                 patch.object(ql, 'launch_via_official_launcher', side_effect=error), \
-                patch.object(ql, 'ensure_game_window_borderless_fullscreen') as fullscreen:
+                patch.object(ql, 'ensure_game_window_resolution') as resize:
             code, status, _log_file = self._run_helper()
         self.assertEqual(code, 1)
         self.assertEqual(status['state'], 'failed')
         self.assertEqual(status['message'], str(error))
-        fullscreen.assert_not_called()
+        resize.assert_not_called()
 
-    def test_helper_keeps_started_game_when_fullscreen_fails(self):
+    def test_helper_keeps_started_game_when_resize_fails(self):
         with patch.object(ql, 'enable_dpi_awareness'), \
                 patch.object(ql, 'launch_via_official_launcher', return_value=4321), \
-                patch.object(ql, 'ensure_game_window_borderless_fullscreen', return_value=False):
-            code, status, log_file = self._run_helper()
+                patch.object(ql, 'ensure_game_window_resolution', return_value=False):
+            code, status, log_file = self._run_helper(window_size='1920x1080')
         self.assertEqual(code, 0)
         self.assertEqual(status['state'], 'started')
-        self.assertIs(status['fullscreen'], False)
+        self.assertIsNone(status['window_size'])
         with open(log_file, 'r', encoding='utf-8') as handle:
-            self.assertIn('borderless fullscreen was not applied', handle.read())
+            self.assertIn('game window resize was not applied; the game keeps its own window size', handle.read())
+
+    def test_helper_keeps_started_game_when_resize_raises(self):
+        with patch.object(ql, 'enable_dpi_awareness'), \
+                patch.object(ql, 'launch_via_official_launcher', return_value=4321), \
+                patch.object(ql, 'ensure_game_window_resolution', side_effect=RuntimeError('boom')):
+            code, status, _log_file = self._run_helper(window_size='1920x1080')
+        self.assertEqual(code, 0)
+        self.assertEqual(status['state'], 'started')
+        self.assertEqual(status['hwnd'], 4321)
+        self.assertIsNone(status['window_size'])
+
+    def test_helper_ignores_an_unusable_window_size(self):
+        with patch.object(ql, 'enable_dpi_awareness'), \
+                patch.object(ql, 'launch_via_official_launcher', return_value=4321), \
+                patch.object(ql, 'ensure_game_window_resolution') as resize:
+            code, status, _log_file = self._run_helper(window_size='best')
+        self.assertEqual(code, 0)
+        resize.assert_not_called()
+        self.assertIsNone(status['window_size'])
 
     def test_helper_honours_cancel_file(self):
         cancel_file = os.path.join(self.project, 'logs', csl.CANCEL_FILE_NAME)
@@ -598,11 +651,11 @@ class TestChildSessionLaunchHelper(_CoordinatorTestCase):
 
         with patch.object(ql, 'enable_dpi_awareness'), \
                 patch.object(ql, 'launch_via_official_launcher', side_effect=fake_launch), \
-                patch.object(ql, 'ensure_game_window_borderless_fullscreen') as fullscreen:
+                patch.object(ql, 'ensure_game_window_resolution') as resize:
             code, status, _log_file = self._run_helper(cancel_file=cancel_file)
         self.assertEqual(code, 1)
         self.assertEqual(status['state'], 'cancelled')
-        fullscreen.assert_not_called()
+        resize.assert_not_called()
         self.assertIsNone(ql._cancel_check.get())
 
     def test_helper_publishes_launch_stage_and_resets_reporter(self):
@@ -616,7 +669,7 @@ class TestChildSessionLaunchHelper(_CoordinatorTestCase):
 
         with patch.object(ql, 'enable_dpi_awareness'), \
                 patch.object(ql, 'launch_via_official_launcher', side_effect=fake_launch), \
-                patch.object(ql, 'ensure_game_window_borderless_fullscreen', return_value=True):
+                patch.object(ql, 'ensure_game_window_resolution', return_value=True):
             code, status, _log_file = self._run_helper()
         self.assertEqual(code, 0)
         self.assertEqual(seen['state'], 'launching')

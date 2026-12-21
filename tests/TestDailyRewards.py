@@ -424,6 +424,59 @@ class TestRewardsRunner(unittest.TestCase):
         self.assertEqual(runner.report.sections["roam"], "complete")
         self.assertEqual(done.clicks, [])
 
+    def test_activity_tier_without_receipt_overlay_is_confirmed_by_claimed_mark(self):
+        # The real portal can claim a tier without showing 已获得 at all.
+        # A stable check mark is sufficient proof and the reward is not
+        # clicked again while waiting for an overlay that will never appear.
+        session = FakeSession(tier_frame(40, kind="red"))
+        session.on_click = (
+            lambda s, x, y: setattr(s, "frame", tier_frame(40, kind="checked"))
+            if (x, y) == (219, 401) else None)
+        session.on_press = (
+            lambda s, key: setattr(s, "frame", world()) if key == "esc" else None)
+        runner = self.runner(session)
+        runner._roam()
+        self.assertEqual(runner.report.sections["roam"], "claimed")
+        self.assertTrue(runner.report.claim_confirmed)
+        self.assertEqual(session.clicks, [(219, 401)])
+
+    def test_unconfirmed_activity_tier_fails_once_after_waiting(self):
+        clock = FakeClock()
+        session = FakeSession(tier_frame(40, kind="red"))
+        session.sleep = clock.sleep
+        runner = DailyRewardsRunner(session, stability_timeout=1.0, poll=1.0, clock=clock)
+        runner._claim("roam", "activity tier 40", 219, 401)
+        with self.assertRaises(RewardsError) as caught:
+            runner._roam_tier_receipt(40)
+        self.assertEqual(caught.exception.code, "roam_tier_receipt")
+        self.assertEqual(session.clicks, [(219, 401)])
+        self.assertGreaterEqual(clock.now, 23.0)
+
+    def test_section_failure_saves_masked_diagnostic_before_cleanup(self):
+        session = FakeSession(blank())
+        session.save_diagnostic = Mock(
+            return_value="reports/daily/diagnostics/failure.png")
+        report = DailyRewardsRunner(
+            session, stability_timeout=0.05, poll=0.001, sections=["roam"]).run()
+        self.assertEqual(report.outcome, "failed")
+        session.save_diagnostic.assert_called_once()
+        frame, section = session.save_diagnostic.call_args.args
+        self.assertEqual(frame.shape, (HEIGHT, WIDTH, 3))
+        self.assertEqual(section, "roam")
+        self.assertTrue(session.save_diagnostic.call_args.kwargs["code"])
+        self.assertTrue(session.save_diagnostic.call_args.kwargs["error"])
+        self.assertIn("Failure diagnostic saved for roam", report_text(report))
+        self.assertTrue(any("reports/daily/diagnostics/failure.png" in note
+                            for note in report.notes))
+
+    def test_stopped_section_does_not_save_a_failure_diagnostic(self):
+        session = FakeSession(world())
+        session.save_diagnostic = Mock(return_value="unexpected.png")
+        session.stopped_flag = True
+        report = self.runner(session).run()
+        self.assertEqual(report.outcome, "stopped")
+        session.save_diagnostic.assert_not_called()
+
     def test_dot_without_button_stops_before_click(self):
         session = FakeSession(pass_frame("pass_tasks", ready=True))
         img = session.frame
