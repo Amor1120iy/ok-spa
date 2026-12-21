@@ -220,6 +220,25 @@ TASK_SETTINGS: dict[str, dict] = {
         "note_zh": "识别到闪避提示后自动按键；这是默认开启的常驻任务，不需要时请在任务列表关闭。",
         "note_en": "Presses the dodge key when the prompt appears. This is an always-on trigger enabled by default; switch it off in the task list when you do not need it.",
     },
+    "DailyAssistanceTask": {
+        "summary_zh": "实验功能。小月卡与地产派遣需先手动进入对应页面，活跃度奖励从大世界启动。",
+        "summary_en": "Experimental. Open the monthly card or dispatch page manually, or check activity rewards from the world.",
+        "fields": (
+            _field(
+                "Assistance Mode", "补领模式", "Action to perform", kind="enum",
+                tip_zh="每次运行只处理所选的一个项目。",
+                tip_en="The single action to perform during this run.",
+                options=(
+                    ("Off", "关闭", "Off"),
+                    ("Monthly Card", "小月卡", "Monthly card"),
+                    ("Estate Dispatch", "地产派遣", "Estate dispatch"),
+                    ("Activity Rewards", "活跃度奖励", "Activity rewards"),
+                ),
+            ),
+        ),
+        "note_zh": "无法确认操作结果时，请手动检查。",
+        "note_en": "Check the result manually if the receipt cannot be confirmed.",
+    },
     "AutoEstateTask": {
         "summary_zh": "从主界面进入城市地产收益，核对并领取收益后返回主界面。",
         "summary_en": "Opens City Trends > Estate from the main screen, checks and claims the income, then returns to the main screen.",
