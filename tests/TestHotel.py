@@ -1333,19 +1333,15 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
         self.assertGreaterEqual(session.time - held_since["at"], 2.0)
 
-    def test_approach_continues_walking_after_first_hold_until_the_start_prompt(self):
+    def test_approach_scans_with_turns_after_first_hold_until_the_start_prompt(self):
         session = FakeSession()
-        second_hold_since = {"at": None}
 
         def reader(frame):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             if downs == 0:
                 return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
-            if downs == 1:
-                return room_view(1, 3, "I", doors=(), prompt=False)
-            if second_hold_since["at"] is None:
-                second_hold_since["at"] = session.time
-            if session.time - second_hold_since["at"] >= 0.5:
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns >= 2:
                 return room_view(1, 3, "I", doors=(), prompt=False, start=True)
             return room_view(1, 3, "I", doors=(), prompt=False)
 
@@ -1364,9 +1360,12 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(result.message, "测试用战斗停止。")
         self.assertEqual(
             [a for a in session.actions if a[0] in ("down", "up")],
-            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
+            [("down", "w"), ("up", "w")],
         )
-        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"],
+            [("turn", hotel_engine.SEEK_TURN), ("turn", hotel_engine.SEEK_TURN)],
+        )
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
         )
@@ -1386,9 +1385,13 @@ class TestHotelEngine(unittest.TestCase):
             result = engine.run()
         self.assertFalse(result.ok)
         self.assertIn("接近战斗门后仍未出现开战提示", result.message)
-        self.assertGreaterEqual(result.actions, 2)
+        # One walk plus many search turns: turns must not consume the action
+        # budget or the scan would be cut short.
+        self.assertEqual(result.actions, 1)
         self.assertEqual(session.saved, ["stop"])
-        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        turns = [a for a in session.actions if a[0] == "turn"]
+        self.assertTrue(turns)
+        self.assertEqual(set(turns), {("turn", hotel_engine.SEEK_TURN)})
         self.assertNotIn(("press", "f"), session.actions)
 
     def test_walk_saves_frame_when_special_page_appears(self):
@@ -1765,6 +1768,26 @@ class TestHotelCombat(unittest.TestCase):
         self.assertFalse(outcome.ok)
         self.assertIn("超过时限", outcome.message)
         self.assertEqual(session.actions, [("down", "left"), ("up", "left")])
+
+    def test_long_ultimate_animation_hides_hud_then_resumes_combat(self):
+        frames = [
+            {"hud": True, "locked": True},
+            {"hud": True, "locked": True},
+        ] + [
+            {"hud": False} for _ in range(100)
+        ] + [
+            {"hud": True, "locked": True},
+            {"hud": False, "result": "战斗胜利"},
+        ]
+        outcome, session = self._run(frames)
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(outcome.message, "战斗胜利。")
+        self.assertEqual(session.actions, [
+            ("down", "left"),
+            ("up", "left"),
+            ("down", "left"),
+            ("up", "left"),
+        ])
 
 
 class _SuspendedAttacker:

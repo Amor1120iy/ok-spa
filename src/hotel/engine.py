@@ -55,7 +55,10 @@ TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 LEVEL_SWITCH_TIMEOUT_SECONDS = 6.0
 TIER_MISMATCH_FRAMES = 3
 DOOR_MEMORY_SECONDS = 1.5
-APPROACH_TIMEOUT_SECONDS = 15.0
+# Walking up to the hourglass can overshoot the interaction range, and both
+# the floating door label and the F prompt can be outside the current view.
+# Keep a bounded window for turn-scanning back onto the prompt.
+APPROACH_TIMEOUT_SECONDS = 30.0
 TURN_POLL_SECONDS = 0.08
 DOOR_GAIN_MIN = 0.03
 DOOR_GAIN_MAX = 0.8
@@ -458,6 +461,11 @@ class HotelEngine:
 
         shop = vision.shop_exit_action(view)
         if shop is not None:
+            if self._shop_exit_at is None:
+                # Entering a supply shop interrupts the room approach.  Start
+                # a fresh search after Esc instead of carrying over the old
+                # door memory or an already-running approach timer.
+                self._reset_approach()
             if self._shop_exits >= MAX_SHOP_EXITS:
                 return HotelAction(
                     "stop", "商店页面按 Esc 后仍未离开，已停止（未购买）。",
@@ -613,12 +621,15 @@ class HotelEngine:
                 self._known_wait = True
                 return None
             if approaching:
-                # Near the doorway both the floating label and its icon can
-                # fade before the interaction prompt appears.  Keep walking
-                # straight until the prompt, a room change, or the overall
-                # approach timeout above; never turn away from a door we
-                # already committed to.
-                return HotelAction("walk", "继续靠近战斗门", key="w")
+                # The player can walk slightly past the hourglass while the
+                # floating label fades.  Drop the stale badge coordinates and
+                # sweep for the F prompt instead of holding W until the
+                # timeout; if a door label comes back into view above, the
+                # normal alignment branch takes over again.
+                self._door_x = None
+                self._door_seen_at = None
+                self._door_turn_sample = None
+                return HotelAction("turn", "转向寻找沙漏", key=SEEK_TURN)
             # Use the full-width sweep for a blind search.  Turns do not
             # consume the action budget and there is no turn-count cap.
             return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
