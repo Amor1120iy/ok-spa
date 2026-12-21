@@ -1921,6 +1921,15 @@ msgstr ""
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "Reward Claim Limit must be an integer from 0 to 99."
 
+msgid "Partner Gift Plan"
+msgstr "Partner Gift Plan"
+
+msgid "Send Partner Gifts"
+msgstr "Send Partner Gifts"
+
+msgid "Configure recipients and gift limits in Daily Tasks."
+msgstr "Configure recipients and gift limits in Daily Tasks."
+
 msgid "Follow Current"
 msgstr "Follow Current"
 
