@@ -26,6 +26,12 @@ Coffee and Redvine each have a `Reward Claim Limit` of zero by default. Redvine 
 
 Use comma-separated names like `estate,daily,training`, optionally ending in `redvine` or `coffee`. Each run snapshots the individual tasks’ current settings. Check for overlapping daily steps. Each task starts in the world with no pending charges. Checkpoints live in `configs/recovery/profile-A.json` or `profile-B.json`. Verify an interrupted step in game before using Confirm and Skip, then select Resume separately. Keep unfinished settings unchanged. Tested offline only.
 
+Cycle settings: `Profile Repeat` (1–99, how many times the whole plan runs), `Profile Interval (s)` (0–86400, seconds between completed cycles), `Profile Cooldown (s)` (0–86400, seconds between steps inside one cycle), and `Profile Weekdays` (1–7 for Monday–Sunday, comma separated; empty means every day). Weekdays are checked only when Start is pressed, and these cycle settings are part of the plan signature, so unfinished progress cannot resume after they change.
+
+Besides each task’s own pending-charge records, a profile keeps a resource ledger at `configs/recovery/profile-A-resources.json` or `profile-B-resources.json`. When a step may spend stamina, leisure passes, or items, the ledger first writes a pending record and only archives it after that step confirms completion. An unfinished step stays pending: Resume is refused until Confirm and Skip archives it as a user skip. A damaged ledger refuses to start the plan.
+
+The Task Profiles section of the task settings page offers Export profiles… and Import profiles…. The exported JSON contains only Plan A/B, the cycle settings, and whitelisted settings for each task — no paths, keys, or other strings. Import validates the version, task names, setting keys and types, and each task’s own validation before applying everything atomically; a single error changes nothing.
+
 
 ## Combat Assistance {#combat-assistance}
 

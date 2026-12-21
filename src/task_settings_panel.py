@@ -10,10 +10,12 @@ from __future__ import annotations
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QVBoxLayout,
     QWidget,
 )
@@ -383,6 +385,29 @@ TASK_SETTINGS: dict[str, dict] = {
                     ("Confirm and Skip", "确认并跳过", "Confirm and skip"),
                 ),
             ),
+            _field(
+                "Profile Repeat", "方案重复次数", "Plan repeat count", kind="int",
+                minimum=1, maximum=99, step=1, decimals=0,
+                tip_zh="整个方案连续执行的次数。",
+                tip_en="Number of times to run the whole plan.",
+            ),
+            _field(
+                "Profile Interval (s)", "循环间隔（秒）", "Cycle interval (s)", kind="int",
+                minimum=0, maximum=86400, step=1, decimals=0,
+                tip_zh="两轮方案之间等待的秒数。",
+                tip_en="Seconds to wait between completed plan cycles.",
+            ),
+            _field(
+                "Profile Cooldown (s)", "步骤冷却（秒）", "Step cooldown (s)", kind="int",
+                minimum=0, maximum=86400, step=1, decimals=0,
+                tip_zh="同一轮内两个步骤之间等待的秒数。",
+                tip_en="Seconds to wait between steps in one cycle.",
+            ),
+            _field(
+                "Profile Weekdays", "执行日（1–7）", "Run weekdays (1–7)", kind="text",
+                tip_zh="可填 1–7 表示周一至周日，用英文逗号分隔，留空表示每天。",
+                tip_en="Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day.",
+            ),
         ),
         "note_zh": "支持 estate、daily、training，redvine 或 coffee 只能放在最后。",
         "note_en": "Use estate, daily or training, optionally ending with redvine or coffee.",
@@ -537,6 +562,21 @@ class CompactTaskSettings(QWidget):
             self.pending_button.setObjectName("activityPendingReview")
             self.pending_button.clicked.connect(self._review_claims)
             root.addWidget(self.pending_button)
+        if type(self._task).__name__ == "TaskProfileTask":
+            transfer = QWidget(self)
+            transfer_layout = QHBoxLayout(transfer)
+            transfer_layout.setContentsMargins(0, 0, 0, 0)
+            self.export_button = Button(parent=self)
+            self.export_button.setObjectName("profileExport")
+            self.export_button.setText(_tr("导出方案…", "Export profiles…"))
+            self.export_button.clicked.connect(self._export_profiles)
+            self.import_button = Button(parent=self)
+            self.import_button.setObjectName("profileImport")
+            self.import_button.setText(_tr("导入方案…", "Import profiles…"))
+            self.import_button.clicked.connect(self._import_profiles)
+            transfer_layout.addWidget(self.export_button)
+            transfer_layout.addWidget(self.import_button)
+            root.addWidget(transfer)
         root.addStretch(1)
 
     def _refresh_claims(self):
@@ -558,6 +598,35 @@ class CompactTaskSettings(QWidget):
 
         open_pending_review(self)
         self._refresh_claims()
+
+    def _export_profiles(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, _tr("导出任务方案", "Export task profiles"), "ok-spa-profiles.json",
+            "JSON (*.json)")
+        if not path:
+            return
+        try:
+            text = self._task.export_profiles_text()
+            with open(path, "w", encoding="utf-8") as stream:
+                stream.write(text)
+        except Exception as exc:
+            QMessageBox.warning(self, _tr("导出失败", "Export failed"), str(exc))
+
+    def _import_profiles(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, _tr("导入任务方案", "Import task profiles"), "",
+            "JSON (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as stream:
+                text = stream.read()
+            self._task.apply_import(text)
+        except Exception as exc:
+            QMessageBox.warning(self, _tr("导入失败", "Import failed"), str(exc))
+            return
+        self.update_config()
+        self.value_changed.emit()
 
     def showEvent(self, event):
         super().showEvent(event)

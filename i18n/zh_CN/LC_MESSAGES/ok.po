@@ -1700,3 +1700,27 @@ msgstr "可填 estate、daily、training、redvine 或 coffee。卡牌或咖啡�
 
 msgid "Invalid profile option."
 msgstr "方案选项无效。"
+
+msgid "Profile Repeat"
+msgstr "方案重复次数"
+
+msgid "Profile Interval (s)"
+msgstr "循环间隔（秒）"
+
+msgid "Profile Cooldown (s)"
+msgstr "步骤冷却（秒）"
+
+msgid "Profile Weekdays"
+msgstr "执行日"
+
+msgid "How many times to run the whole plan (1–99)."
+msgstr "整个方案连续执行的次数，1–99。"
+
+msgid "Seconds to wait between completed plan cycles (0–86400)."
+msgstr "两轮方案之间等待的秒数，0–86400。"
+
+msgid "Seconds to wait between steps inside a cycle (0–86400)."
+msgstr "同一轮内两个步骤之间等待的秒数，0–86400。"
+
+msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+msgstr "可选，用英文逗号分隔 1–7（周一至周日）；留空表示每天执行。"

@@ -1919,3 +1919,27 @@ msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee la
 
 msgid "Invalid profile option."
 msgstr "Invalid profile option."
+
+msgid "Profile Repeat"
+msgstr "Profile Repeat"
+
+msgid "Profile Interval (s)"
+msgstr "Profile Interval (s)"
+
+msgid "Profile Cooldown (s)"
+msgstr "Profile Cooldown (s)"
+
+msgid "Profile Weekdays"
+msgstr "Profile Weekdays"
+
+msgid "How many times to run the whole plan (1–99)."
+msgstr "How many times to run the whole plan (1–99)."
+
+msgid "Seconds to wait between completed plan cycles (0–86400)."
+msgstr "Seconds to wait between completed plan cycles (0–86400)."
+
+msgid "Seconds to wait between steps inside a cycle (0–86400)."
+msgstr "Seconds to wait between steps inside a cycle (0–86400)."
+
+msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+msgstr "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
