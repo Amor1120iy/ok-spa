@@ -57,6 +57,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             self.info_set("Task Result", error)
             self.log_warning(error, notify=True)
             record_diagnostic(self, "task_outcome", outcome="invalid_config", result=False, error=error)
+            self.capture_failure(error, code="invalid_config")
             return False
         session = CoffeeSession(self)
         try:
@@ -69,6 +70,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="navigation_failed", result=False, error=message,
             )
+            self.capture_failure(message, code="navigation_failed")
             return False
         except CoffeeExit as exc:
             message = str(exc)
@@ -77,6 +79,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="coffee_exit", result=False, error=message,
             )
+            self.capture_failure(message, code="coffee_exit")
             return False
         except Exception as exc:
             if is_task_cancel(exc):
@@ -89,6 +92,9 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="unexpected_error", result=False,
                 error_type=type(exc).__name__, error=str(exc),
+            )
+            self.capture_failure(
+                message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
             )
             return False
         finally:

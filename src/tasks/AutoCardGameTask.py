@@ -62,6 +62,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="navigation_failed", result=False, error=message,
             )
+            self.capture_failure(message, code="navigation_failed")
             return False
         except CardGameExit as exc:
             message = str(exc)
@@ -70,6 +71,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="card_game_exit", result=False, error=message,
             )
+            self.capture_failure(message, code="card_game_exit")
             return False
         except SystemExit as exc:
             # recog.templates() uses SystemExit for missing/unreadable card files.
@@ -79,6 +81,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="missing_templates", result=False, error=message,
             )
+            self.capture_failure(message, code="missing_templates")
             return False
         except Exception as exc:
             if is_task_cancel(exc):
@@ -93,6 +96,9 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="unexpected_error", result=False,
                 error_type=type(exc).__name__, error=str(exc),
+            )
+            self.capture_failure(
+                message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
             )
             return False
         if status == "all_cleared":

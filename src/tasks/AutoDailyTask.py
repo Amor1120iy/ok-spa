@@ -32,6 +32,7 @@ from src import training_options, training_queue
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
 from src.task_control import is_task_cancel, task_is_disabled
+from src.task_failure_diagnostics import _recently_captured_by_task
 from src.tasks.AutoEstateTask import AutoEstateTask
 
 logger = Logger.get_logger(__name__)
@@ -531,6 +532,26 @@ class AutoDailyTask(AutoEstateTask):
                 self.info_set(PROGRESS_TOTAL_KEY, active_total)
                 notices.append(result.report or f"{label} was not applicable.")
                 continue
+            if (result.status in ("failed", "partial", "blocked")
+                    and not task_is_disabled(self)
+                    and _recently_captured_by_task(self) is None):
+                reasons = getattr(result, "reasons", None) or {}
+                error_text = "; ".join(
+                    f"{key}: {value}" for key, value in reasons.items()
+                    if str(value).strip()
+                ) or str(result.report or result.outcome or result.status)
+                self.capture_failure(
+                    str(result.report or error_text),
+                    code=f"daily_{result.module}_{result.status}",
+                    error=error_text,
+                    details={
+                        "module": result.module,
+                        "status": result.status,
+                        "outcome": result.outcome,
+                        "reasons": dict(reasons),
+                        "report": result.report,
+                    },
+                )
             results.append(result)
             succeeded = result.status == "completed"
             group_states = {

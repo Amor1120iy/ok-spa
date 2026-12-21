@@ -185,6 +185,7 @@ def _remove_old_except(folder, days, keep_name):
 def _prune_error_screenshots(folder, keep=ERROR_SCREENSHOT_KEEP):
     if not folder or not os.path.isdir(folder):
         return
+    folder = os.fspath(folder)
     files = []
     for entry in os.scandir(folder):
         try:
@@ -192,12 +193,32 @@ def _prune_error_screenshots(folder, keep=ERROR_SCREENSHOT_KEEP):
                 files.append((entry.stat().st_mtime, entry.path))
         except OSError:
             continue
-    files.sort(key=lambda item: item[0], reverse=True)
-    for _mtime, path in files[keep:]:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    # A unified failure diagnostic is an image plus its JSON sidecar.  Keep
+    # and prune them as one failure so an export never inherits half a pair.
+    names = {os.path.basename(path) for _mtime, path in files}
+    groups = {}
+    for mtime, path in files:
+        name = os.path.basename(path)
+        stem, suffix = os.path.splitext(name)
+        suffix = suffix.lower()
+        companion = None
+        if suffix == ".json":
+            companion = stem + ".png"
+        elif suffix == ".png":
+            companion = stem + ".json"
+        key = ("pair", stem) if companion and companion in names else ("file", name)
+        groups.setdefault(key, []).append((mtime, path))
+    ordered = sorted(
+        groups.values(),
+        key=lambda group: max(item[0] for item in group),
+        reverse=True,
+    )
+    for group in ordered[keep:]:
+        for _mtime, path in group:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
 def _cleanup_preserving_error_screenshots(screenshot):
@@ -248,6 +269,18 @@ def install_error_screenshots(app=None, *, screenshot_cls=None, executor_cls=Non
 
         def add_task_saving_errors(self, frame, folder, name=None, show_box=False, frame_box=None):
             if frame is not None and name and _is_error_folder(self, folder):
+                # The unified failure diagnostic already wrote an annotated
+                # picture (and its sidecar) before the exception reached the
+                # executor.  Do not spend export slots on a second unmarked
+                # original/boxed copy of the same failure.
+                try:
+                    from src.task_failure_diagnostics import has_recent_capture
+
+                    task_name, _error_name = _error_context(name) or ("unknown", "")
+                    if task_name != "unknown" and has_recent_capture(task_name):
+                        return None
+                except Exception:
+                    pass
                 saved = None
                 try:
                     # generate_screen_shot keeps privacy masking, unique naming

@@ -139,10 +139,28 @@ class TaskRewardsSession:
         except Exception:
             pass
 
-    def save_diagnostic(self, frame, section, *, code="", error=""):
+    def save_diagnostic(self, frame, section, *, code="", error="", details=None):
         """Persist a masked failure frame without relying on ok's async queue."""
         from src.daily_diagnostics import save_failure_diagnostic
-        return save_failure_diagnostic(frame, section, code=code, error=error)
+        return save_failure_diagnostic(
+            frame, section, code=code, error=error, details=details)
+
+    def save_failure_screenshot(self, frame, section, *, code="", error="", details=None):
+        """Save the annotated, exportable failure screenshot for a daily runner."""
+        task = getattr(self, "task", None)
+        capture = getattr(task, "capture_failure", None)
+        if not callable(capture):
+            return None
+        payload = {"section": str(section), "runner_code": str(code or "")}
+        if details is not None:
+            payload["diagnostics"] = details
+        return capture(
+            error,
+            code=f"{section}_{code or 'failed'}",
+            error=error,
+            frame=frame,
+            details=payload,
+        )
 
 
 class DailyRewardsRunner:
@@ -390,7 +408,7 @@ class DailyRewardsRunner:
             code="roam_tier_receipt",
         )
 
-    def _save_failure_diagnostic(self, section, error):
+    def _save_failure_diagnostic(self, section, error, *, details=None):
         """Best-effort masked capture of the failed page before cleanup."""
         code = str(getattr(error, "code", "") or "")
         frame = None
@@ -406,18 +424,37 @@ class DailyRewardsRunner:
             self.session.log(note)
             return
         save = getattr(self.session, "save_diagnostic", None)
-        if not callable(save):
-            return
-        try:
-            path = save(frame, section, code=code, error=str(error))
-        except Exception as exc:
-            note = f"Could not save the failure diagnostic for {section}: {type(exc).__name__}: {exc}"
-        else:
-            if not path:
-                return
-            note = f"Failure diagnostic saved for {section}: {path}"
-        self.report.notes.append(note)
-        self.session.log(note)
+        if callable(save):
+            try:
+                if details is None:
+                    path = save(frame, section, code=code, error=str(error))
+                else:
+                    path = save(frame, section, code=code, error=str(error),
+                                details=details)
+            except Exception as exc:
+                note = f"Could not save the failure diagnostic for {section}: {type(exc).__name__}: {exc}"
+            else:
+                note = f"Failure diagnostic saved for {section}: {path}" if path else ""
+            if note:
+                self.report.notes.append(note)
+                self.session.log(note)
+        screenshot = getattr(self.session, "save_failure_screenshot", None)
+        if callable(screenshot):
+            try:
+                record = screenshot(
+                    frame, section, code=code, error=str(error), details=details,
+                )
+            except Exception as exc:
+                self.session.log(
+                    f"Could not save the annotated failure screenshot for {section}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+            else:
+                if isinstance(record, dict) and record.get("relative"):
+                    self.session.log(
+                        f"Annotated failure screenshot saved for {section}: "
+                        f"{record['relative']}"
+                    )
 
     def _menu(self, key):
         """Open Esc menu if needed and click the confirmed 侦探行令 / 阶段计划 entry."""

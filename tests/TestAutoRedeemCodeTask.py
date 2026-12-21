@@ -35,6 +35,7 @@ def make_task():
     task.info_set = Mock()
     task.log_info = Mock()
     task.log_warning = Mock()
+    task.capture_failure = Mock(return_value=None)
     task.send_key = Mock()
     task.send_key_down = Mock()
     task.send_key_up = Mock()

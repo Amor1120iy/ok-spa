@@ -640,6 +640,14 @@ class TrainingFlow:
         self._holding = False
         self.combat_timeout = 270.0
         self._raw_shape = None
+        # Keep the last rendered frame and recognition history so a failed
+        # training run can leave the same privacy-masked evidence as the other
+        # daily sections instead of losing the page after the run returns.
+        self.last_frame = None
+        self.last_view = None
+        self.observed_pages = []
+        self.last_sample_reward = False
+        self.last_sample_in_run = False
 
     # ---- session adapters ------------------------------------------------
     def _capture(self):
@@ -647,7 +655,9 @@ class TrainingFlow:
         if raw is None:
             raise RuntimeError("未捕获到游戏画面，已停止")
         self._raw_shape = getattr(raw, "shape", None)
-        return normalize_frame(raw)
+        frame = normalize_frame(raw)
+        self.last_frame = frame
+        return frame
 
     def _click(self, point):
         interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
@@ -713,8 +723,27 @@ class TrainingFlow:
                     view = nav
         except NavigationError as exc:
             raise RuntimeError(str(exc)) from exc
+        self.last_view = view
+        self.last_sample_reward = bool(reward)
+        self.last_sample_in_run = bool(in_run)
+        if not self.observed_pages or self.observed_pages[-1] != view.page:
+            self.observed_pages.append(view.page)
+            del self.observed_pages[:-12]
         self.guard()
         return view
+
+    def diagnostic_context(self):
+        """Return the last recognizer evidence for a masked failure sidecar."""
+        view = self.last_view
+        return {
+            "last_page": str(getattr(view, "page", "") or "unknown"),
+            "last_energy": getattr(view, "energy", None),
+            "last_level": getattr(view, "level", None),
+            "last_double_badge": bool(getattr(view, "double_badge", False)),
+            "last_sample_reward": self.last_sample_reward,
+            "last_sample_in_run": self.last_sample_in_run,
+            "observed_pages": list(self.observed_pages),
+        }
 
     def wait(self, accepted, timeout=10, *, reason="未确认历练下一步，停止操作",
              reward=False, expected=None):

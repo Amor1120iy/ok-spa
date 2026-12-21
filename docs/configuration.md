@@ -158,12 +158,12 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 
 ## 错误截图与日志导出
 
-任务因异常停止时，ok-spa 会立即把出错时的游戏画面保存到 `screenshots/error/`（文件名形如 `<时间>_error_<任务类名>_<异常类名>_original.png`），并把路径写入 `logs/ok-script.log`（`<任务类名> error screenshot saved: screenshots/error/...`）、`logs/ok-spa-diagnostics.jsonl` 和 `logs/ok-spa-events.jsonl`，方便把一次失败与当时的画面直接对应起来。截图仍会按隐私设置遮挡左下角 UID。
+任务因未捕获异常停止时，统一的失败诊断层会先尝试把最后可用画面保存到 `screenshots/error/`，文件名形如 `<时间>_<任务类名>_<失败代码>_<随机后缀>.png`，旁边的同名 `.json` 记录任务、失败代码、错误、原因、分辨率、遮罩、标注及可选的步骤详情。图片统一为 1280×720，会绘制任务名与错误横幅，并用编号框标出本次运行最近的点击点和模板命中框（最多 8 个），方便回看“程序点了哪里、认出了什么”；保存前按默认隐私遮罩遮住左下角 UID，不保存未遮罩原图。日常奖励、可选扩展章节、一键历练和独立自动历练等明确以失败、部分完成或受阻结束时，也会在离开页面前尝试保存同类带标记截图；手动停止和取消不保存。截图保存记录写入 `logs/ok-spa-diagnostics.jsonl` 和 `logs/ok-spa-events.jsonl`；若统一诊断层缺少可用画面或写入失败，只记录诊断事件，不替换原始任务错误，旧版错误截图路径仍作为兜底。
 
-- `screenshots/error/` 不参与普通截图每 7 天的自动清理，也不会在调试模式或截图目录超过 300 MB 时被整目录清空；只保留最新的 40 张错误截图。
-- 在日志页点击导出日志时，错误截图会最先加入压缩包，不受“仅最近 24 小时”限制；随后是文本日志，再是其他近期截图与图片。文本日志只收录真正的文本文件（`.log`、`.txt`、`.jsonl`、`.json`、`.csv`、`.err`、`.out` 及其轮转副本），`logs/` 下的脚本（`.py`、`.ps1`、`.bat` 等）、笔记（`.md`）、压缩包/视频以及已解压的旧导出（`analysis_*/` 等）不会被当作日志打包。
-- 20 MB 的导出上限里，错误截图最多使用一半空间（最多 8 张，从最新的一张开始保留），单张最新错误截图即使超过这一份额也会保留，保证文本日志仍有空间。`logs/` 下的 PNG 等图片截图（例如 MCP 观察截图）不再占用文本日志的额度，只在压缩包还有剩余空间时才加入；zip、7z、mp4 等归档和视频不会从 `logs/` 收录。
-- 导出包内的 `export_info.txt` 会列出包含的错误截图和被截断的日志文件，便于确认是否完整。
+- `screenshots/error/` 不参与普通截图每 7 天的自动清理，也不会在调试模式或截图目录超过 300 MB 时被整目录清空；只保留最新的 40 组错误截图。带同名 JSON 说明的图片与说明作为一组保留或清理，不会只留下半对文件。
+- 在日志页点击导出日志时，错误截图及其同名 JSON 会成组最先加入压缩包，不受“仅最近 24 小时”限制；随后是文本日志，再是其他近期截图与图片。文本日志只收录真正的文本文件（`.log`、`.txt`、`.jsonl`、`.json`、`.csv`、`.err`、`.out` 及其轮转副本），`logs/` 下的脚本（`.py`、`.ps1`、`.bat` 等）、笔记（`.md`）、压缩包/视频以及已解压的旧导出（`analysis_*/` 等）不会被当作日志打包。
+- 20 MB 的导出上限里，错误截图组最多使用一半空间（最多 8 组，从最新的一组开始保留），最新一组即使超过这一份额也会保留，保证文本日志仍有空间。`logs/` 下的 PNG 等图片截图（例如 MCP 观察截图）不再占用文本日志的额度，只在压缩包还有剩余空间时才加入；zip、7z、mp4 等归档和视频不会从 `logs/` 收录。
+- 导出包内的 `export_info.txt` 会列出包含的错误截图和对应诊断说明（`error screenshot:` / `error diagnostic:`）以及被截断的日志文件，便于确认是否完整。
 - 导出包还会附带三份辅助诊断：`diagnostics/environment.json`（应用、ok-script、Python、系统版本与当前采集后端）、`diagnostics/capture-health.json`（本次运行的抓帧尝试、空帧、异常、后端切换、耗时分布与连续相同帧统计）和 `diagnostics/config-redacted.json`（应用与任务配置的脱敏副本）。这些统计只读计数，不会改变抓帧超时、重试或任务行为；它们会先占用导出预算，不会挤掉文本日志的额度。
 - `ok-spa-diagnostics.jsonl` 中的任务异常记录还带有 `failure_site`（出错的文件、行号和函数名），用于快速定位到具体任务代码。
 
@@ -182,9 +182,9 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 | `configs/recovery/` | 自动历练的待核扣费与归档记录；损坏时同目录保留 `pending_charges.corrupt.json`，详见[待核扣费记录](daily.md#pending-charges) |
 | `ok_templates/` | 模板图片、标注和模板分组 |
 | `reports/daily/` | 「日常任务」页的运行报告（启用并实际执行历练时包含该步结果），保留最近 30 份 |
-| `reports/daily/diagnostics/` | 日常奖励或可选章节失败时尝试保存的脱敏诊断图片（PNG）与同名说明（JSON），详见[运行报告](daily.md#run-reports) |
+| `reports/daily/diagnostics/` | 日常奖励、可选章节或自动历练失败时尝试保存的脱敏诊断图片（PNG）与同名说明（JSON），详见[运行报告](daily.md#run-reports) |
 | `reports/training/` | 独立自动历练的运行报告，保留最近 30 份 |
-| `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有）；其中 `screenshots/error/` 专门保存异常停止时的错误截图 |
+| `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有）；其中 `screenshots/error/` 保存失败、部分完成或受阻时的带标记截图及其同名 JSON 说明 |
 | `logs/` | 运行日志、诊断记录（`ok-spa-diagnostics.jsonl`、`ok-spa-events.jsonl`）和开发调试信息 |
 
 多数领取类任务不会在 `configs/` 下写入跨运行的领取记录；如果某次运行提示[领取结果未确认](estate.md#claim-unconfirmed)，请先核对游戏内余额和奖励，再决定是否重新运行。自动历练是例外：它在 `configs/recovery/pending_charges.json` 保留待核与已归档的扣费记录，不随任务配置重置，确认与归档方式见[待核扣费记录](daily.md#pending-charges)。`configs/cardgame/` 保存红藤卡牌的任务进度，需要重新开始时请阅读[暂停与重新开始](cardgame.md#pausing-and-restarting)。

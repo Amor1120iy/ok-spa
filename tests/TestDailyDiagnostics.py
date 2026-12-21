@@ -26,6 +26,7 @@ class TestDailyDiagnostics(unittest.TestCase):
         moment = datetime(2026, 12, 21, 10, 30, 0, 123456)
         saved = save_failure_diagnostic(
             frame, "roam", code="roam_tier_receipt", error="not confirmed",
+            details={"last_page": "double", "observed_pages": ["list", "double"]},
             directory=self.folder, now=moment)
         png = self.folder / Path(saved).name
         sidecar = png.with_suffix(".json")
@@ -53,6 +54,8 @@ class TestDailyDiagnostics(unittest.TestCase):
         self.assertEqual(metadata["resolution"], [WIDTH, HEIGHT])
         self.assertEqual(metadata["masks"], ["uid"])
         self.assertEqual(metadata["screenshot"], png.name)
+        self.assertEqual(metadata["details"]["last_page"], "double")
+        self.assertEqual(metadata["details"]["observed_pages"], ["list", "double"])
 
     def test_rejects_unknown_frame_and_keeps_user_text_out_of_paths(self):
         with self.assertRaises(ValueError):

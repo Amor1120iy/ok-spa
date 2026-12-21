@@ -76,6 +76,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             self.info_set("Task Result", error)
             self.log_warning(error, notify=True)
             record_diagnostic(self, "task_outcome", outcome="invalid_config", result=False, error=error)
+            self.capture_failure(error, code="invalid_config")
             return False
         mode = _DIFFICULTY_MODES[difficulty]
         session = HotelSession(self)
@@ -94,6 +95,9 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="unexpected_error", result=False,
                 mode=mode, offset=offset, error_type=type(exc).__name__, error=str(exc),
+            )
+            self.capture_failure(
+                message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
             )
             return False
         finally:
@@ -114,4 +118,5 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
                 self, "task_outcome", outcome="stopped", result=False,
                 mode=mode, offset=offset, rooms=list(result.rooms), actions=result.actions,
             )
+            self.capture_failure(message, code="hotel_stopped")
         return result.ok

@@ -41,13 +41,16 @@ def _display_path(path):
         return path.name
 
 
-def save_failure_diagnostic(frame, section, *, code="", error="", directory=None, now=None):
+def save_failure_diagnostic(frame, section, *, code="", error="", details=None,
+                            directory=None, now=None):
     """Save one masked failure frame and its sidecar; return the report path.
 
     ``frame`` is normalized to the same 1280x720 client image the daily readers
     use.  Frames that cannot be normalized raise ``ValueError`` instead of
     writing an unknown picture.  ``directory`` is injectable for offline tests;
-    production uses ``reports/daily/diagnostics``.
+    production uses ``reports/daily/diagnostics``.  ``details`` is optional
+    recognizer evidence (for example, the last page seen by the training
+    flow); it is stored only in the JSON sidecar, never in the filename.
     """
     image = normalize_frame(frame)
     if image is None:
@@ -78,6 +81,15 @@ def save_failure_diagnostic(frame, section, *, code="", error="", directory=None
         "masks": list(DEFAULT_MASKS),
         "screenshot": target.name,
     }
+    if details is not None:
+        # Keep the sidecar JSON-safe even when a caller supplies values such
+        # as numpy integers from a recognizer; a details bug must not prevent
+        # the masked screenshot from being written.
+        try:
+            metadata["details"] = json.loads(
+                json.dumps(details, ensure_ascii=False, default=str))
+        except Exception as exc:
+            metadata["details_error"] = f"{type(exc).__name__}: {exc}"
     try:
         encoded.tofile(str(temporary_png))
         os.replace(temporary_png, target)
