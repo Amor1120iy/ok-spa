@@ -720,6 +720,17 @@ class TestHotelVision(unittest.TestCase):
         )
         self.assertEqual(vision.door_target(view), shop.center)
 
+    def test_supply_shop_fallback_can_be_disabled_while_approaching(self):
+        shop = OcrWord("补给商店", x=840, y=300, width=120, height=30)
+        battle = OcrWord("战斗", x=880, y=300, width=80, height=30)
+        shop_only = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+        self.assertEqual(vision.door_target(shop_only), shop.center)
+        self.assertIsNone(vision.door_target(shop_only, allow_supply=False))
+        both = StubView(locs={vision.DOOR_SEARCH: (shop, battle)})
+        self.assertEqual(
+            vision.door_target(both, allow_supply=False), battle.center,
+        )
+
     def test_elite_battle_door_label_is_still_accepted(self):
         elite = OcrWord("精英战斗", x=960, y=300, width=110, height=30)
         view = StubView(locs={vision.DOOR_SEARCH: (elite,)})
@@ -1332,6 +1343,113 @@ class TestHotelEngine(unittest.TestCase):
         )
         self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
         self.assertGreaterEqual(session.time - held_since["at"], 2.0)
+
+    def test_walk_to_battle_door_does_not_turn_back_to_nearby_supply_shop(self):
+        session = FakeSession()
+        held_since = {"at": None}
+
+        def supply_only_view():
+            view = room_view(1, 3, "I", prompt=False, doors=())
+            view.locs[vision.DOOR_SEARCH] = (
+                OcrWord("补给商店", x=1180, y=300, width=120, height=30),
+            )
+            return view
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                view = room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+                view.locs[vision.DOOR_SEARCH] = (
+                    OcrWord(
+                        "战斗", x=vision.DOOR_AIM_X - 40, y=300,
+                        width=80, height=30,
+                    ),
+                    OcrWord("补给商店", x=1180, y=300, width=120, height=30),
+                )
+                return view
+            if downs > ups:
+                if held_since["at"] is None:
+                    held_since["at"] = session.time
+                if session.time - held_since["at"] >= 2.0:
+                    return room_view(1, 3, "I", prompt=False, start=True)
+                return supply_only_view()
+            return room_view(1, 3, "I", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("press", "f")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertGreaterEqual(session.time - held_since["at"], 2.0)
+        combat.run.assert_called_once()
+
+    def test_room_battle_hint_scans_until_hourglass_prompt_appears(self):
+        session = FakeSession()
+
+        def reader(frame):
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns < 2:
+                return room_view(5, 12, "I", prompt=False, boss_hint=True)
+            return room_view(5, 12, "I", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"],
+            [("turn", hotel_engine.SEEK_TURN), ("turn", hotel_engine.SEEK_TURN)],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        self.assertEqual(result.actions, 0)
+        combat.run.assert_called_once()
+
+    def test_hourglass_search_times_out_and_saves_frame(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: room_view(
+                5, 12, "I", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 0.25,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("未找到沙漏的开启战斗提示", result.message)
+        self.assertEqual(session.saved, ["stop"])
+        turns = [a for a in session.actions if a[0] == "turn"]
+        self.assertTrue(turns)
+        self.assertEqual(set(turns), {("turn", hotel_engine.SEEK_TURN)})
+        self.assertEqual(result.actions, 0)
+        self.assertNotIn(("press", "f"), session.actions)
 
     def test_approach_scans_with_turns_after_first_hold_until_the_start_prompt(self):
         session = FakeSession()

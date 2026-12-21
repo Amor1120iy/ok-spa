@@ -535,8 +535,10 @@ def _door_key(text: str) -> str:
     )
 
 
-def _door_targets(view: FrameView) -> list[tuple[int, int]]:
-    """Find a battle door, falling back to a supply-shop door when needed."""
+def _door_targets(
+    view: FrameView, *, allow_supply: bool = True,
+) -> list[tuple[int, int]]:
+    """Find a battle door, optionally falling back to a supply shop."""
     battle: list[tuple[int, int]] = []
     supply: list[tuple[int, int]] = []
     search_words: list = []
@@ -548,7 +550,7 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
             key = _door_key(word.text)
             if key in _DOOR_NAMES:
                 target_list = battle
-            elif key in _SUPPLY_DOOR_NAMES:
+            elif allow_supply and key in _SUPPLY_DOOR_NAMES:
                 target_list = supply
             else:
                 continue
@@ -573,20 +575,24 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
             if not _door_label_allows(x, y, search_words):
                 continue
             battle.append((x, y))
-    found = battle if battle else supply
+    found = battle if battle else (supply if allow_supply else [])
     found.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
     return found
 
 
-def door_target(view: FrameView) -> tuple[int, int] | None:
+def door_target(
+    view: FrameView, *, allow_supply: bool = True,
+) -> tuple[int, int] | None:
     """Return the nearest recognized battle door centre, or ``None``.
 
     When several battle doors are visible the closest one to the aim point is
     chosen; an equal-distance tie deterministically prefers the leftmost door.
     If no battle door is visible, the nearest clearly labelled supply shop is
     used as a fallback so a room cannot dead-end on a missing battle label.
+    Callers that are already walking through a chosen battle doorway pass
+    ``allow_supply=False`` so a nearby shop sign cannot pull the walk back.
     """
-    targets = _door_targets(view)
+    targets = _door_targets(view, allow_supply=allow_supply)
     if not targets:
         return None
     return targets[0]

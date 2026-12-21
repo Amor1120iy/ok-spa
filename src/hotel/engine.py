@@ -59,6 +59,7 @@ DOOR_MEMORY_SECONDS = 1.5
 # the floating door label and the F prompt can be outside the current view.
 # Keep a bounded window for turn-scanning back onto the prompt.
 APPROACH_TIMEOUT_SECONDS = 30.0
+HOURGLASS_SEARCH_TIMEOUT_SECONDS = 30.0
 TURN_POLL_SECONDS = 0.08
 DOOR_GAIN_MIN = 0.03
 DOOR_GAIN_MAX = 0.8
@@ -158,6 +159,9 @@ class HotelEngine:
         self._door_seen_at = None
         self._approach_started_at = None
         self._approach_room = None
+        self._approach_supply = False
+        self._hourglass_room = None
+        self._hourglass_since = None
         self._door_gain = None
         self._door_turn_sample = None
 
@@ -313,7 +317,9 @@ class HotelEngine:
                     self._walk_stop_frame = frame
                     return ("start", None)
                 if not final:
-                    target = door_target(view)
+                    target = door_target(
+                        view, allow_supply=self._approach_supply,
+                    )
                     # Near the door the floating label disappears before the
                     # interaction prompt does.  That is expected: keep holding
                     # W until the room changes or the walk timeout expires.
@@ -362,6 +368,9 @@ class HotelEngine:
         self._door_seen_at = None
         self._approach_started_at = None
         self._approach_room = None
+        self._approach_supply = False
+        self._hourglass_room = None
+        self._hourglass_since = None
         self._door_turn_sample = None
 
     def _observe_room(self, room: tuple[int, int]) -> bool:
@@ -589,6 +598,30 @@ class HotelEngine:
                 if boss is not None:
                     return boss
                 return HotelAction("walk_final", "靠近最终目标", key="w")
+            # Later rooms ask the player to interact with the hourglass before
+            # the door-selection prompt returns.  Entering while the camera is
+            # still turning can leave the hourglass off-screen, so rotate until
+            # the F prompt is visible instead of waiting for a door label.
+            hint = view.text(vision.ROOM_START_HINT, scale=view.text_scale)
+            if "开启战斗" in hint and "选择一扇门" not in hint:
+                if self._hourglass_room != room:
+                    self._hourglass_room = room
+                    self._hourglass_since = now
+                    self._approach_started_at = None
+                    self._approach_room = None
+                    self._approach_supply = False
+                    self._door_x = None
+                    self._door_seen_at = None
+                    self._door_turn_sample = None
+                elif (
+                    self._hourglass_since is not None
+                    and now - self._hourglass_since >= HOURGLASS_SEARCH_TIMEOUT_SECONDS
+                ):
+                    return HotelAction(
+                        "stop",
+                        "进入房间后一直未找到沙漏的开启战斗提示，已停止并保留当前画面。",
+                    )
+                return HotelAction("turn", "转向寻找沙漏", key=SEEK_TURN)
             approaching = (
                 self._approach_started_at is not None
                 and self._approach_room == room
@@ -601,7 +634,18 @@ class HotelEngine:
                 )
             if not approaching and not room_prompt(view, room):
                 return None
-            target = door_target(view)
+            battle_target = door_target(view, allow_supply=False)
+            if battle_target is not None:
+                target = battle_target
+                self._approach_supply = False
+            elif approaching and not self._approach_supply:
+                # A supply shop beside the doorway must not pull the player
+                # back after a battle door has already been chosen.
+                target = None
+            else:
+                target = door_target(view)
+                if target is not None:
+                    self._approach_supply = True
             if target is not None:
                 x = target[0]
                 self._learn_door_gain(x, now)
