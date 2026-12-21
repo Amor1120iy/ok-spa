@@ -133,6 +133,7 @@ config = {
         ['src.tasks.AutoRedeemCodeTask', 'AutoRedeemCodeTask'],
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
+        ['src.tasks.DailyAssistanceTask', 'DailyAssistanceTask'],
     ],
     'trigger_tasks': [
         ['src.tasks.AutoLoginTask', 'AutoLoginTask'],  # 触发任务：识别到登录界面时点击屏幕进入游戏

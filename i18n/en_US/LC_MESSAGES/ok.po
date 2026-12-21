@@ -1833,3 +1833,27 @@ msgstr "≈ {span} stamina"
 
 msgid "Add an entry to see the stamina estimate."
 msgstr "Add an entry to see the stamina estimate."
+
+msgid "Daily Assistance"
+msgstr "Daily Assistance"
+
+msgid "Assistance Mode"
+msgstr "Assistance Mode"
+
+msgid "Monthly Card"
+msgstr "Monthly Card"
+
+msgid "Estate Dispatch"
+msgstr "Estate Dispatch"
+
+msgid "Activity Rewards"
+msgstr "Activity Rewards"
+
+msgid "Off"
+msgstr "Off"
+
+msgid "Unknown assistance mode."
+msgstr "Unknown assistance mode."
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."

@@ -1614,3 +1614,27 @@ msgstr "添加条目后显示预计精力。"
 
 msgid "添加条目后显示预计精力。"
 msgstr "Add an entry to see the stamina estimate."
+
+msgid "Daily Assistance"
+msgstr "日常补领"
+
+msgid "Assistance Mode"
+msgstr "补领模式"
+
+msgid "Monthly Card"
+msgstr "小月卡"
+
+msgid "Estate Dispatch"
+msgstr "地产派遣"
+
+msgid "Activity Rewards"
+msgstr "活跃度奖励"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Unknown assistance mode."
+msgstr "未知补领模式。"
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
