@@ -3,9 +3,11 @@
 The driver enters, registers, walks through battle doors, fights simplified
 combat, confirms the middle post-battle card, declines the stamina offer,
 closes the obtained-reward popup and exits through the settlement summary.
-Anything that is not positively recognised stops with a screenshot.  Every
-click or key press is confirmed on two consecutive fresh frames, and every W
-hold polls frames until its target changes or disappears.
+Anything that is not positively recognised stops with a screenshot.  Clicks,
+key presses and walks are confirmed on two consecutive fresh frames, while a
+reversible camera turn acts on one recognised frame and uses a proportional
+relative-mouse count.  Every W hold polls frames until its target changes or
+disappears.
 """
 from __future__ import annotations
 
@@ -52,6 +54,13 @@ TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 TIER_MISMATCH_FRAMES = 3
 DOOR_MEMORY_SECONDS = 1.5
 APPROACH_TIMEOUT_SECONDS = 15.0
+TURN_POLL_SECONDS = 0.08
+DOOR_GAIN_MIN = 0.03
+DOOR_GAIN_MAX = 0.8
+DOOR_GAIN_SMOOTHING = 0.5
+DOOR_TURN_SAMPLE_SECONDS = 6.0
+DOOR_TURN_SAMPLE_MIN_COUNTS = 100
+DOOR_TURN_SAMPLE_MIN_PIXELS = 6
 
 
 @dataclass(frozen=True)
@@ -129,6 +138,8 @@ class HotelEngine:
         self._door_seen_at = None
         self._approach_started_at = None
         self._approach_room = None
+        self._door_gain = None
+        self._door_turn_sample = None
 
     # ---- reporting -------------------------------------------------------
     def _info(self, label: str, message: str):
@@ -183,10 +194,26 @@ class HotelEngine:
         elif kind == "turn":
             if not action.key:
                 return self._stop("旅馆转向方向缺失，已停止")
-            turn_view(self.task, self.session, self.guard, action.key, feature="旅馆")
+            if action.step is None:
+                # A blind sweep changes the view without a known start/end
+                # position, so it cannot be used as a gain sample.
+                self._door_turn_sample = None
+            turn_view(
+                self.task, self.session, self.guard, action.key,
+                feature="旅馆", step=action.step,
+            )
         else:
             return self._stop("旅馆动作无法识别，已停止")
         now = self.clock()
+        if kind == "turn" and action.step is not None and self._door_x is not None:
+            pending = self._door_turn_sample
+            if pending is not None:
+                # The badge can blink out for a frame after a turn.  If the
+                # memory fallback sends another turn before it reappears, keep
+                # accumulating counts from the last observed badge position.
+                self._door_turn_sample = (pending[0], pending[1] + action.step, now)
+            else:
+                self._door_turn_sample = (self._door_x, action.step, now)
         if kind == "click":
             if self._pending_card_title is not None:
                 self._card_click_at = now
@@ -218,7 +245,7 @@ class HotelEngine:
         self._pending = None
         self._info("旅馆阶段", action.label)
         self._log(action.label)
-        self.session.sleep(ACTION_POLL_SECONDS)
+        self.session.sleep(TURN_POLL_SECONDS if kind == "turn" else ACTION_POLL_SECONDS)
         return None
 
     def _run_combat(self) -> HotelResult | None:
@@ -312,6 +339,7 @@ class HotelEngine:
         self._door_seen_at = None
         self._approach_started_at = None
         self._approach_room = None
+        self._door_turn_sample = None
 
     def _observe_room(self, room: tuple[int, int]) -> bool:
         """Track room progress; return False on a conflicting counter."""
@@ -367,6 +395,41 @@ class HotelEngine:
             return None
         self._pending_card_title = title
         return action
+
+    def _learn_door_gain(self, x: int, now: float):
+        """Measure pixels-per-count from the last proportional door turn."""
+        sample = self._door_turn_sample
+        if sample is None:
+            return
+        before_x, step, at = sample
+        self._door_turn_sample = None
+        if abs(step) < DOOR_TURN_SAMPLE_MIN_COUNTS:
+            return
+        if now - at > DOOR_TURN_SAMPLE_SECONDS:
+            return
+        delta = x - before_x
+        if abs(delta) < DOOR_TURN_SAMPLE_MIN_PIXELS or delta * step >= 0:
+            return
+        measured = abs(delta) / abs(step)
+        if not (DOOR_GAIN_MIN <= measured <= DOOR_GAIN_MAX):
+            return
+        if self._door_gain is None:
+            self._door_gain = measured
+        else:
+            self._door_gain = (
+                self._door_gain * (1.0 - DOOR_GAIN_SMOOTHING)
+                + measured * DOOR_GAIN_SMOOTHING
+            )
+
+    def _door_action(self, x: int, *, approaching: bool) -> HotelAction:
+        key, label, step = vision.door_turn(x, self._door_gain)
+        if key == "w":
+            return HotelAction(
+                "walk",
+                "继续靠近战斗门" if approaching else label,
+                key="w",
+            )
+        return HotelAction("turn", label, key=key, step=step)
 
     def _next_action(self, view: FrameView, frame) -> HotelAction | None:
         self._known_wait = False
@@ -497,30 +560,23 @@ class HotelEngine:
                 return None
             target = door_target(view)
             if target is not None:
-                self._door_x = target[0]
+                x = target[0]
+                self._learn_door_gain(x, now)
+                self._door_x = x
                 self._door_seen_at = now
-                key, label = door_direction(target[0])
-                if key == "w":
-                    return HotelAction(
-                        "walk",
-                        "继续靠近战斗门" if approaching else label,
-                        key="w",
-                    )
-                return HotelAction("turn", label, key=key)
+                return self._door_action(x, approaching=approaching)
             recent = (
                 self._door_x is not None
                 and self._door_seen_at is not None
                 and now - self._door_seen_at <= DOOR_MEMORY_SECONDS
             )
+            if recent and self._door_turn_sample is None:
+                return self._door_action(self._door_x, approaching=approaching)
             if recent:
-                key, label = door_direction(self._door_x)
-                if key == "w":
-                    return HotelAction(
-                        "walk",
-                        "继续靠近战斗门" if approaching else label,
-                        key="w",
-                    )
-                return HotelAction("turn", label, key=key)
+                # Wait for the post-turn frame to expose the badge before
+                # issuing another turn from stale coordinates.
+                self._known_wait = True
+                return None
             if approaching:
                 # Near the doorway both the floating label and its icon can
                 # fade before the interaction prompt appears.  Keep walking
@@ -636,14 +692,15 @@ class HotelEngine:
                 if result is not None:
                     return result
                 continue
-            if not _same_action(self._pending, action):
-                self._pending = action
-                self._unstable += 1
-                if self._unstable >= UNSTABLE_FRAME_LIMIT:
-                    return self._stop("连续多帧未确认同一旅馆操作，已停止（未发送猜测输入）。", frame)
-                self.session.sleep(ACTION_POLL_SECONDS)
-                continue
-            self._unstable = 0
+            if action.kind != "turn":
+                if not _same_action(self._pending, action):
+                    self._pending = action
+                    self._unstable += 1
+                    if self._unstable >= UNSTABLE_FRAME_LIMIT:
+                        return self._stop("连续多帧未确认同一旅馆操作，已停止（未发送猜测输入）。", frame)
+                    self.session.sleep(ACTION_POLL_SECONDS)
+                    continue
+                self._unstable = 0
             # A registration click is the commitment boundary.  Record its
             # target before the click so a duplicate frame cannot click again.
             if action.label.startswith("登记入住"):
