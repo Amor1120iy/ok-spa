@@ -69,6 +69,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             self.capture_failure(error, code="invalid_config")
             return False
         session = CoffeeSession(self)
+        budget = None
         try:
             budget = ClaimBudget(self.name, limit, CoffeeExit)
             budget.preflight()
@@ -78,7 +79,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             engine.run(mode)
             budget.check_complete()
         except NavigationError as exc:
-            message = str(exc)
+            message = budget.with_pending(str(exc)) if budget is not None else str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
@@ -87,7 +88,7 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             self.capture_failure(message, code="navigation_failed")
             return False
         except CoffeeExit as exc:
-            message = str(exc)
+            message = budget.with_pending(str(exc)) if budget is not None else str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
@@ -101,6 +102,8 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             logger.exception(exc)
             message = (f"Coffee Workshop stopped after {type(exc).__name__}; "
                        "check the game screen before retrying.")
+            if budget is not None:
+                message = budget.with_pending(message)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
