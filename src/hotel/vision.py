@@ -77,8 +77,11 @@ ROOM_HUD_MID = (50, 238, 370, 276)
 ROOM_PROMPT = (20, 280, 510, 335)
 ROOM_COUNTER = (49, 111, 160, 187)
 ROOM_START_HINT = (72, 287, 365, 328)
-DOOR_SEARCH = (320, 140, 1880, 500)
-DOOR_SEARCH_NARROW = (350, 120, 1550, 500)
+# The floating badge can sit high in the frame when the player is close to a
+# door; template 41 has the battle icon around y=90 and its label around y=124.
+# Keep the search area above the old 140px line so those doors are not missed.
+DOOR_SEARCH = (320, 40, 1880, 500)
+DOOR_SEARCH_NARROW = (350, 40, 1550, 500)
 MODAL_TITLE = (466, 262, 626, 326)
 FAILURE_TITLE = (815, 207, 1104, 279)
 SUMMARY_TITLE = (835, 29, 1078, 86)
@@ -495,7 +498,7 @@ def _door_icon_targets(view: FrameView) -> list[tuple[int, int]]:
                 cx, cy = centroids[index]
                 px = left + int(round((cx + (width - 1) / 2) / factor))
                 py = top + int(round((cy + (height - 1) / 2) / factor))
-                if not (400 <= px <= 1780 and 145 <= py <= 500):
+                if not (400 <= px <= 1780 and 60 <= py <= 500):
                     continue
                 row = min(max(int(round(cy)), 0),
                           response.shape[0] - 1)
@@ -557,7 +560,7 @@ def _door_targets(
             x, y = word.center
             if not (20 <= word.width <= 130 and 10 <= word.height <= 60):
                 continue
-            if not (400 <= x <= 1780 and 145 <= word.y <= 440):
+            if not (400 <= x <= 1780 and 60 <= word.y <= 440):
                 continue
             if not any(
                 abs(x - ux) <= 12 and abs(y - uy) <= 15

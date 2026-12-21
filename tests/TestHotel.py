@@ -675,11 +675,32 @@ class TestHotelVision(unittest.TestCase):
         self.assertEqual(frame.shape[:2], (1080, 1920))
         return frame
 
+    def _top_door_template_frame(self):
+        path = Path(__file__).resolve().parent / "images" / "hotel_door_41_top.png"
+        crop = cv2.imread(str(path))
+        self.assertIsNotNone(crop)
+        self.assertEqual(crop.shape[:2], (150, 170))
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        frame[40:190, 760:930] = crop
+        return frame
+
     def test_door_icon_template_finds_the_battle_door_without_ocr_label(self):
         target = vision.door_target(StubView(frame=self._door_template_frame()))
         self.assertIsNotNone(target)
         self.assertLessEqual(abs(target[0] - 916), 6)
         self.assertLessEqual(abs(target[1] - 348), 6)
+
+    def test_door_target_accepts_battle_label_high_in_the_frame(self):
+        label = OcrWord("战斗", 812, 121, 58, 36)
+        view = StubView(locs={vision.DOOR_SEARCH: (label,)})
+        self.assertEqual(vision.door_target(view), label.center)
+
+    def test_door_icon_template_finds_top_battle_door_from_template_41(self):
+        view = StubView(frame=self._top_door_template_frame())
+        target = vision.door_target(view)
+        self.assertIsNotNone(target)
+        self.assertLessEqual(abs(target[0] - 839), 6)
+        self.assertLessEqual(abs(target[1] - 90), 6)
 
     def test_door_icon_template_does_not_override_excluded_door_label(self):
         event_label = OcrWord("随机事件", x=850, y=360, width=130, height=30)
