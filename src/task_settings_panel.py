@@ -180,8 +180,8 @@ TASK_SETTINGS: dict[str, dict] = {
         "note_en": "Running the shop consumes service opportunities. A zero claim limit stops before collecting rewards.",
     },
     "AutoHotelTask": {
-        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住，逐房间战斗并完成免费结算退出。",
-        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty, clears the rooms in simplified combat, and exits through the free settlement flow.",
+        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住（空队伍时自动应用推荐搭档），逐房间战斗并完成免费结算退出。",
+        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty (applying a recommended party when the lineup is empty), clears the rooms in simplified combat, and exits through the free settlement flow.",
         "fields": (
             _field(
                 "Difficulty", "目标难度", "Target difficulty", kind="enum",
@@ -196,8 +196,8 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_en="How many tiers below the highest unlocked difficulty to choose for One Below Highest.",
             ),
         ),
-        "note_zh": "启动后会实际开战、在战后选卡时确认中间一张、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。遇到特殊页面、难度不明、战斗失败或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
-        "note_en": "Starting the task really starts fights, confirms the middle card whenever a post-battle selection appears, closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It stops and saves a screenshot on special pages, unclear difficulty, battle failure, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
+        "note_zh": "启动后会实际开战、在战后选卡时确认中间一张、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。只有四个队伍槽位都确认是空位且能看到「推荐搭档」时才会启用推荐阵容，其他情况不改动阵容并停下。遇到特殊页面、难度不明、战斗失败或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
+        "note_en": "Starting the task really starts fights, confirms the middle card whenever a post-battle selection appears, closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It uses a recommended party only when all four party slots are confirmed empty and 推荐搭档 is visible; otherwise it leaves the party unchanged and stops. It stops and saves a screenshot on special pages, unclear difficulty, battle failure, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",
