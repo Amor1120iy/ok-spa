@@ -1664,3 +1664,12 @@ msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确�
 
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "领奖次数上限必须是 0 至 99 的整数。"
+
+msgid "Partner Gift Plan"
+msgstr "同谋赠礼计划"
+
+msgid "Send Partner Gifts"
+msgstr "同谋赠礼"
+
+msgid "Configure recipients and gift limits in Daily Tasks."
+msgstr "在日常任务中设置收礼人和赠礼上限。"
