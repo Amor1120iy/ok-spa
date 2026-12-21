@@ -17,7 +17,15 @@ import numpy as np
 HOTEL = "希尔伯特旅馆"
 LAYER = "辉煌岁月层级"
 TIERS = ("I", "II", "III", "IV", "V")
-SLOT_CENTERS = (99, 383, 666, 949, 1232)
+# Difficulty tabs run left-to-right across the bottom bar.  These are
+# centres on the 1920x1080 reference frame.
+DIFFICULTY_CENTERS = (165, 450, 735, 1020, 1305)
+DIFFICULTY_Y = 981
+PARTY_CENTERS = (1489, 1608, 1705, 1806)
+RECOMMENDED_TAB_POINT = (1778, 810)
+RECOMMENDED_TAB_BOX = (1680, 760, 1900, 870)
+RECOMMENDED_ACTIONS = (1060, 330, 1370, 780)
+REGISTER_BUTTON_CLICK = (1640, 989)
 TIER_MODES = ("lowest", "highest", "highest_minus_1")
 
 # Page layout on the 1920x1080 reference frame.
@@ -208,11 +216,57 @@ def target_tier(mode: str, highest: str | None, offset: int = 1) -> str | None:
     return None
 
 
-def _slot_open(frame, center: int) -> bool:
-    """A readable bright badge and name; dim locked slots are not available."""
-    badge = frame[940:994, center - 26:center + 26, :3].min(axis=2)
-    name = frame[969:996, center + 28:center + 115, :3].min(axis=2)
-    return int((badge > 170).sum()) >= 165 and int((name > 155).sum()) >= 160
+def _difficulty_available(frame, center: int) -> bool:
+    """A difficulty tab is available only when its tab light is visible.
+
+    Locked tabs replace the caption with a dim padlock; OCR can drop the
+    caption (and confuses II with III), so the tab brightness decides.
+    """
+    patch = frame[940:1015, center - 90:center + 90, :3]
+    return int((patch.min(axis=2) > 160).sum()) >= 100
+
+
+def _selected_difficulty(frame, available: list[str]) -> str | None:
+    """Read the selected tab from its under-tab glow, not from ambiguous OCR."""
+    if not available:
+        return None
+    glows = []
+    for tier in available:
+        center = DIFFICULTY_CENTERS[TIERS.index(tier)]
+        glows.append(float(frame[1005:1019, center - 12:center + 18].mean()))
+    order = sorted(range(len(available)), key=lambda index: glows[index], reverse=True)
+    if len(order) > 1 and glows[order[0]] - glows[order[1]] < 8.0:
+        return None
+    return available[order[0]]
+
+
+def _plus_template(size: int) -> np.ndarray:
+    template = np.zeros((size, size), dtype=np.uint8)
+    middle = size // 2
+    width = max(2, size // 9)
+    template[middle - width:middle + width + 1, :] = 255
+    template[:, middle - width:middle + width + 1] = 255
+    return template
+
+
+def _empty_party(frame) -> bool:
+    """Return True only when all four party slots clearly show a white plus."""
+    for center in PARTY_CENTERS:
+        area = frame[860:920, center - 36:center + 36, :3]
+        if area.shape[:2] != (60, 72):
+            return False
+        gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY)
+        score = max(
+            cv2.minMaxLoc(cv2.matchTemplate(gray, _plus_template(size), cv2.TM_CCOEFF_NORMED))[1]
+            for size in (24, 28, 32)
+        )
+        if score < .68:
+            return False
+    return True
+
+
+def _recommended_tab_visible(view: FrameView) -> bool:
+    return "推荐搭档" in view.words(RECOMMENDED_TAB_BOX, scale=2)
 
 
 def registration_action(
@@ -225,21 +279,19 @@ def registration_action(
     frame = view.frame
     if HOTEL not in view.text(HEADER, scale=view.text_scale):
         return None
-    if view.text(REGISTER_TITLE, scale=view.text_scale) != LAYER:
+    if LAYER not in view.text(REGISTER_TITLE, scale=view.text_scale):
         return None
 
     available: list[str] = []
-    for tier, x in zip(TIERS, SLOT_CENTERS):
-        slot_words = view.words((x - 100, 930, x + 160, 1020), scale=2)
-        if tier in slot_words and _slot_open(frame, x):
+    for tier, center in zip(TIERS, DIFFICULTY_CENTERS):
+        if _difficulty_available(frame, center):
             available.append(tier)
     # Slots must be a contiguous unlocked prefix; never infer from a gap.
     if not available or available != list(TIERS[:len(available)]):
         return None
-    selected = view.text(REGISTER_DIFFICULTY, scale=view.text_scale)
-    if selected not in ("难度" + tier for tier in available):
+    selected_tier = _selected_difficulty(frame, available)
+    if selected_tier is None:
         return None
-    selected_tier = selected[2:]
     highest = available[-1]
     wanted = target_tier(mode, highest, offset)
     if wanted is None:
@@ -247,12 +299,22 @@ def registration_action(
     if wanted != selected_tier:
         index = TIERS.index(wanted)
         return HotelAction(
-            "click", f"选择难度 {wanted}", (SLOT_CENTERS[index] + 17, 959),
+            "click", f"选择难度 {wanted}",
+            (DIFFICULTY_CENTERS[index], DIFFICULTY_Y),
             tier=wanted,
         )
 
-    button = view.text(REGISTER_BUTTON, scale=view.text_scale)
-    if button != "登记入住":
+    # Scale 2 is more reliable than scale 3 for this compact gold button.
+    # Match the caption inside the crop so a stray OCR fragment cannot hide it.
+    button = ""
+    for scale in (2, view.text_scale):
+        text = view.text(REGISTER_BUTTON, scale=scale)
+        button = next(
+            (name for name in ("登记入住", "配置阵容") if name in text), "",
+        )
+        if button:
+            break
+    if not button:
         return None
     # The gold button has an animation; verify bright wings on both sides
     # instead of trusting OCR alone.
@@ -261,7 +323,36 @@ def registration_action(
         patch = frame[t:b, l:r, :3]
         if (patch.min(axis=2) > 116).mean() < .70 or patch[:, :, 1].mean() < 160:
             return None
-    return HotelAction("click", f"登记入住难度{wanted}", (1518, 988), tier=wanted)
+    if button == "配置阵容":
+        if not _empty_party(frame):
+            return HotelAction(
+                "stop",
+                "旅馆阵容需要配置，但已有角色或无法确认四个槽位，"
+                "已停止并保留原阵容（未入住）。",
+            )
+        if not _recommended_tab_visible(view):
+            return HotelAction(
+                "stop",
+                "旅馆阵容为空，但未确认推荐搭档入口，已停止（未入住）。",
+            )
+        return HotelAction(
+            "click", "打开推荐搭档", RECOMMENDED_TAB_POINT, tier=wanted,
+        )
+    return HotelAction(
+        "click", f"登记入住难度{wanted}", REGISTER_BUTTON_CLICK, tier=wanted,
+    )
+
+
+def recommended_team_action(view: FrameView) -> HotelAction | None:
+    """Choose the first enabled recommended team, if that list is open."""
+    words = [
+        word for word in view.locate(RECOMMENDED_ACTIONS, scale=2)
+        if word.text == "应用"
+    ]
+    if not words:
+        return None
+    word = min(words, key=lambda item: (item.y, item.x))
+    return HotelAction("click", "应用推荐搭档", word.center)
 
 
 def _door_targets(view: FrameView) -> list[tuple[int, int]]:
