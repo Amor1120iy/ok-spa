@@ -196,6 +196,7 @@ class TestAutoCardGameTask(unittest.TestCase):
     def test_passes_enabled_rewards_and_handles_normal_status(self):
         task = self.make_task()
         task.config["Claim Rewards"] = True
+        task.config["Reward Claim Limit"] = 1
         with patch("src.tasks.AutoCardGameTask.CardSession"), \
                 patch("src.tasks.AutoCardGameTask.ensure_ready"), \
                 patch("src.tasks.AutoCardGameTask.CardGameRunner") as runner_cls:

@@ -1,8 +1,10 @@
 # Coffee Workshop
 
+Set `Reward Claim Limit` to 0–99 per run. The default of zero stops Coffee before claiming and skips Redvine claims. Redvine also requires `Claim Rewards`. This counts claims, without capping entry costs or unit prices. An unresolved [pending charge](daily.md#pending-charges) blocks further claims and training until manually reviewed in Auto Training. Tested offline only.
+
 Coffee Workshop automates service at the café: it reads customer orders, prepares and delivers drinks, plays heat and milk-foam minigames when needed, and completes settlement and reward collection.
 
-Start the task from the open world or main menu and it navigates to the Coffee Workshop entrance and enters the service screen; if you are already inside, it starts directly. Once started, it consumes actual service opportunities and claims rewards, but **never buys stamina or refills it**.
+Start the task from the open world or main menu and it navigates to the Coffee Workshop entrance and enters the service screen; if you are already inside, it starts directly. Once started, it consumes actual service opportunities and claims rewards within the configured limit, but **never buys stamina or refills it**.
 
 ## Before starting
 

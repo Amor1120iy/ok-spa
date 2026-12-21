@@ -19,6 +19,8 @@ One-time tasks never start just because the app is open. Daily steps are started
 | [Coffee Workshop](coffee.md) | Open world, main menu, or already inside the Coffee Workshop service screen | Navigates to the entrance and presses F to enter (or starts directly when already inside), serves customers, prepares drinks, and handles minigames in Daily, Fast, or Peak mode |
 | [Redvine Card Game](cardgame.md) | Open world, main menu, or already inside the Redvine Card Game screen | Navigates to the entrance (or starts directly and resumes progress when already inside), reads your hand, plays cards, discards, handles in-game shop trades, and settles. Reward claiming is off by default; enabling Claim Rewards costs 5 travel passes per claim |
 | [Auto Redeem Codes](redeem.md) | Any game screen; start it manually | Presses Esc back to a recognized screen, then follows Settings > Account and clicks 前往 (Go) on the Redemption Code row. Enters and submits each active online code, four built-in codes, and any custom codes, verifying the field text before confirming. See [Auto Redeem Codes details](redeem.md) |
+Coffee and Redvine each have a `Reward Claim Limit` of zero by default. Redvine also requires `Claim Rewards`.
+
 
 ## Combat Assistance {#combat-assistance}
 

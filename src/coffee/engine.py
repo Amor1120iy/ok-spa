@@ -77,6 +77,7 @@ class CoffeeEngine:
 
     def __init__(self, session):
         self.session = session
+        self.claim_budget = None
         self._frame = None
         self._match_cache = {}
 
@@ -507,7 +508,10 @@ class CoffeeEngine:
             self._log(
                 "领取奖励，第", state.rounds if state.peak else state.fast_runs, "局"
             )
-            s.click(1298, 988)
+            if self.claim_budget is None:
+                s.click(1298, 988)
+            else:
+                self.claim_budget.dispatch(lambda: s.click(1298, 988), level=state.target, peak=state.peak, fast=state.fast)
             state.stage = "claim"
             state.claim_at = state.last = clock()
             s.sleep(0.75)
@@ -537,6 +541,13 @@ class CoffeeEngine:
             ):
                 return _CONTINUE
             self._save(a, "received")
+            if self.claim_budget:
+                if self._match(a, "claim") > 0.75 or self._match(a, "claim3") > 0.75:
+                    raise CoffeeExit("领奖页仍可见，请核对待核记录")
+                self.claim_budget.received()
+                if not self.claim_budget.remaining:
+                    self._log("已达到本次领奖次数上限")
+                    return True
             state.claims += 1
             state.fails = state.retries = state.ops = 0
             self._log(f"已领取，累计 {state.claims} 次")
@@ -582,7 +593,10 @@ class CoffeeEngine:
             state.planned.clear()
             self._log("领取第", state.target + 1, "关奖励")
             self._save(a, "reward")
-            s.click(1205, 990)
+            if self.claim_budget is None:
+                s.click(1205, 990)
+            else:
+                self.claim_budget.dispatch(lambda: s.click(1205, 990), level=state.target, peak=state.peak, fast=state.fast)
             state.claimed.add(state.target)
             state.stage = "claim"
             s.sleep(0.6)
@@ -599,6 +613,13 @@ class CoffeeEngine:
             if self._match(a, "exit") < 0.8 or self._match(a, "again") < 0.78:
                 return _CONTINUE
             self._save(a, "received")
+            if self.claim_budget:
+                if self._match(a, "claim") > 0.75 or self._match(a, "claim3") > 0.75:
+                    raise CoffeeExit("领奖页仍可见，请核对待核记录")
+                self.claim_budget.received()
+                if not self.claim_budget.remaining:
+                    self._log("已达到本次领奖次数上限")
+                    return True
             self._log("已领取，退出结算")
             s.click(705, 990)
             state.target = None

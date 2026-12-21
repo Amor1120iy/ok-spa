@@ -267,6 +267,7 @@ class CardGameRunner:
                 raise ValueError(f"{name} must be a finite number >= {minimum}")
 
         self.session = session
+        self.claim_budget = None
         self.rewards = bool(rewards)
         self.mode = mode
         self.pilot_idle_timeout = float(pilot_idle_timeout)
@@ -714,6 +715,14 @@ class CardGameRunner:
             self._campaign_click(cancel["cx"], cancel["cy"], 2)
             self._log("取消补充，不购买")
             return None
+        if self.claim_budget and self.claim_budget.pending:
+            if not (state["tried"] and _btn(ls, "重新挑战") and _btn(ls, "退出")
+                    and "领取奖励" not in t):
+                raise _Stop("领奖结果不明，请检查待核记录")
+            try:
+                self.claim_budget.received()
+            except CardGameExit as exc:
+                raise _Stop(str(exc)) from exc
         if "红藤尽头" in t and _btn(ls, "结算"):
             self._log("通关，点结算")
             state["last"] = "win"
@@ -736,7 +745,19 @@ class CardGameRunner:
             if self.rewards and not state["tried"] and (energy is None or energy >= 5):
                 state["tried"] = True
                 self._log("尝试领取奖励，行程", energy)
-                self._campaign_click(reward["cx"], reward["cy"], 5)
+                if self.claim_budget is None:
+                    self._campaign_click(reward["cx"], reward["cy"], 5)
+                else:
+                    if energy is None:
+                        raise _Stop("无法核对行程，已停止")
+                    try:
+                        self.claim_budget.dispatch(
+                            lambda: self._campaign_click(reward["cx"], reward["cy"], 5),
+                            travel_passes=5, balance=energy,
+                        )
+                    except CardGameExit as exc:
+                        raise _Stop(str(exc)) from exc
+                    self.rewards = self.claim_budget.remaining > 0
                 return None
             if self.mode == "single" and lost:
                 return "single_done"
