@@ -250,11 +250,79 @@ class ConfigAndStateTests(RunnerTestBase):
 
 
 class CampaignSafetyTests(RunnerTestBase):
+    def test_stuck_loss_cannot_cycle_between_claim_and_retry(self):
+        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989),
+                         L("重新挑战", 700, 900), L("竞秘失败"), L("5/300", 1600, 80)])
+        runner = self.new_runner(rewards=True, mode="campaign", max_losses=5)
+        with self.assertRaises(CardGameExit):
+            runner.run()
+        self.assertEqual(self.s.clicks, [(840.0, 760.0, 0.0)])
+        self.assertIn("过场未确认", self.s.texts())
+        self.assertTrue(self.s.saves)
+        with self.assertRaises(CardGameExit):
+            runner._click(700, 900)
+        self.assertEqual(len(self.s.clicks), 1)
+
     def test_unreadable_balance_skips_without_claiming(self):
         self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
-        self.assertEqual(self.new_runner(rewards=True, mode="single").run(), "single_done")
+        runner = self.new_runner(rewards=True, mode="single")
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            runner.run()
+        self.assertIsNotNone(runner._unconfirmed)
+        self.assertEqual(self.s.sleeps, [0.12] * 19)
         self.assertEqual(self.s.clicks, [(706.0, 989.0, 0.0)])
         self.assertIsNone(CardGameRunner._stamina([L("20/300", 1600, 80), L("2/300", 1600, 80)]))
+
+    def test_balance_must_stay_stable_until_claim(self):
+        for values in ([], ["4/300"], ["5/300", "4/300"], ["6/300"]):
+            with self.subTest(values=values):
+                base = [L("领取奖励", 840, 760), L("跳过", 706, 989)]
+                pages = [base + [L("5/300", 1600, 80)], base + [L(v, 1600, 80) for v in values]]
+                self.s.ocr_handler = lambda _: pages.pop(0)
+                with self.assertRaisesRegex(CardGameExit, "行程读数变化"):
+                    self.new_runner(rewards=True).run()
+                self.assertEqual(self.s.clicks, [])
+
+    def test_loading_then_missing_label_does_not_authorize_retry(self):
+        self.s.set_page([L("挑战", *FIX["挑战"])], click_transition(page([L("加载中")])))
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            self.new_runner().run()
+        self.assertEqual(len(self.s.clicks), 1)
+
+    def test_control_reappearing_after_deadline_cannot_authorize_retry(self):
+        start = [L("开始竞秘", 1500, 900)]
+        self.s.ocr_handler = lambda _: [] if self.s.clicks and self.s.clock <= .12 else start
+        runner = self.new_runner()
+        runner._look()
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            runner._campaign_click(*FIX["开始竞秘"], wait=.1, action="开始竞秘", retry=True)
+        self.assertEqual(len(self.s.clicks), 1)
+
+    def test_start_retry_uses_actual_label_and_not_nearest_text(self):
+        self.s.set_page([L("开始竞秘", 1500, 900), L("其他", *FIX["开始竞秘"])])
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            self.new_runner().run()
+        self.assertEqual([c[:2] for c in self.s.clicks], [FIX["开始竞秘"]] * 2)
+
+    def test_no_retry_after_control_moves_or_purchase_prompt_appears(self):
+        for changed in ([L("挑战", 100, 100)], [L("挑战", *FIX["挑战"]), L("购买")]):
+            session = FakeSession(state_dir=self.tmp)
+            session.set_page([L("挑战", *FIX["挑战"])], click_transition(page(changed)))
+            with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+                CardGameRunner(session).run()
+            self.assertEqual(len(session.clicks), 1)
+
+    def test_unconfirmed_survives_reset_and_cannot_be_overwritten(self):
+        runner = self.new_runner([L("领取奖励", 840, 760), L("跳过", 706, 989)])
+        runner._look()
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            runner._campaign_click(840, 760, action="领取奖励", retry=True)
+        previous = runner._unconfirmed
+        runner._new_run()
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            runner._campaign_click(706, 989, action="跳过")
+        self.assertIs(runner._unconfirmed, previous)
+        self.assertEqual(len(self.s.clicks), 1)
 
     def test_stuck_continue_retries_only_once(self):
         self.s.set_page([L("点击空白处继续", *FIX["继续"])])
@@ -269,14 +337,15 @@ class CampaignSafetyTests(RunnerTestBase):
         self.assertEqual(len(self.s.clicks), 1)
 
     def test_rewards_false_skips_claim_and_single_ends_after_skip(self):
-        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
+        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)],
+                        click_transition(page([L("重新挑战"), L("退出")])))
         r = self.new_runner(rewards=False, mode="single")
         self.assertEqual(r.run(), "single_done")
         self.assertEqual(self.s.clicks, [(706.0, 989.0, 0.0)])
         self.assertIn("跳过领奖", self.s.texts())
         self.assertNotIn((840.0, 760.0, 0.0), self.s.clicks)
-        # A page that never changes gets the full conservative timeout.
-        self.assertEqual(self.s.sleeps, [0.12] * 19)
+        self.assertEqual(self.s.sleeps, [0.12] * 2)
+        self.assertIsNone(r._unconfirmed)
 
     def test_rewards_true_claims_once_then_single_returns_after_settlement(self):
         after_claim = page([L("重新挑战", 700, 900), L("退出", 900, 900)])
@@ -286,8 +355,8 @@ class CampaignSafetyTests(RunnerTestBase):
         r = self.new_runner(rewards=True, mode="single")
         self.assertEqual(r.run(), "single_done")
         self.assertEqual(self.s.clicks, [(840.0, 760.0, 0.0)])
-        # Twice seeing the clicked control gone is enough to proceed.
-        self.assertEqual(self.s.sleeps, [0.12, 0.12])
+        # One preflight balance check and two receipt frames.
+        self.assertEqual(self.s.sleeps, [0.12] * 3)
         self.assertIn("尝试领取奖励", self.s.texts())
         self.assertEqual(self.s.unexpected, [])
 
@@ -311,7 +380,7 @@ class CampaignSafetyTests(RunnerTestBase):
             L("领取奖励", 840, 760), L("跳过", 706, 989),
             L("5/300", 1600, 80),
         ])
-        done = page([L("不应读取", 10, 10)])
+        done = page([L("重新挑战"), L("退出")])
 
         def on_click(fake, x, y):
             if (x, y) == (840.0, 760.0):
@@ -338,7 +407,7 @@ class CampaignSafetyTests(RunnerTestBase):
         self.assertFalse(any((x, y) == (700.0, 900.0) for x, y, _ in self.s.clicks))
         # Both the reward popup and its cancel transition are observed before
         # the old timeout budget, so no blind animation delay is needed.
-        self.assertEqual(self.s.sleeps, [0.12] * 6)
+        self.assertEqual(self.s.sleeps, [0.12] * 7)
 
     def test_refill_popup_without_cancel_stops_and_clicks_nothing(self):
         for words in (
@@ -357,7 +426,7 @@ class CampaignSafetyTests(RunnerTestBase):
     def test_tried_refill_popup_after_reward_only_cancels(self):
         popup = page([L("购买", 960, 400), L("取消", 788, 763), L("确认", 700, 900)])
         reward_page = page([L("领取奖励", 840, 760), L("跳过", 706, 989), L("5/300", 1600, 80)])
-        done = page([L("不应读取", 10, 10)])
+        done = page([L("重新挑战"), L("退出")])
 
         def on_click(fake, x, y):
             if (x, y) == (840.0, 760.0):
@@ -454,11 +523,12 @@ class ExceptionAndRetryTests(RunnerTestBase):
 
     def test_transient_focus_error_retries_then_handles_page(self):
         self.s.screen_script = [CardGameExit("鼠标被占用"), CardGameExit("窗口未激活")]
-        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
+        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)],
+                        click_transition(page([L("重新挑战"), L("退出")])))
         r = self.new_runner(mode="single")
         self.assertEqual(r.run(), "single_done")
         self.assertEqual(self.s.clicks, [(706.0, 989.0, 0.0)])
-        self.assertEqual(self.s.sleeps, [1.5, 1.5] + [0.12] * 19)
+        self.assertEqual(self.s.sleeps, [1.5, 1.5] + [0.12] * 2)
         self.assertTrue(any("重试" in log for log in self.s.logs))
 
     def test_transient_focus_errors_stop_after_limit(self):
@@ -598,12 +668,8 @@ class CharacterSwitchTests(RunnerTestBase):
         self.assertIs(r.st["no_face"], True)
         self.assertEqual(r.st["levels"], {})
         self.assertEqual(r.st["knowers"], [])
-        # The start button's OCR centre is farther from the fixed click point
-        # than the local hit radius, so that click conservatively uses the full
-        # wait budget instead of guessing that the control disappeared.
-        self.assertAlmostEqual(self.s.sleeps[0], 0.12)
-        self.assertAlmostEqual(self.s.sleeps[1], 0.12)
-        self.assertAlmostEqual(self.s.sleeps[2], 3.3)
+        # Start is identified by the branch label despite its offset.
+        self.assertEqual(self.s.sleeps[:4], [0.12] * 4)
         with open(r.state_path, encoding="utf-8") as f:
             self.assertIs(json.load(f)["no_face"], True)
 
@@ -1510,27 +1576,27 @@ class AdaptiveWaitTests(RunnerTestBase):
         old_page = page([L("挑战", 1600, 900)])
         self.s.set_page(old_page)
         r._look()
-        new_lines = [L("加载中", 960, 500)]
+        new_lines = [L("开始竞秘", 1500, 900)]
         answers = [new_lines, old_page["lines"], new_lines, new_lines]
         self.s.ocr_handler = lambda frame: answers.pop(0)
         self.s.sleeps.clear()
 
-        r._campaign_click(1600, 900, wait=5)
+        r._campaign_click(1600, 900, wait=5, action="挑战")
 
         self.assertEqual(self.s.sleeps, [0.12] * 4)
         self.assertEqual(self.s.clicks, [(1600.0, 900.0, 0.0)])
         self.assertEqual(r._look(), new_lines)
 
-    def test_campaign_click_with_unreadable_baseline_keeps_full_wait(self):
+    def test_campaign_click_without_expected_label_stops_before_input(self):
         r = self.new_runner(mode="campaign")
         self.s.set_page([L("跳过", 706, 989)])
         r._look()
         self.s.sleeps.clear()
 
-        r._campaign_click(800, 900, wait=4)
-
-        self.assertEqual(self.s.sleeps, [2.2])
-        self.assertEqual(self.s.clicks, [(800.0, 900.0, 0.0)])
+        with self.assertRaisesRegex(CardGameExit, "未识别操作目标"):
+            r._campaign_click(800, 900, wait=4, action="挑战", retry=True)
+        self.assertEqual(self.s.sleeps, [])
+        self.assertEqual(self.s.clicks, [])
 
     def test_campaign_click_does_not_trust_a_missing_label_alone(self):
         r = self.new_runner(mode="campaign")
@@ -1541,7 +1607,8 @@ class AdaptiveWaitTests(RunnerTestBase):
         r._look()
         self.s.sleeps.clear()
 
-        r._campaign_click(1600, 900, wait=2)
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            r._campaign_click(1600, 900, wait=2, action="挑战", retry=True)
 
         # No new page text appeared: an OCR-dropped button could still be the
         # old screen, so keep polling for the original 1.1 s timeout window.
