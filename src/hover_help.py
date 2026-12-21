@@ -2,9 +2,11 @@
 
 The text stays on the original labels so translations, tests, and any future
 copy changes keep a single source. The installed controller draws the
-theme-aware card only while the pointer is over a help icon in task settings or
-global settings. Navigation entries and task-list rows keep their native Qt
-tooltips; task and tab introductions remain ordinary visible caption text.
+theme-aware card only while the pointer is over a question-mark ``HelpCue``.
+Buttons, inputs, rows, navigation entries, and task-list rows never open this
+card, even when they carry explanatory text; Qt may still show its own
+click-through tooltip for those widgets. Task and tab introductions remain
+ordinary visible caption text.
 """
 from __future__ import annotations
 
@@ -126,42 +128,6 @@ def move_description_to_hover(row, *extra: object) -> str:
     if description and label is not None:
         label.hide()
     return text
-
-
-def _uses_native_tooltip(widget: QWidget) -> bool:
-    """Whether the hover-card controller must leave this widget alone.
-
-    Chrome uses Qt's own tooltips. ``_ok_no_hover_help`` marks a direct-action
-    control that should stay silent on hover even when an ancestor happens to
-    carry an informational tooltip.
-    """
-    from ok.ui.qt.kit.navigation import NavItem
-    from ok.ui.qt.tasks.tasks_page import TaskRow
-
-    current = widget
-    while current is not None:
-        if (
-            isinstance(current, (NavItem, TaskRow))
-            or getattr(current, "_ok_native_tooltip", False)
-            or getattr(current, "_ok_no_hover_help", False)
-        ):
-            return True
-        current = current.parentWidget()
-    # Qt also sends Enter to the ancestor frame when the pointer moves onto
-    # a child. A parent with an informational tooltip must not turn that into
-    # a card while the pointer is actually over a silent direct-action child.
-    try:
-        child = widget.childAt(widget.mapFromGlobal(QCursor.pos()))
-        while child is not None and child is not widget:
-            if (
-                getattr(child, "_ok_native_tooltip", False)
-                or getattr(child, "_ok_no_hover_help", False)
-            ):
-                return True
-            child = child.parentWidget()
-    except (AttributeError, RuntimeError):
-        pass
-    return False
 
 
 def _mix(first: QColor, second: QColor, amount: float) -> QColor:
@@ -635,18 +601,16 @@ class HoverHelpController(QObject):
             return False
 
     def _resolve(self, widget) -> tuple[QWidget, str] | None:
-        if _uses_native_tooltip(widget):
+        # Only a question-mark cue may open the interactive card. Direct
+        # controls keep Qt's own tooltip (or none at all), so hovering or
+        # crossing a button can never place an interactive popup over it.
+        if not isinstance(widget, HelpCue):
             return None
-        current = widget
-        while current is not None and current is not self.popup:
-            try:
-                text = current.toolTip().strip()
-                if text:
-                    return current, text
-                current = current.parentWidget()
-            except (AttributeError, RuntimeError):
-                return None
-        return None
+        try:
+            text = widget.toolTip().strip()
+        except RuntimeError:
+            return None
+        return (widget, text) if text else None
 
     def _start_show(self, target: QWidget, text: str, *, keyboard: bool) -> None:
         self._stop_timers()

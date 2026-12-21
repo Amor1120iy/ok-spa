@@ -101,6 +101,12 @@ _COFFEE_MODE_OPTIONS = (
     ("Peak", "高峰模式", "Peak"),
 )
 
+_HOTEL_DIFFICULTY_OPTIONS = (
+    ("Lowest", "最低已解锁难度", "Lowest unlocked"),
+    ("Highest", "最高已解锁难度", "Highest unlocked"),
+    ("One Below Highest", "最高难度低一档", "One below highest"),
+)
+
 
 TASK_SETTINGS: dict[str, dict] = {
     "AutoBattleTask": {
@@ -172,6 +178,26 @@ TASK_SETTINGS: dict[str, dict] = {
         ),
         "note_zh": "启动后会实际营业，领奖次数上限为零时停在领奖前。",
         "note_en": "Running the shop consumes service opportunities. A zero claim limit stops before collecting rewards.",
+    },
+    "AutoHotelTask": {
+        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住，逐房间战斗并完成免费结算退出。",
+        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty, clears the rooms in simplified combat, and exits through the free settlement flow.",
+        "fields": (
+            _field(
+                "Difficulty", "目标难度", "Target difficulty", kind="enum",
+                options=_HOTEL_DIFFICULTY_OPTIONS,
+                tip_zh="旅馆住宿时选择的目标难度档位。",
+                tip_en="Difficulty tier to choose for the hotel stay.",
+            ),
+            _field(
+                "Tier Offset", "距最高难度档数", "Tiers below highest",
+                kind="int", minimum=1, maximum=4, step=1, decimals=0,
+                tip_zh="选择“最高难度低一档”时相对最高已解锁难度下调的档数。",
+                tip_en="How many tiers below the highest unlocked difficulty to choose for One Below Highest.",
+            ),
+        ),
+        "note_zh": "启动后会实际开战、在战后选卡时确认中间一张、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。遇到特殊页面、难度不明、战斗失败或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
+        "note_en": "Starting the task really starts fights, confirms the middle card whenever a post-battle selection appears, closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It stops and saves a screenshot on special pages, unclear difficulty, battle failure, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",

@@ -12,7 +12,9 @@
 | `src/tasks/` | 一次性任务与常驻触发任务 |
 | `src/` | 视觉识别、输入、地产流程、模板分组、更新和诊断等模块 |
 | `src/run_coordinator.py` | 运行、焦点暂停与显式停止的协调入口 |
-| `src/foreground_session.py` | 咖啡工坊、红藤卡牌共用的前台会话生命周期 |
+| `src/foreground_session.py` | 咖啡工坊、红藤卡牌与希尔伯特旅馆共用的前台会话生命周期 |
+| `src/hotel/` | 希尔伯特旅馆免费流程的画面识别、战斗驱动、会话适配与引擎 |
+| `src/camera_control.py` | 历练与希尔伯特旅馆共用的相对鼠标转向辅助 |
 | `src/frame_geometry.py` | 截图画面的客户区裁切、16:9 校验与参考分辨率换算 |
 | `src/compat/ok_script/` | ok-script / pyappify 兼容适配器的统一安装入口 |
 | `assets/` | 战斗、咖啡工坊、红藤卡牌、活动导航和通用模板资源 |
@@ -25,7 +27,7 @@
 ## 架构边界
 
 - 运行协调：`RunCoordinator` 统一持有项目发起的焦点暂停与显式停止决策，`FocusPauseController` 只保留 Qt 定时器适配，停止热键和启动控制器通过同一协调器协作。ok-script 执行器仍是实际暂停、恢复动作的执行者；手动暂停、MCP 独占等外部状态保持权威，焦点恢复不会覆盖它们。
-- 前台会话：咖啡工坊和红藤卡牌的会话共用 `ForegroundSession` 的停止/暂停/焦点检查、抓帧、输入、计时和截图生命周期；玩法适配器只提供退出异常、帧归一化和各自的输入细节。截图画面的客户区裁切、16:9 校验和参考分辨率缩放集中在 `src/frame_geometry.py`。
+- 前台会话：咖啡工坊、红藤卡牌和希尔伯特旅馆的会话共用 `ForegroundSession` 的停止/暂停/焦点检查、抓帧、输入、计时和截图生命周期；玩法适配器只提供退出异常、帧归一化和各自的输入细节。截图画面的客户区裁切、16:9 校验和参考分辨率缩放集中在 `src/frame_geometry.py`。
 - 框架兼容：所有 ok-script / pyappify 私有接口适配由 `src/compat/ok_script/__init__.py` 的 `install()` 统一安装。`main.py` 使用 `full` 模式，`main_debug.py` 和 `web_main.py` 使用 `minimal` 模式；升级 ok-script 前先检查该入口和 `tests/TestCompatibilityFacade.py`。
 - 子会话解释器：源码版经 `tools/run_ok_spa.pyw` 用基础 Python 启动时，`sys.executable` 本身不带项目依赖。`src/child_session_python.py` 让 ok-script 改用项目 `.venv` 的 `pythonw.exe` 拉起子会话代理（自动启动、SYSTEM 计划任务与 UAC 助手都走这一处），子会话里的游戏启动助手也复用同一解析；真实虚拟环境与打包版沿用 ok-script 原有选择。
 - 子会话输入护栏：`src/child_session_safety.py` 在启用子会话兼容补丁时安装到子会话代理与宿主交互层。代理通过生成可复现的 `cache/child_session_agent.py` 包装入口加载它，并在 `Agent.handle` 执行每个非释放输入命令前做一次只读探针（窗口、会话、前台、用户按键占用）；拒绝时返回明确错误而不调用原输入处理，宿主 `_call` 遇到这种拒绝会抛出 `ChildSessionInputRefused` 结束当前动作。释放命令与只读命令始终放行，探针不跨调用保存“锁定”状态。该补丁同样经过 `ui_patch_guard` 的契约检查，测试见 `tests/TestChildSessionSafety.py`；它是尽力而为的护栏，不是安全边界。
@@ -33,6 +35,7 @@
 - 流程拆分：`TrainingFlow` 对外的流程方法保持不变，内部将历练导航和战斗循环拆成可单独测试的步骤，回归用例覆盖原有分支和输入释放顺序。
 - 键位：内置自动化发送的键盘按键统一从 `src/keybindings.key_for(action)` 解析，动作、默认值、白名单和冲突校验都在 `src/keybindings.py`，保存在 `configs/keybindings.json`；「按键设置」页由 `src/keybindings_page.py` 提供。鼠标按键、输入文本以及自动闪避/自动战斗各自的任务设置不走这张表。新增内置按键动作时把它加入 `ACTIONS`，不要在任务里再写字面键名。
 - 历练队列：`src/training_queue.py` 的 `QueuePolicy` 冻结倍率、预留、战斗超时与跳过策略，`estimate_queue()` 生成的分项计划只假设前项按计划完成（每场按 30/60 精力估）；运行器把策略与计划快照写入报告，每个条目仍由普通 `TrainingRunner` 执行。不可直达跳过只在尚未入场、未开战、没有未核对领奖时生效，由 `TrainingFlow.dismiss_indirect_to_world()` 只发送返回键并确认世界主界面；其余情况保持停止。
+- 希尔伯特旅馆：`src/hotel/vision.py` 只从当前画面读取界面文字、进度与战斗/结算页并给出动作，不发出输入；`src/hotel/adapter.py` 把 `ForegroundSession` 的画面统一为 1920×1080 并在停止时松开按住的键与鼠标左键；`src/hotel/combat.py` 复用 `src/battle_vision.py` 的共享 HUD 模板和 `src/combat_input.py` 的互斥锁，等待简化战斗界面、锁一次目标、按住左键并在化解/闪避提示时短暂松开鼠标或按 Shift；`src/hotel/engine.py` 用有界状态机完成进入、选难度、登记、寻门、前进、开战、战后选卡（只选中间一张）、住宿激励只点「放弃」、关闭奖励弹窗、结算页只点「退出」并确认回到大厅，其余页面立即停止并截图。转向复用 `src/camera_control.py`，不再单独实现一套鼠标转动。仅支持简体中文 16:9；目前有离线测试与录屏标注，尚未完成可交互的真机端到端验证。
 - 红藤卡牌：`CardGameRunner` 保留会话、OCR 与战役流程，并把状态持久化、商店交易、回合出牌分别委托给 `src/cardgame/store.py`、`shop.py`、`pilot.py`；原有 runner 方法名继续作为兼容入口，便于测试和渐进迁移。
 - 日常任务：`src/daily_plan.py` 统一保存步骤/执行组元数据及中英文标题、说明，`src/training_options.py` 统一保存历练默认值、选项和范围；面板只负责渲染。自定义内联双语文案的语言选择集中在 `src/ui_text.py`。日常页每秒的定时刷新和任务事件刷新只写入实际变化的控件状态；历练设置重载时，只有分类对应的副本列表变化才清空并重建下拉框，避免空闲刷新导致闪烁或打断正在操作的下拉菜单。
 - 诊断日志：`src/diagnostic_log.py` 复用单个轮转文件 handler，并在目标变更、重置和进程退出时关闭；写入失败仍不影响任务执行。
@@ -57,7 +60,7 @@ py -3.12 -m venv .venv
 
 ## 模板与画面资源 {#templates-and-visual-assets}
 
-`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/navigation/templates/` 保存咖啡工坊与红藤卡牌的 1920×1080 活动导航裁图，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。
+`assets/battle/` 保存简化战斗、化解和闪避相关模板，`assets/coffee/`、`assets/cardgame/` 保存对应玩法资源，`assets/navigation/templates/` 保存咖啡工坊与红藤卡牌的 1920×1080 活动导航裁图，`assets/templates/` 保存登录、跳过剧情和线索等通用模板。希尔伯特旅馆使用 OCR 和共享 HUD 模板，没有独立的素材目录。
 
 - 开发、截图、标定和测试以真实 **16:9** 画面为主，首选 2304×1296 采集，同时兼容 1920×1080 等常见分辨率和最低 1280×720 的客户端区域。不要把 16:10 截图拉伸后当作 16:9 样本。
 - 16:10 模板仅作历史兼容。旧的 16:10 模板在重新拍摄并标定前，按尚未适配 16:9 处理。
@@ -87,6 +90,7 @@ ok-spa 启动时会于 ok-script 初始化前检查抓屏能力。在 Windows 10
 - `tests/TestSyntheticWindow.py` 在离屏 Qt 画布上用代码绘制合成界面，再交给真实识别器读取，用于验证「界面渲染 → 抓图 → 识别」链路而不依赖游戏窗口；合成样本只补充真实截图，不能替代真机验证。`tests/TestInputGuard.py` 覆盖用户按键占用、失焦与任务已停止等拒绝路径。
 - 截图隐私逻辑在 `src/screenshot_privacy.py`：默认开启的 `Mask Private Info in Screenshots` 开关只控制一个固定区域——按 16:9 实机截图标定的左下角 UID 框，用黑色纯色填充，不再提供其他区域选项。只有 `src/frame_geometry.py` 的 16:9 容差校验通过、四边没有连续暗带（按短边 0.2% 且至少 2 像素判断）的客户区才按比例遮挡；ok-script 已知的带标题栏抓屏（`CAPTURE_WITH_TITLE_BAR`）先裁出 1920×1080 客户区再做同样校验和遮挡。其他帧（非 16:9、留边/黑边、整帧全黑、非法通道或形状）整张输出同尺寸不透明占位图（PIL 非 RGB/RGBA 模式输出 RGB 占位；ndarray 保留形状与 dtype，uint8 填充 24，RGBA 的 alpha 置 255），绝不带原画面像素。它包装 `Screenshot.to_pil_image` 与 `NotificationManager._send` 并实时读取全局设置，不修改识别用的原始帧，也不处理模板采集；模板采集需要原始像素，遮挡会破坏模板资产，所以只能在设置说明中提醒用户不要分享未打码模板。不要把遮罩放到识别链路的帧源里，也不要把日志或报告称为已脱敏。`tools/diagnose_screenshot.py` 的独立遮罩参数也是另一条路径，预设只保留 `uid`，自定义相对坐标矩形仅供离线诊断使用。`tests/TestScreenshotPrivacy.py` 覆盖 UID 位置与纯黑填充、旧区域配置被忽略、显式关闭、原图不变、通知遮挡，以及四边暗带、非 16:9/全黑/非法帧占位、已知标题栏抓屏偏移遮挡与占位；`tests/TestWgcCompat.py` 覆盖构建号门槛、接口探测与安装。模板/截图相关测试不依赖真实游戏窗口。
 - 错误截图与日志导出由 `src/error_screenshots.py` 和 `src/log_export.py` 接管 ok-script 的扩展点：`TaskExecutor.error_screenshot_name` 只记录任务类名与异常类名，`Screenshot.add_task` 对 `screenshots/error/` 改为在回调内同步调用 `generate_screen_shot`（保留隐私遮挡与标注框），并把相对路径写入 `ok-script.log`、诊断日志和事件日志；`Screenshot._cleanup_folders` 在老化或清空其他截图时保留 `error/`，只把它裁剪到最新 40 张。`install_log_export()` 替换 `ok.util.log_export.build_log_archive`：错误截图最先写入且不受 24 小时限制（最多 8 张、不超过 20 MB 预算的一半，最新一张始终保留），`logs/` 下的 PNG 等二进制文件不再按文本日志处理而只在剩余空间里加入，随后是文本日志与其他近期截图。`logs/` 只把 `.log/.txt/.jsonl/.json/.csv/.err/.out`（含轮转副本）当作文本日志，其余脚本、笔记、归档与开发草稿直接忽略；缓存/依赖目录、嵌套的 `logs`/`screenshots` 以及根目录带 `export_info.txt` 的已解压旧导出会被跳过；`logs/` 下只额外收录 PNG 等图片截图，zip/7z/mp4 不再加入。`tests/TestErrorScreenshots.py` 与 `tests/TestLogExport.py` 离线覆盖这些规则；不要改回依赖异步队列保存错误截图，也不要让普通截图清理清空 `error/`，更不要把 `logs/` 下的开发脚本打进导出包。
+- 统一失败诊断层在 `src/task_failure_diagnostics.py`：`TaskDiagnosticsMixin` 包装任务的 `run()`，未捕获异常时调用 `capture_task_failure`；日常奖励、可选扩展、一键历练及独立自动历练等以 `failed`/`partial`/`blocked` 结束时，在离开页面前调用 `capture_failure`。`TaskDiagnosticsMixin.click` 和模板命中会记录最近的点击点、命中框（最多 8 个），`capture_task_failure` 将最后可用帧规范为 1280×720，绘制任务名/错误横幅和编号标记，再按默认 UID 遮罩保存 PNG 与同名 JSON 到 `screenshots/error/`；不保存未遮罩原图。手动停止和取消不截图；缺少画面或写入失败只记录 `failure_screenshot_error` 事件，不替换原始错误。`error_screenshots.py` 的旧路径作为兜底，发现同一任务已有近期统一截图时跳过重复保存；清理按 PNG+JSON 成组保留最新 40 组，`log_export.py` 按组最多打包 8 组且不超过导出预算一半。`reports/daily/diagnostics/` 的无框图继续保留作对照。`tests/TestTaskFailureDiagnostics.py`、`tests/TestDailyRewards.py`、`tests/TestAutoTraining.py` 等离线覆盖；不要把原始帧写入磁盘，也不要让诊断失败中断任务。
 - 基础可靠性由三个独立小模块组成，由 `src/compat/ok_script` 的 `_install_foundations()` 在所有入口构造 `Config` 之前安装（`main_debug.py`、`web_main.py` 的兼容入口也会先调用一次 `install_ok_compat()`）：`src/config_guard.py` 接管 `ok.util.file.read_json_file`/`write_json_file` 并同步重定向已加载 `ok.*` 模块里的别名，写入走同目录临时文件 + `os.replace`，解析失败先备份为 `.corrupt-<时间>.json` 再返回 `None`；`src/capture_health.py` 只在 `BaseCaptureMethod.get_frame` 外层做被动计数（按后端、耗时、空帧、异常、后端切换、相邻成功帧指纹），不重试、不改超时、不丢帧；`src/diagnostics_export.py` 生成环境、采集健康与脱敏配置三份 JSON，由 `src/log_export.py` 在写 `export_info.txt` 之前加入压缩包并从预算中预留。`src/task_diagnostics.py` 的 `run_error` 额外记录 `failure_site`（跳过自身包装帧后的最内层项目帧）。`tests/TestConfigGuard.py`、`tests/TestCaptureHealth.py`、`tests/TestDiagnosticsExport.py` 离线覆盖；以后扩展采集或导出能力时沿用这种“只观察不改变执行行为、导出内容先算预算、脱敏不保证完整”的边界，不要引入后台输入或自动重试任务。
 - 辅助战斗的帧判定：`src/tasks/fresh_frame.py` 的 `FreshFrameMixin` 让自动战斗、自动化解、自动闪避在每次读取 `frame`（包括 dodge/resolve 提示动作后的 `resume_attack_after_prompt` 恢复判定）时调用 `self.executor.next_frame(time_out=1.0)` 取新帧，而不是复用 TriggerTask 执行器当轮缓存的 `executor.frame`；同一个旧帧不会被连续决策当成两次画面确认。单次取帧等待最多 1 秒，取帧失败返回 `None`，沿用原有的不输入/松开按键路径。测试通过 `PropertyMock` 或实例属性覆盖 `frame` 时仍按原方式生效；`tests/TestMain.py` 覆盖每次读取请求新帧，以及提示动作后改用新抓取画面恢复判定的行为。不要把 `next_frame` 放回缓存属性或让恢复判定直接读 `self.executor.frame`。
 
@@ -122,7 +126,7 @@ ok-spa 启动时会于 ok-script 初始化前检查抓屏能力。在 Windows 10
 - Windows PowerShell 5.1 可能吞掉内联 JSON 的双引号。带参数的工具调用请从标准输入传入 JSON，或写入 UTF-8 文件后使用 `@args.json`；`screenshot` 等无参数调用可以省略参数。
 - `run_code` 的 `source` 是模块级代码，不能在顶层写 `return`，最后一个表达式就是返回值。`self` 是新的任务实例，修改 `self.config` 只影响本次调用；`ocr()` 等异步方法需要 `await`。
 - `reload_tasks` 接收 `tasks` 输出的完整 ID（`模块.类`），不是短类名。新增任务注册或配置结构变化仍需重启应用。
-- 有一次性或触发任务已启用、排队或正在运行时，新的 MCP `run_task`、`run_code` 或 `reload_tasks` 会返回执行器忙碌，不会停止任务、暂停触发任务或切换游戏窗口；请先在界面里关闭对应的自动任务开关。自动任务全部关闭后 MCP 才能执行代码，且准备和运行 MCP 探测时不会启动、恢复或拉前游戏窗口。一次只能运行一个 run。`stop_task` 结束当前 MCP 运行；`exit_process` 会退出整个应用并关闭界面，请谨慎使用。
+- 有一次性任务已启用、排队或正在运行时，新的 MCP `run_task`、`run_code` 或 `reload_tasks` 会返回执行器忙碌，不会停止该一次性任务，也不会切换游戏窗口；请先在界面里关闭该任务开关。触发任务不会阻止 MCP 接入：MCP 占用执行器期间，框架会暂停正在运行的触发任务，并释放自动战斗按住等持续输入、阻止触发任务重新按下，释放后按原开关恢复，不会关闭触发任务；准备和运行 MCP 探测时也不会启动、恢复或拉前游戏窗口。一次只能运行一个 run。`stop_task` 结束当前 MCP 运行；`exit_process` 会退出整个应用并关闭界面，请谨慎使用。
 - 查看原始画面使用 `screenshot`，查看完整日志请读取 `get_run_status` 返回的 `log_path` 指向的 `run.log`。MCP 运行期间不要用桌面自动化同时操作同一个窗口。
 - 真机 WGC 抓屏和默认的 Pynput/PyDirect 前台输入需要在普通用户的交互桌面会话中运行，运行时游戏需处于前台。实验性的 `PostMessage` 输入也有同样要求，且不能用于历练分类页签或自动战斗。ChildSession 子会话方式需要先在 Windows 中启用子会话并以 Windows 账号登录，由子会话代理截屏和发送键鼠；没有可用的子会话或游戏时只能用离线替身后端测试，不能当作真机验证。受限沙箱、低权限子进程或无桌面的 CI 不能用于真机键鼠验证。
 - 调试和验证优先使用内置 MCP，不要另外编写直接启动 `init_ok` 的探测脚本。

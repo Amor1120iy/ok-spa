@@ -153,6 +153,31 @@ def _scan(folders, prune=None):
                 yield mtime, path, arcname, is_error
 
 
+def _group_error_files(error_files):
+    """Group an error image with its same-stem JSON sidecar as one failure."""
+    images = {}
+    for item in error_files:
+        _mtime, path, _arcname = item
+        if path.suffix.lower() in CAPTURE_SUFFIXES:
+            images[(path.parent, path.stem)] = item
+    consumed = set()
+    groups = []
+    for item in error_files:
+        _mtime, path, _arcname = item
+        if path in consumed:
+            continue
+        members = [item]
+        consumed.add(path)
+        if path.suffix.lower() == ".json":
+            image = images.get((path.parent, path.stem))
+            if image is not None and image[1] not in consumed:
+                members.insert(0, image)
+                consumed.add(image[1])
+        groups.append((max(member[0] for member in members), members))
+    groups.sort(key=lambda group: group[0], reverse=True)
+    return groups
+
+
 def _read_tail(path: Path, limit: int):
     """The last ``limit`` bytes of ``path``, starting at a line, and whether it was cut."""
 
@@ -243,29 +268,45 @@ def build_log_archive(zip_path, log_folders, image_folders, max_bytes: int = DEF
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = zip_path.with_name(zip_path.name + '.part')
     error_included = []
+    error_group_count = 0
     try:
         with zipfile.ZipFile(tmp_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=COMPRESS_LEVEL) as archive:
-            for _mtime, path, arcname in error_files:
-                if len(error_included) >= ERROR_SCREENSHOT_LIMIT:
-                    result.skipped_too_large.append(arcname)
+            for _mtime, members in _group_error_files(error_files):
+                if error_group_count >= ERROR_SCREENSHOT_LIMIT:
+                    result.skipped_too_large.extend(arcname for _m, _p, arcname in members)
                     continue
-                try:
-                    size = path.stat().st_size
-                except OSError:
+                costs = []
+                for _member_mtime, path, arcname in members:
+                    try:
+                        size = path.stat().st_size
+                    except OSError:
+                        size = None
+                    costs.append(size + _entry_overhead(arcname) if size is not None else None)
+                total_cost = sum(cost for cost in costs if cost is not None)
+                if any(cost is None for cost in costs):
+                    result.skipped_too_large.extend(arcname for _m, _p, arcname in members)
                     continue
-                stored = path.suffix.lower() in STORED_SUFFIXES
-                cost = size + _entry_overhead(arcname)
-                if used + cost > budget or (error_included and used + cost > error_budget):
-                    result.skipped_too_large.append(arcname)
+                if used + total_cost > budget or (
+                    error_group_count and used + total_cost > error_budget
+                ):
+                    result.skipped_too_large.extend(arcname for _m, _p, arcname in members)
                     continue
-                try:
-                    archive.write(path, arcname,
-                                  compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED)
-                except OSError:
+                written = []
+                for _member_mtime, path, arcname in members:
+                    stored = path.suffix.lower() in STORED_SUFFIXES
+                    try:
+                        archive.write(path, arcname,
+                                      compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED)
+                    except OSError:
+                        continue
+                    written.append(arcname)
+                if not written:
                     continue
-                used += archive.getinfo(arcname).compress_size + _entry_overhead(arcname)
-                result.included.append(arcname)
-                error_included.append(arcname)
+                for arcname in written:
+                    used += archive.getinfo(arcname).compress_size + _entry_overhead(arcname)
+                    result.included.append(arcname)
+                    error_included.append(arcname)
+                error_group_count += 1
 
             for _mtime, path, arcname in log_files:
                 remaining = budget - used - _entry_overhead(arcname)
@@ -327,7 +368,10 @@ def build_log_archive(zip_path, log_folders, image_folders, max_bytes: int = DEF
             if diagnostic_entries:
                 manifest.append('diagnostics: ' + ', '.join(name for name, _data in diagnostic_entries))
             for arcname in error_included:
-                manifest.append(f'error screenshot: {arcname}')
+                if Path(arcname).suffix.lower() in CAPTURE_SUFFIXES:
+                    manifest.append(f'error screenshot: {arcname}')
+                else:
+                    manifest.append(f'error diagnostic: {arcname}')
             if result.truncated:
                 manifest.append('cut to newest lines: ' + ', '.join(result.truncated))
             manifest_data = ('\n'.join(manifest) + '\n').encode('utf-8')

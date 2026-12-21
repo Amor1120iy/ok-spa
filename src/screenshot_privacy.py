@@ -49,14 +49,6 @@ privacy_mask_option = ConfigOption(
     {
         MASK_ENABLED_KEY: True,
     },
-    description=(
-        'Black out the UID with solid black in screenshots saved by ok-script and '
-        'images sent by notifications. Game recognition still uses the original '
-        'image. When a frame is not a confirmed 16:9 view without dark edge bands, '
-        'a blank placeholder is saved instead so a shifted UID cannot leak. '
-        'Template captures, logs, and reports are not masked; do not share unmasked '
-        'template-capture images.'
-    ),
     config_type={
         MASK_ENABLED_KEY: {},
     },

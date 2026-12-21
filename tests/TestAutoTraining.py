@@ -441,6 +441,27 @@ class TestTrainingFlowRecognition(unittest.TestCase):
         present.add("combat_objective_light")
         self.assertEqual(recognize(frame, object(), hit, in_run=True).page, "battle")
 
+    def test_flow_keeps_last_frame_and_recognizer_history_for_diagnostics(self):
+        session = FakeSession(world())
+        flow = TrainingFlow(object(), session, "实战锻炼", lambda: None)
+        no_hit = lambda *args, **kwargs: None
+        with patch("src.training_flow.make_hit", return_value=no_hit), \
+                patch("src.training_flow.recognize",
+                      return_value=Scene("double", (1160, 611), energy=30)):
+            view = flow.sample(reward=True)
+        self.assertEqual(view.page, "double")
+        self.assertEqual(flow.last_frame.shape, (1080, 1920, 3))
+        context = flow.diagnostic_context()
+        self.assertEqual(context["last_page"], "double")
+        self.assertEqual(context["last_energy"], 30)
+        self.assertEqual(context["last_sample_reward"], True)
+        self.assertEqual(context["observed_pages"], ["double"])
+        with patch("src.training_flow.make_hit", return_value=no_hit), \
+                patch("src.training_flow.recognize", return_value=Scene("unknown")):
+            flow.sample()
+        self.assertEqual(flow.diagnostic_context()["observed_pages"],
+                         ["double", "unknown"])
+
     def test_f2_training_overview_selects_the_target_category(self):
         frame = np.zeros((1080, 1920, 3), np.uint8)
         points = {
@@ -530,6 +551,18 @@ class _FakeTrainingFlow:
         self.dismiss_page = dismiss_page
         self.calls = []
         self.released = False
+        self.last_frame = None
+        self.last_view = None
+        self.observed_pages = []
+
+    def diagnostic_context(self):
+        view = self.last_view
+        return {
+            "last_page": str(getattr(view, "page", "") or "unknown"),
+            "last_energy": getattr(view, "energy", None),
+            "last_double_badge": bool(getattr(view, "double_badge", False)),
+            "observed_pages": list(self.observed_pages),
+        }
 
     def _record(self, name, *args):
         self.calls.append((name,) + args)
@@ -772,6 +805,59 @@ class TestTrainingRunnerFlow(unittest.TestCase):
         self.assertFalse(report.claim_confirmed)
         self.assertIn(("wait", ("result",), True, "double"), flow.calls)
         self.assertNotIn("exit_result", [call[0] for call in flow.calls])
+
+    def test_failed_training_saves_diagnostic_with_last_recognizer_page(self):
+        flow = _FakeTrainingFlow([90], fail_wait=True)
+        flow.last_view = Scene("double", (1160, 611), energy=30)
+        flow.observed_pages = ["world", "roam", "double"]
+        flow.last_frame = np.full((1080, 1920, 3), 70, np.uint8)
+        runner, session = self.make_runner(flow)
+        session.save_diagnostic = Mock(
+            return_value="reports/daily/diagnostics/training-failure.png")
+        report = runner.run()
+        self.assertEqual(report.outcome, "failed")
+        session.save_diagnostic.assert_called_once()
+        frame, section = session.save_diagnostic.call_args.args
+        self.assertEqual(frame.shape, (720, 1280, 3))
+        self.assertEqual(section, "training")
+        options = session.save_diagnostic.call_args.kwargs
+        self.assertEqual(options["code"], "training_receipt")
+        self.assertIn("no retry is allowed", options["error"])
+        details = options["details"]
+        self.assertEqual(details["last_page"], "double")
+        self.assertEqual(details["observed_pages"], ["world", "roam", "double"])
+        self.assertEqual(details["mode"], "until_empty")
+        self.assertEqual(details["confirmed_runs"], 0)
+        self.assertIn("Failure diagnostic saved for training", training_report_text(report))
+
+    def test_failed_training_falls_back_to_flow_frame_when_capture_unavailable(self):
+        flow = _FakeTrainingFlow([90], fail_wait=True)
+        flow.last_frame = np.full((1080, 1920, 3), 77, np.uint8)
+        runner, session = self.make_runner(flow)
+        session.capture = lambda: None
+        session.save_diagnostic = Mock(
+            return_value="reports/daily/diagnostics/training-fallback.png")
+        report = runner.run()
+        self.assertEqual(report.outcome, "failed")
+        session.save_diagnostic.assert_called_once()
+        frame = session.save_diagnostic.call_args.args[0]
+        self.assertEqual(frame.shape, (720, 1280, 3))
+        self.assertEqual(int(frame.mean()), 77)
+        self.assertEqual(session.save_diagnostic.call_args.kwargs["details"]["last_page"],
+                         "unknown")
+
+    def test_stopped_training_does_not_save_a_failure_diagnostic(self):
+        flow = _FakeTrainingFlow([90])
+
+        def stopped():
+            raise RewardsError("已停止", code="stopped")
+
+        flow.goto_list = stopped
+        runner, session = self.make_runner(flow)
+        session.save_diagnostic = Mock(return_value="unexpected.png")
+        report = runner.run()
+        self.assertEqual(report.outcome, "stopped")
+        session.save_diagnostic.assert_not_called()
 
     def test_entrance_view_after_exit_is_not_reported_as_world(self):
         flow = _FakeTrainingFlow([90], exit_page="gate_walk")
@@ -2331,10 +2417,12 @@ class TestAutoTrainingTask(unittest.TestCase):
 
     def test_standalone_success_has_its_own_report_and_never_calls_estate(self):
         task = AutoTrainingTask(Mock(), None)
+        task._enabled = True  # executor enables a task before run()
         task.config = dict(task.default_config)
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()
+        task.capture_failure = Mock(return_value=None)
         task.sleep = Mock()
         with TemporaryDirectory() as tmp:
             task._reports_dir = lambda: Path(tmp)
@@ -2359,10 +2447,12 @@ class TestAutoTrainingTask(unittest.TestCase):
 
     def test_standalone_wrong_page_is_not_success_and_has_clear_report(self):
         task = AutoTrainingTask(Mock(), None)
+        task._enabled = True  # executor enables a task before run()
         task.config = dict(task.default_config)
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()
+        task.capture_failure = Mock(return_value=None)
         task.sleep = Mock()
         with TemporaryDirectory() as tmp:
             task._reports_dir = lambda: Path(tmp)
@@ -2377,6 +2467,11 @@ class TestAutoTrainingTask(unittest.TestCase):
             self.assertEqual(saved["modules"][0]["outcome"], "not_applicable")
             self.assertEqual(saved["task"], "AutoTrainingTask")
             self.assertIn("Open a training detail page first", saved["message"])
+        task.capture_failure.assert_called_once()
+        _args, kwargs = task.capture_failure.call_args
+        self.assertEqual(kwargs["code"], "training_not_applicable")
+        self.assertEqual(kwargs["details"]["status"], "failed")
+        self.assertEqual(kwargs["details"]["outcome"], "not_applicable")
 
 
 if __name__ == "__main__":

@@ -424,6 +424,75 @@ class TestRewardsRunner(unittest.TestCase):
         self.assertEqual(runner.report.sections["roam"], "complete")
         self.assertEqual(done.clicks, [])
 
+    def test_activity_tier_without_receipt_overlay_is_confirmed_by_claimed_mark(self):
+        # The real portal can claim a tier without showing 已获得 at all.
+        # A stable check mark is sufficient proof and the reward is not
+        # clicked again while waiting for an overlay that will never appear.
+        session = FakeSession(tier_frame(40, kind="red"))
+        session.on_click = (
+            lambda s, x, y: setattr(s, "frame", tier_frame(40, kind="checked"))
+            if (x, y) == (219, 401) else None)
+        session.on_press = (
+            lambda s, key: setattr(s, "frame", world()) if key == "esc" else None)
+        runner = self.runner(session)
+        runner._roam()
+        self.assertEqual(runner.report.sections["roam"], "claimed")
+        self.assertTrue(runner.report.claim_confirmed)
+        self.assertEqual(session.clicks, [(219, 401)])
+
+    def test_unconfirmed_activity_tier_fails_once_after_waiting(self):
+        clock = FakeClock()
+        session = FakeSession(tier_frame(40, kind="red"))
+        session.sleep = clock.sleep
+        runner = DailyRewardsRunner(session, stability_timeout=1.0, poll=1.0, clock=clock)
+        runner._claim("roam", "activity tier 40", 219, 401)
+        with self.assertRaises(RewardsError) as caught:
+            runner._roam_tier_receipt(40)
+        self.assertEqual(caught.exception.code, "roam_tier_receipt")
+        self.assertEqual(session.clicks, [(219, 401)])
+        self.assertGreaterEqual(clock.now, 23.0)
+
+    def test_section_failure_saves_masked_diagnostic_before_cleanup(self):
+        session = FakeSession(blank())
+        session.save_diagnostic = Mock(
+            return_value="reports/daily/diagnostics/failure.png")
+        session.save_failure_screenshot = Mock(
+            return_value={"relative": "screenshots/error/roam.png"})
+        report = DailyRewardsRunner(
+            session, stability_timeout=0.05, poll=0.001, sections=["roam"]).run()
+        self.assertEqual(report.outcome, "failed")
+        session.save_diagnostic.assert_called_once()
+        frame, section = session.save_diagnostic.call_args.args
+        self.assertEqual(frame.shape, (HEIGHT, WIDTH, 3))
+        self.assertEqual(section, "roam")
+        self.assertTrue(session.save_diagnostic.call_args.kwargs["code"])
+        self.assertTrue(session.save_diagnostic.call_args.kwargs["error"])
+        session.save_failure_screenshot.assert_called_once()
+        shot_frame, shot_section = session.save_failure_screenshot.call_args.args
+        self.assertIs(shot_frame, frame)
+        self.assertEqual(shot_section, "roam")
+        self.assertEqual(
+            session.save_failure_screenshot.call_args.kwargs["code"],
+            session.save_diagnostic.call_args.kwargs["code"],
+        )
+        self.assertEqual(
+            session.save_failure_screenshot.call_args.kwargs["error"],
+            session.save_diagnostic.call_args.kwargs["error"],
+        )
+        self.assertIn("Failure diagnostic saved for roam", report_text(report))
+        self.assertTrue(any("reports/daily/diagnostics/failure.png" in note
+                            for note in report.notes))
+
+    def test_stopped_section_does_not_save_a_failure_diagnostic(self):
+        session = FakeSession(world())
+        session.save_diagnostic = Mock(return_value="unexpected.png")
+        session.save_failure_screenshot = Mock(return_value={"relative": "unexpected.png"})
+        session.stopped_flag = True
+        report = self.runner(session).run()
+        self.assertEqual(report.outcome, "stopped")
+        session.save_diagnostic.assert_not_called()
+        session.save_failure_screenshot.assert_not_called()
+
     def test_dot_without_button_stops_before_click(self):
         session = FakeSession(pass_frame("pass_tasks", ready=True))
         img = session.frame
@@ -755,6 +824,27 @@ class TestTaskRewardsSession(unittest.TestCase):
         self.assertFalse(session.stopped())
         self.assertTrue(session.foreground())
 
+    def test_failure_screenshot_uses_task_capture_with_section_code(self):
+        task = Mock()
+        task.capture_failure.return_value = {
+            "relative": "screenshots/error/roam.png",
+        }
+        session = TaskRewardsSession(task)
+        frame = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+        record = session.save_failure_screenshot(
+            frame, "roam", code="roam_tier_receipt",
+            error="not confirmed", details={"page": "double"},
+        )
+        self.assertIs(record, task.capture_failure.return_value)
+        args, kwargs = task.capture_failure.call_args
+        self.assertEqual(args, ("not confirmed",))
+        self.assertIs(kwargs["frame"], frame)
+        self.assertEqual(kwargs["code"], "roam_roam_tier_receipt")
+        self.assertEqual(kwargs["error"], "not confirmed")
+        self.assertEqual(kwargs["details"]["section"], "roam")
+        self.assertEqual(kwargs["details"]["runner_code"], "roam_tier_receipt")
+        self.assertEqual(kwargs["details"]["diagnostics"], {"page": "double"})
+
 
 class TestAutoDailyRewardsIntegration(unittest.TestCase):
     def make_task(self):
@@ -764,6 +854,7 @@ class TestAutoDailyRewardsIntegration(unittest.TestCase):
         task.info_set = Mock()
         task.log_info = Mock()
         task.log_warning = Mock()
+        task.capture_failure = Mock(return_value=None)
         task.sleep = Mock()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -874,6 +965,31 @@ class TestAutoDailyRewardsIntegration(unittest.TestCase):
             "Disabled daily steps: roam, pass, plan, signin, mail, training.",
             report["message"],
         )
+
+    def test_failed_module_without_runner_capture_saves_annotated_screenshot(self):
+        task = self.make_task()
+        task.config["Read Only (No Claim)"] = False
+        fake = RewardsReport(
+            outcome="failed", returned_home=True, claim_confirmed=False,
+            sections={"roam": "failed", "pass": "nothing_ready", "plan": "nothing_ready"},
+            reason="roam: Roam reward was not confirmed.",
+            reasons={"roam": "Roam reward was not confirmed."},
+        )
+        with patch.object(AutoDailyTask.__mro__[1], "run",
+                          side_effect=lambda: self.fake_estate(task)), \
+                patch("src.tasks.AutoDailyTask.DailyRewardsRunner") as runner, \
+                patch("src.tasks.AutoDailyTask.record_event"), \
+                patch("src.tasks.AutoDailyTask.record_diagnostic"):
+            runner.return_value.run.return_value = fake
+            self.assertFalse(task.run())
+        task.capture_failure.assert_called_once()
+        args, kwargs = task.capture_failure.call_args
+        self.assertIn("Roam reward was not confirmed", args[0])
+        self.assertEqual(kwargs["code"], "daily_daily_rewards_failed")
+        self.assertEqual(kwargs["details"]["module"], "daily_rewards")
+        self.assertEqual(kwargs["details"]["status"], "failed")
+        self.assertEqual(kwargs["details"]["reasons"],
+                         {"roam": "Roam reward was not confirmed."})
 
     def test_only_enabled_reward_pages_are_passed_to_the_runner(self):
         task = self.make_task()

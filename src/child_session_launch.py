@@ -145,6 +145,8 @@ def helper_main(argv=None) -> int:
     parser.add_argument('--status-file', required=True)
     parser.add_argument('--log-file', required=True)
     parser.add_argument('--cancel-file', default='')
+    parser.add_argument('--window-size', default='',
+                        help='Optional client size (WIDTHxHEIGHT) to resize the game window to.')
     args = parser.parse_args(argv)
 
     stream = _redirect_output(args.log_file)
@@ -206,22 +208,28 @@ def helper_main(argv=None) -> int:
         status.update('started', '游戏已通过官方启动器启动',
                       launcher_exe=args.launcher_exe, hwnd=int(hwnd or 0))
         print(f'game was started through the official launcher (launcher window {hwnd})', flush=True)
-        # The game renders inside this child session; give its window the whole
-        # child desktop as a borderless window.  This is a runtime window style
-        # only: the game's own display settings (shared with the main session)
-        # are not written.  A failure here must never turn a running game into
-        # a failed launch.
-        try:
-            fullscreen = bool(quick_launch.ensure_game_window_borderless_fullscreen())
-        except Exception:
-            traceback.print_exc()
-            fullscreen = False
-        if fullscreen:
-            print('game window is borderless fullscreen', flush=True)
+        # The game renders inside this child session.  Leave its window exactly as
+        # the game created it unless the user chose a resolution in Game Launch
+        # settings; then only the runtime window size changes (the game's own
+        # display settings, shared with the main session, are never written).
+        # A failure here must never turn a running game into a failed launch.
+        requested_size = quick_launch.parse_window_resolution(args.window_size)
+        applied_size = None
+        if requested_size:
+            try:
+                resized = bool(quick_launch.ensure_game_window_resolution(*requested_size))
+            except Exception:
+                traceback.print_exc()
+                resized = False
+            if resized:
+                applied_size = list(requested_size)
+                print(f'game window client area is {requested_size[0]}x{requested_size[1]}', flush=True)
+            else:
+                print('game window resize was not applied; the game keeps its own window size', flush=True)
         else:
-            print('borderless fullscreen was not applied; the game keeps its window mode', flush=True)
+            print('game window keeps the resolution chosen by the game', flush=True)
         status.update('started', '游戏已通过官方启动器启动', launcher_exe=args.launcher_exe,
-                      hwnd=int(hwnd or 0), fullscreen=fullscreen)
+                      hwnd=int(hwnd or 0), window_size=applied_size)
         return 0
     finally:
         if cancel_token is not None:
@@ -732,13 +740,18 @@ class ChildSessionGameLauncher:
         except OSError as e:
             self._set_failure(f'无法准备子会话启动日志目录：{e}')
             return False
-        arguments = subprocess.list2cmdline([
+        from src.quick_launch import child_session_game_window_size
+        helper_argv = [
             '-m', HELPER_MODULE,
             '--launcher-exe', launcher_exe,
             '--status-file', status_file,
             '--log-file', log_file,
             '--cancel-file', cancel_file,
-        ])
+        ]
+        window_size = child_session_game_window_size()
+        if window_size:
+            helper_argv += ['--window-size', f'{window_size[0]}x{window_size[1]}']
+        arguments = subprocess.list2cmdline(helper_argv)
         requested_at = self._clock()
         log.info(f'child session auto launch: running the official launcher helper in the child session: {launcher_exe}')
         try:

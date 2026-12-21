@@ -133,8 +133,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
             assert set(TASK_SETTINGS) == {
                 'AutoBattleTask', 'AutoCardGameTask', 'AutoCoffeeTask',
                 'AutoCollectCluesTask', 'AutoDodgeTask', 'AutoEstateTask',
-                'AutoLoginTask', 'AutoRedeemCodeTask', 'AutoResolveTask',
-                'AutoSkipStoryTask',
+                'AutoHotelTask', 'AutoLoginTask', 'AutoRedeemCodeTask',
+                'AutoResolveTask', 'AutoSkipStoryTask',
             }
             for name, schema in TASK_SETTINGS.items():
                 assert schema['summary_zh'] and schema['summary_en']

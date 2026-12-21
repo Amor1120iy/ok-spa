@@ -397,10 +397,7 @@ class TestPendingReviewUi(unittest.TestCase):
         self.addCleanup(dialog.deleteLater)
         button = dialog.archive_buttons[record["id"]]
         self.assertTrue(button.isEnabled())
-        from src.hover_help import _uses_native_tooltip
-
         self.assertEqual(button.toolTip(), "")
-        self.assertTrue(_uses_native_tooltip(button))
         self.assertIn("归档", button.accessibleName())
         body = "\n".join(
             label.text() for label in dialog.findChildren(QLabel)
@@ -434,7 +431,6 @@ class TestPendingReviewUi(unittest.TestCase):
         button = dialog.archive_buttons[record["id"]]
         self.assertFalse(button.isEnabled())
         self.assertEqual(button.toolTip(), "")
-        self.assertTrue(button._ok_no_hover_help)
         with patch("src.pending_review_ui._confirm_dialog") as confirm:
             dialog._on_archive(record["id"], "ignored")
         confirm.assert_not_called()
@@ -503,10 +499,7 @@ class TestPendingReviewUi(unittest.TestCase):
         options.set_editing_enabled(False, "busy")
         self.assertIn("1", options.pending_label.text())
         self.assertIn("1", options.pending_button.text())
-        from src.hover_help import _uses_native_tooltip
-
         self.assertEqual(options.pending_button.toolTip(), "")
-        self.assertTrue(_uses_native_tooltip(options.pending_button))
         self.assertIn(options.pending_button.text(), options.pending_button.accessibleName())
 
         ledger.archive_manually(record["id"], note="ok")

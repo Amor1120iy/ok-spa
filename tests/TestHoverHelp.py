@@ -31,7 +31,7 @@ class TestHoverHelp(unittest.TestCase):
             app = QApplication([])
             from ok.ui.qt.kit import theme
             from src.hover_help import (
-                HoverTipPopup, install_hover_help, merge_help,
+                HelpCue, HoverTipPopup, install_hover_help, merge_help,
             )
 
             assert merge_help(' Title ', '', None, 'Body', 'Title') == (
@@ -68,10 +68,20 @@ class TestHoverHelp(unittest.TestCase):
             )
             label = QLabel('Shared setting', row)
             label.setGeometry(0, 0, 240, 32)
-            focus = QPushButton('Focusable setting', host)
+            focus = QPushButton('Direct action', host)
             focus.setGeometry(40, 150, 180, 32)
             focus.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            focus.setToolTip('Keyboard help')
+            focus.setToolTip('Direct action help')
+            cue = HelpCue(host)
+            cue.setGeometry(300, 88, 15, 15)
+            cue.setToolTip(
+                'Shared setting\n\n' + '\n\n'.join(
+                    f'Explains option detail {number}: this paragraph keeps '
+                    'the help copy long enough to need card scrolling.'
+                    for number in range(1, 19)
+                )
+            )
+            cue.bind(row, label)
             host.show()
             app.processEvents()
 
@@ -81,18 +91,31 @@ class TestHoverHelp(unittest.TestCase):
             controller.hide_delay_ms = 25
             popup = controller.popup
             outside = host.mapToGlobal(QPoint(600, 490))
-            label_point = label.mapToGlobal(QPoint(20, 16))
+            cue_point = cue.mapToGlobal(QPoint(7, 7))
 
-            # Descendants inherit the row's help without duplicating its text.
-            QCursor.setPos(label_point)
+            # Rows and buttons keep only their native Qt tooltip. They must
+            # never open the interactive card that can cover another control.
+            for direct in (label, focus):
+                QCursor.setPos(direct.mapToGlobal(direct.rect().center()))
+                app.processEvents()
+                send(direct, QEvent(QEvent.Type.Enter))
+                send(direct, QEvent(QEvent.Type.ToolTip))
+                wait(45)
+                assert not controller.visible
+                assert controller._pending_target is None
+            assert row.toolTip().startswith('Shared setting\n\nExplains')
+            assert focus.toolTip() == 'Direct action help'
+
+            # Only the question-mark cue opens the card.
+            QCursor.setPos(cue_point)
             app.processEvents()
-            send(label, QEvent(QEvent.Type.Enter))
-            assert controller._pending_target is row
+            send(cue, QEvent(QEvent.Type.Enter))
+            assert controller._pending_target is cue
             # The platform's own ToolTip event confirms a pending card and
             # must not restart the show delay.
-            send(label, QEvent(QEvent.Type.ToolTip))
+            send(cue, QEvent(QEvent.Type.ToolTip))
             wait(60)
-            assert controller.visible and controller._target is row
+            assert controller.visible and controller._target is cue
             assert controller.text.startswith('Shared setting\n\nExplains')
             assert popup.scrollable and popup._max_scroll > 0
             long_card_width = popup.width()
@@ -118,7 +141,7 @@ class TestHoverHelp(unittest.TestCase):
             QCursor.setPos(popup.geometry().center())
             app.processEvents()
             send(popup, QEvent(QEvent.Type.Enter))
-            send(label, QEvent(QEvent.Type.Leave))
+            send(cue, QEvent(QEvent.Type.Leave))
             wait(55)
             assert controller.visible, 'moving onto the card must not dismiss it'
 
@@ -173,21 +196,14 @@ class TestHoverHelp(unittest.TestCase):
             wait(50)
             assert not controller.visible, 'leaving both anchor and card hides it'
 
-            # Keyboard focus opens immediately and stays open away from pointer.
+            # Keyboard focus on a direct-action button never opens the card.
             send(focus, QFocusEvent(QEvent.Type.FocusIn))
-            assert controller.visible and controller.text == 'Keyboard help'
-            assert controller._keyboard_visible
-            QCursor.setPos(outside)
-            app.processEvents()
-            wait(45)
-            assert controller.visible
-            send(focus, QFocusEvent(QEvent.Type.FocusOut))
             assert not controller.visible
 
-            # A click elsewhere, a hidden anchor, and theme changes dismiss it.
-            QCursor.setPos(label_point)
+            # A click elsewhere, a hidden cue, and theme changes dismiss it.
+            QCursor.setPos(cue_point)
             app.processEvents()
-            send(label, QEvent(QEvent.Type.Enter))
+            send(cue, QEvent(QEvent.Type.Enter))
             wait(60)
             assert controller.visible
             send(host, QMouseEvent(
@@ -198,14 +214,20 @@ class TestHoverHelp(unittest.TestCase):
             ))
             assert not controller.visible
 
-            send(focus, QFocusEvent(QEvent.Type.FocusIn))
+            QCursor.setPos(cue_point)
+            app.processEvents()
+            send(cue, QEvent(QEvent.Type.Enter))
+            wait(60)
             assert controller.visible
-            focus.hide()
+            cue.hide()
             app.processEvents()
             assert not controller.visible
-            focus.show()
+            cue.show()
             app.processEvents()
-            send(focus, QFocusEvent(QEvent.Type.FocusIn))
+            QCursor.setPos(cue_point)
+            app.processEvents()
+            send(cue, QEvent(QEvent.Type.Enter))
+            wait(60)
             assert controller.visible
             theme.changed.emit()
             assert not controller.visible

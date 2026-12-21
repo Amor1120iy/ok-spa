@@ -15,6 +15,8 @@ import uuid
 from src.event_log import record_event
 from src.diagnostic_log import record_diagnostic
 from src.daily import ModuleResult, build_report, report_filename, write_report
+from src.task_control import task_is_disabled
+from src.task_failure_diagnostics import _recently_captured_by_task
 from src.training import training_report_text
 from src import training_options, training_queue
 from src.tasks.AutoDailyTask import AutoDailyTask
@@ -108,6 +110,19 @@ class AutoTrainingTask(AutoDailyTask):
         )
         success = bool(payload["success"])
         message = payload["message"]
+        if (not success and outcome.status in ("failed", "partial", "blocked")
+                and not task_is_disabled(self)
+                and _recently_captured_by_task(self) is None):
+            self.capture_failure(
+                text or message,
+                code=f"training_{outcome.outcome or outcome.status}",
+                error=text or message,
+                details={
+                    "status": outcome.status,
+                    "outcome": outcome.outcome,
+                    "report": outcome.report,
+                },
+            )
         self.info_set("Task Result", message)
         if success:
             self.log_info(message, notify=True)
