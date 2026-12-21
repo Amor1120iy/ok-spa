@@ -26,6 +26,7 @@
 
 ## 架构边界
 
+- 框架优先（强制）：任务与功能优先使用 ok-script 的公共能力（任务生命周期与调度、`TaskExecutor`、任务配置、截图与帧源、OCR、模板匹配、键鼠输入、等待与轮询、停止与焦点处理、通知、i18n 与界面扩展点）及仓库已有公共封装（如 `ForegroundSession`、`src/compat/ok_script`）。不得在仓库内另起一套与框架并行的调度、轮询、输入、识别或配置机制；确需新增框架适配时，先核实公共能力是否足够，在 PR 说明具体版本与缺失接口或行为限制的证据，并把适配收敛到 `src/compat/ok_script` 等既有兼容入口、配契约守卫和回归测试。完整评审要求见仓库根目录的 `CONTRIBUTING.md`。
 - 运行协调：`RunCoordinator` 统一持有项目发起的焦点暂停与显式停止决策，`FocusPauseController` 只保留 Qt 定时器适配，停止热键和启动控制器通过同一协调器协作。ok-script 执行器仍是实际暂停、恢复动作的执行者；手动暂停、MCP 独占等外部状态保持权威，焦点恢复不会覆盖它们。
 - 前台会话：咖啡工坊、红藤卡牌和希尔伯特旅馆的会话共用 `ForegroundSession` 的停止/暂停/焦点检查、抓帧、输入、计时和截图生命周期；玩法适配器只提供退出异常、帧归一化和各自的输入细节。截图画面的客户区裁切、16:9 校验和参考分辨率缩放集中在 `src/frame_geometry.py`。
 - 框架兼容：所有 ok-script / pyappify 私有接口适配由 `src/compat/ok_script/__init__.py` 的 `install()` 统一安装。`main.py` 使用 `full` 模式，`main_debug.py` 和 `web_main.py` 使用 `minimal` 模式；升级 ok-script 前先检查该入口和 `tests/TestCompatibilityFacade.py`。
