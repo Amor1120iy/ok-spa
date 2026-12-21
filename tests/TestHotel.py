@@ -768,10 +768,42 @@ class TestHotelEngine(unittest.TestCase):
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         result = engine.run()
         self.assertFalse(result.ok)
-        # The hold released after one 0.08s poll, not after the 1.6s limit.
+        # The hold released after one 0.08s poll, not after the 4s limit.
         self.assertEqual(session.actions, [("down", "w"), ("up", "w")])
         self.assertEqual(result.actions, 1)
         self.assertIn("未识别到可执行的旅馆操作", result.message)
+
+    def test_walk_keeps_holding_w_when_the_door_label_disappears_nearby(self):
+        session = FakeSession()
+        held_since = {"at": None}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(960,))
+            if downs > ups:
+                if held_since["at"] is None:
+                    held_since["at"] = session.time
+                if session.time - held_since["at"] >= 2.0:
+                    return room_view(2, 3, "I", doors=())
+                # The player is close enough that the floating door label is
+                # gone, while the room prompt is still present.
+                return room_view(1, 3, "I", doors=())
+            return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("纪念品选择", result.message)
+        self.assertEqual(result.rooms, ((1, 3), (2, 3)))
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertGreaterEqual(session.time - held_since["at"], 2.0)
 
     def test_walk_saves_frame_when_special_page_appears(self):
         session = FakeSession()

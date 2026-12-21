@@ -27,7 +27,11 @@ from src.hotel.vision import (
     target_tier,
 )
 
-ROOM_WALK_SECONDS = 1.6
+# The first room shows the door label only until the player gets close; the
+# old 1.6 s hold stopped at the doorway before the interaction prompt could
+# appear, so the loop turned away instead of entering.  Keep walking long
+# enough to reach the prompt, but still stop on room changes or prompts.
+ROOM_WALK_SECONDS = 4.0
 WALK_POLL_SECONDS = 0.08
 ACTION_POLL_SECONDS = 0.12
 UNKNOWN_FRAME_LIMIT = 40
@@ -251,7 +255,10 @@ class HotelEngine:
                     return ("lost", None)
                 if not final:
                     target = door_target(view)
-                    if target is None or abs(target[0] - 960) > 90:
+                    # Near the door the floating label disappears before the
+                    # interaction prompt does.  That is expected: keep holding
+                    # W until the room changes or the walk timeout expires.
+                    if target is not None and abs(target[0] - 960) > 90:
                         return ("lost", None)
                 if self.clock() >= end:
                     return None
