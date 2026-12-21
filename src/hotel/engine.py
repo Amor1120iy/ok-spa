@@ -49,6 +49,7 @@ MAX_REWARD_POPUPS = 3
 MAX_BONUS_CLICKS = 3
 MAX_SETTLEMENT_PRESSES = 3
 MAX_EXIT_CLICKS = 3
+MAX_SHOP_EXITS = 3
 HOME_CONFIRM_FRAMES = 2
 TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 TIER_MISMATCH_FRAMES = 3
@@ -127,6 +128,8 @@ class HotelEngine:
         self._reward_clicked_at = None
         self._exit_clicked_at = None
         self._exit_clicks = 0
+        self._shop_exit_at = None
+        self._shop_exits = 0
         self._home_frames = 0
         self._team_tab_at = None
         self._team_apply_at = None
@@ -237,6 +240,9 @@ class HotelEngine:
             elif action.label == "领取本局结算奖励":
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
+            elif action.label == "离开商店（不购买）":
+                self._shop_exit_at = now
+                self._shop_exits += 1
         self._pending_card_title = None
         # Searching for a door must not consume the action budget: rooms may
         # need more than a few full-width sweeps before a door label is seen.
@@ -435,6 +441,21 @@ class HotelEngine:
         self._known_wait = False
         self._pending_card_title = None
         now = self.clock()
+
+        shop = vision.shop_exit_action(view)
+        if shop is not None:
+            if self._shop_exits >= MAX_SHOP_EXITS:
+                return HotelAction(
+                    "stop", "商店页面按 Esc 后仍未离开，已停止（未购买）。",
+                )
+            if self._shop_exit_at is None or now - self._shop_exit_at >= RETRY_SECONDS:
+                return shop
+            self._known_wait = True
+            return None
+        if (self._shop_exit_at is not None
+                and now - self._shop_exit_at >= RETRY_SECONDS):
+            self._shop_exit_at = None
+            self._shop_exits = 0
 
         bonus = vision.lodging_bonus_action(view)
         if bonus is not None:

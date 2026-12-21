@@ -479,9 +479,15 @@ class TestHotelVision(unittest.TestCase):
         self.assertIn("纪念品选择", vision.special_stop(StubView(texts={
             vision.ROOM_TITLE: "纪念品选择",
         })))
-        self.assertIn("商店", vision.special_stop(StubView(texts={
+        shop = StubView(texts={
             vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
-        })))
+        })
+        self.assertIsNone(vision.special_stop(shop))
+        self.assertEqual(
+            vision.shop_exit_action(shop),
+            vision.HotelAction("press", "离开商店（不购买）", key="esc"),
+        )
+        self.assertIsNone(vision.shop_exit_action(room_view(1, 3, "I")))
         self.assertIn("催化剂重塑", vision.special_stop(StubView(texts={
             vision.ROOM_TITLE: "催化剂重塑",
         })))
@@ -550,9 +556,9 @@ class TestHotelVision(unittest.TestCase):
         self.assertLessEqual(abs(target[1] - 348), 6)
 
     def test_door_icon_template_does_not_override_excluded_door_label(self):
-        supply_label = OcrWord("补给商店", x=850, y=360, width=130, height=30)
+        event_label = OcrWord("随机事件", x=850, y=360, width=130, height=30)
         view = StubView(
-            locs={vision.DOOR_SEARCH: (supply_label,)},
+            locs={vision.DOOR_SEARCH: (event_label,)},
             frame=self._door_template_frame(),
         )
         self.assertIsNone(vision.door_target(view))
@@ -566,10 +572,27 @@ class TestHotelVision(unittest.TestCase):
         self.assertEqual(vision.door_target(view), hard_label.center)
 
     def test_non_battle_side_doors_are_not_selected(self):
-        for label in ("补给商店", "随机事件", "恢复生命值", "休息"):
+        for label in ("随机事件", "恢复生命值", "休息"):
             word = OcrWord(label, x=840, y=300, width=120, height=30)
             view = StubView(locs={vision.DOOR_SEARCH: (word,)})
             self.assertIsNone(vision.door_target(view), label)
+
+    def test_supply_shop_is_a_fallback_only_without_a_battle_door(self):
+        shop = OcrWord("补给商店", x=840, y=300, width=120, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+        self.assertEqual(vision.door_target(view), shop.center)
+
+        other_shop = OcrWord("补给商店", x=1120, y=300, width=120, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (other_shop, shop)})
+        self.assertEqual(vision.door_target(view), shop.center)
+
+        # A supply-shop label beside the battle template must never turn the
+        # shop icon into a battle door; it remains the shop fallback.
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (shop,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertEqual(vision.door_target(view), shop.center)
 
     def test_elite_battle_door_label_is_still_accepted(self):
         elite = OcrWord("精英战斗", x=960, y=300, width=110, height=30)
@@ -1167,6 +1190,48 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("客房寻珍", result.message)
         self.assertEqual(session.actions, [("down", "w"), ("up", "w")])
         self.assertEqual(session.saved, ["stop"])
+
+    def test_shop_page_is_left_with_escape_without_buying(self):
+        session = FakeSession()
+
+        def reader(frame):
+            presses = sum(1 for action in session.actions if action == ("press", "esc"))
+            if presses == 0:
+                return StubView(texts={
+                    vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
+                })
+            return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        engine.register_sent = True
+        engine.expected_tier = "I"
+        engine.last_progress = (1, 3)
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("纪念品选择", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "esc")],
+        )
+        self.assertEqual(_clicks(session), [])
+
+    def test_shop_page_escape_retries_are_bounded(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: StubView(texts={
+                vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
+            }),
+            hit_factory=lambda f: None,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("商店页面按 Esc 后仍未离开", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "esc")] * hotel_engine.MAX_SHOP_EXITS,
+        )
+        self.assertEqual(_clicks(session), [])
 
     def test_full_free_run_selects_cards_declines_bonus_and_exits(self):
         session = FakeSession()

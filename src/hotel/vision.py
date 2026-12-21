@@ -98,9 +98,9 @@ _TIER_TEXT = re.compile(r"辉煌岁月层级难度(III|IV|II|V|I)(?![IV])")
 _BARE_TIER = re.compile(r"难度(III|IV|II|V|I)")
 _EASY = "辉煌岁月层级难度I"
 _PROGRESS = re.compile(r"(?:进度)?([1-9][0-9]*)/([1-9][0-9]*)")
-# Floating door labels after stripping OCR punctuation and whitespace.  The
-# side doors (shop/event/heal) are intentionally not listed: entering them
-# opens pages this task does not handle yet.
+# Floating door labels after stripping OCR punctuation and whitespace.  Battle
+# doors always win; a supply shop is only a fallback when no battle door is
+# visible, and its page is left with Esc without buying anything.
 _DOOR_NAMES = frozenset({
     "战斗",
     "普通战斗",
@@ -112,6 +112,7 @@ _DOOR_NAMES = frozenset({
     "首领战斗",
     "战斗首领",
 })
+_SUPPLY_DOOR_NAMES = frozenset({"补给商店", "补给店"})
 _DOOR_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "assets" / "hotel"
 _DOOR_TEMPLATE_NAMES = ("door_battle.png", "door_elite.png")
 _DOOR_TEMPLATE_SCALES = (0.85, 1.0, 1.15, 1.3, 1.45, 1.6, 1.75)
@@ -465,7 +466,8 @@ def _door_label_allows(cx: int, cy: int, words) -> bool:
     """Reject an icon match when nearby OCR names an excluded door type."""
     nearby = [
         word for word in words
-        if abs(word.center[0] - cx) <= 70 and cy - 15 <= word.y <= cy + 90
+        if (abs(word.center[0] - cx) <= 70
+            and abs(word.center[1] - cy) <= 80)
     ]
     if not nearby:
         return True
@@ -484,33 +486,44 @@ def _door_key(text: str) -> str:
 
 
 def _door_targets(view: FrameView) -> list[tuple[int, int]]:
-    """Find clearly labelled battle doors, sorted from nearest to screen centre."""
-    found: list[tuple[int, int]] = []
+    """Find a battle door, falling back to a supply-shop door when needed."""
+    battle: list[tuple[int, int]] = []
+    supply: list[tuple[int, int]] = []
     search_words: list = []
     for box in (DOOR_SEARCH, DOOR_SEARCH_NARROW):
         words = view.locate(box, scale=view.door_scale)
         if not search_words:
             search_words = list(words)
         for word in words:
-            if _door_key(word.text) not in _DOOR_NAMES:
+            key = _door_key(word.text)
+            if key in _DOOR_NAMES:
+                target_list = battle
+            elif key in _SUPPLY_DOOR_NAMES:
+                target_list = supply
+            else:
                 continue
             x, y = word.center
             if not (20 <= word.width <= 130 and 10 <= word.height <= 60):
                 continue
             if not (400 <= x <= 1780 and 145 <= word.y <= 440):
                 continue
-            if not any(abs(x - ux) <= 12 and abs(y - uy) <= 15 for ux, uy in found):
-                found.append((x, y))
-        if found:
+            if not any(
+                abs(x - ux) <= 12 and abs(y - uy) <= 15
+                for ux, uy in target_list
+            ):
+                target_list.append((x, y))
+        if battle:
             break
-    for x, y in _door_icon_targets(view):
-        # The label OCR finds the door first when it is readable; the icon
-        # fills the gap after the floating label has faded near the doorway.
-        if any(abs(x - ux) <= 40 for ux, _uy in found):
-            continue
-        if not _door_label_allows(x, y, search_words):
-            continue
-        found.append((x, y))
+    if not battle:
+        for x, y in _door_icon_targets(view):
+            # The label OCR finds the door first when it is readable; the icon
+            # fills the gap after the floating label has faded near the doorway.
+            if any(abs(x - ux) <= 40 for ux, _uy in battle):
+                continue
+            if not _door_label_allows(x, y, search_words):
+                continue
+            battle.append((x, y))
+    found = battle if battle else supply
     found.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
     return found
 
@@ -518,13 +531,22 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
 def door_target(view: FrameView) -> tuple[int, int] | None:
     """Return the nearest recognized battle door centre, or ``None``.
 
-    When several doors are visible the closest one to the aim point is chosen;
-    an equal-distance tie deterministically prefers the leftmost door.
+    When several battle doors are visible the closest one to the aim point is
+    chosen; an equal-distance tie deterministically prefers the leftmost door.
+    If no battle door is visible, the nearest clearly labelled supply shop is
+    used as a fallback so a room cannot dead-end on a missing battle label.
     """
     targets = _door_targets(view)
     if not targets:
         return None
     return targets[0]
+
+
+def shop_exit_action(view: FrameView) -> HotelAction | None:
+    """Leave the shop page without touching any purchase control."""
+    if view.text(ROOM_TITLE, scale=view.text_scale) != "商店":
+        return None
+    return HotelAction("press", "离开商店（不购买）", key="esc")
 
 
 def _tier_from_ocr(text: str, *, allow_bare: bool = False) -> str | None:
@@ -840,8 +862,6 @@ def special_stop(view: FrameView) -> str | None:
     if view.text(SUMMARY_TITLE, scale=view.text_scale) == "住宿中止":
         return "识别到住宿中止页面，不视为通关，未退出或重新挑战，已停止。"
     room_title = view.text(ROOM_TITLE, scale=view.text_scale)
-    if room_title == "商店" and view.text(SHOP_BUY, scale=view.text_scale) == "购买":
-        return "已到商店页面，本任务不购买，也未确认免费退出，请手动处理。"
     if room_title in _STOP_CHOICE_TITLES:
         return f"遇到{room_title}页面，未自动选择或确认，已停止。"
     return None
