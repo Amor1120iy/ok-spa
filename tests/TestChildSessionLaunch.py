@@ -443,6 +443,46 @@ class TestEnsureGameStarted(_CoordinatorTestCase):
 
 
 class TestStartChildSessionWrapper(_CoordinatorTestCase):
+    def test_fresh_task_waits_for_login_and_propagates_timeout(self):
+        coordinator, client, _ = self._coordinator()
+        controller = _FakeController()
+        controller._active_task = object()
+        client.on_launch = lambda _: client.window.update(exists=True)
+        original = Mock(return_value=True)
+        with (patch('src.child_login.confirm_login', return_value='login timeout') as confirm,
+              patch.object(communicate.starting_emulator, 'emit') as emit):
+            result = csl._start_child_session_with_launcher(
+                coordinator, original, controller, self.manager.device)
+
+        self.assertFalse(result)
+        original.assert_called_once()
+        confirm.assert_called_once()
+        self.assertTrue(confirm.call_args.kwargs['fresh'])
+        emit.assert_called_with(True, 'login timeout', 0)
+
+    def test_already_running_window_is_not_a_fresh_launch(self):
+        coordinator, client, _ = self._coordinator()
+        controller = _FakeController()
+        controller._active_task = object()
+        client.window.update(exists=True)
+        with patch('src.child_login.confirm_login', return_value=None) as confirm:
+            self.assertTrue(csl._start_child_session_with_launcher(
+                coordinator, Mock(return_value=True), controller, self.manager.device))
+        self.assertFalse(confirm.call_args.kwargs['fresh'])
+        self.assertEqual(client.launched, [])
+
+    def test_connect_only_and_failed_start_never_attempt_login(self):
+        coordinator, client, _ = self._coordinator()
+        controller = _FakeController()
+        client.window.update(exists=True)
+        with patch('src.child_login.confirm_login') as confirm:
+            self.assertTrue(csl._start_child_session_with_launcher(
+                coordinator, Mock(return_value=True), controller, self.manager.device))
+            controller._active_task = object()
+            self.assertFalse(csl._start_child_session_with_launcher(
+                coordinator, Mock(return_value=False), controller, self.manager.device))
+        confirm.assert_not_called()
+
     def test_connects_agent_waits_for_official_launch_and_delegates(self):
         coordinator, client, _clock = self._coordinator()
         client.reachable = False
