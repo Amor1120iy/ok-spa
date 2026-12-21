@@ -230,6 +230,22 @@ class TestTaskUiI18n(unittest.TestCase):
                 (False, "Combat HUD Threshold must be a number between 0.30 and 0.99."),
             )
 
+    def test_unexpected_exit_with_pending_record_is_localized(self):
+        self.assertEqual(
+            task_ui_i18n.localize_task_text(
+                "Coffee Workshop stopped after RuntimeError; check the game screen "
+                "before retrying. 请核对待核记录 charge-0001"),
+            "咖啡工坊因意外错误 RuntimeError 停止；请检查游戏画面后重试。"
+            "请核对待核记录 charge-0001。",
+        )
+        self.assertEqual(
+            task_ui_i18n.localize_task_text(
+                "Card Game stopped after an unexpected RuntimeError; check the game "
+                "screen before retrying. 请核对待核记录 charge-0002"),
+            "红藤卡牌因意外错误 RuntimeError 停止；请检查游戏画面后重试。"
+            "请核对待核记录 charge-0002。",
+        )
+
     def test_installed_qt_translator_localizes_app_context_only(self):
         self.assertIsNotNone(QCoreApplication.instance() or QCoreApplication([]))
         translator = task_ui_i18n.install_task_ui_i18n()
