@@ -36,6 +36,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
             'Training Dungeon Category', 'Training Mode', 'Training Runs',
             'Training Claim Multiplier', 'Training Reserved Stamina',
             'Training Combat Timeout (s)', 'Training Queue Enabled', 'Training Queue',
+            'Training Goal Mode', 'Training Goals', 'Training Inventory Snapshot',
+            'Training Weekly Remaining',
         }
         # One key per dungeon category stores the selected dungeon when that
         # category is chosen; DailyTrainingOptions edits exactly these keys.
@@ -304,7 +306,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             assert options.category_combo.toolTip() == ''
             assert controller._resolve(options.category_combo) is None
             training_cues = settings.findChildren(HelpCue)
-            assert len(training_cues) == 9
+            assert len(training_cues) == 14, [cue.objectName() for cue in training_cues]
             training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
             assert training_help == {
                 'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
@@ -316,6 +318,11 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingTimeoutHelp': '单场战斗的超时时间（秒）。',
                 'trainingQueueEnabledHelp': '按顺序执行多个历练条目。开启后，上方的副本分类、具体副本、模式和目标轮数不参与队列；领奖倍率、预留精力与战斗超时对整队生效。某项未按计划完成、扣费待人工核对、窗口失焦或手动停止时，整队停止。',
                 'trainingQueueListHelp': '按顺序编辑队列条目。每条包含分类、副本与 1–8 场，最多 8 条，可以重复添加。整队共用同一份精力预算与预留；结果不明或余额不够开下一场时停止。无法直达且尚未发出任何输入时，按返回键返回世界并尝试下一条。',
+                'trainingGoalModeHelp': '按材料缺口估算普通历练场数。沿用队列的精力预留与扣费核验。周本仅供预览，目标模式优先于手写队列和副本选择。',
+                'trainingGoalsHelp': '每行一条「材料=数量」，例如 精炼石=40。可用 @副本 指定副本，例如 精炼石=40@实战锻炼。空行和 # 开头的行忽略，最多 12 条，每种材料只能填写一次。',
+                'trainingInventoryHelp': '逐行填写「材料=数量」，没有的材料填 0。独立任务留空时只读取当前背包养成材料页，核对后手动填入再执行。日常任务必须先填写库存。',
+                'trainingWeeklyHelp': '两个周本本周剩余次数（0–3，共享）。未核对时留空，规划将跳过周本。',
+                'trainingGoalPlanHelp': '当前培养目标的库存、缺口与规划结果。规划只按缺口与掉落估算场数，实际扣费仍以每次回执为准。',
             }
             assert all(cue.accessibleName() == cue.toolTip() for cue in training_cues)
             assert all(controller._resolve(cue)[0] is cue for cue in training_cues)
@@ -380,6 +387,11 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'trainingTimeoutHelp': 'Timeout for one battle, in seconds.',
                 'trainingQueueEnabledHelp': 'Run several training entries in order. When enabled, the category, dungeon, mode and run count above do not apply to the queue; the reward multiplier, reserved stamina and combat timeout apply to the whole queue. The queue stops when an entry does not finish as requested, a claim needs manual review, focus is lost or the task is stopped.',
                 'trainingQueueListHelp': 'Edit the ordered queue entries. Each entry is a category, a dungeon and 1–8 runs; up to 8 entries are allowed and duplicates are fine. Every entry shares the same stamina budget and reserve; the queue stops when a result is uncertain or the balance cannot pay for another run. A dungeon that cannot be entered directly is closed with the Back key and skipped only while no input has been sent for it.',
+                'trainingGoalModeHelp': 'Estimate ordinary runs from missing materials. The queue enforces the reserve and verifies charges. Weekly runs are preview only. Goals override the queue and dungeon selection.',
+                'trainingGoalsHelp': 'Enter one material=amount per line, e.g. 精炼石=40 or 精炼石=40@实战锻炼. Blank lines and # comments are ignored. Use up to 12 distinct materials.',
+                'trainingInventoryHelp': 'Enter one material=amount per line, including zero counts. Leave blank in standalone mode for a read-only scan of the open inventory page. Check the result and enter it manually before running. Daily training requires a snapshot.',
+                'trainingWeeklyHelp': 'Remaining clears for the two weekly dungeons this week (0–3, shared). Leave it empty when you have not checked: an empty value plans no weekly dungeon at all.',
+                'trainingGoalPlanHelp': 'Owned counts, gaps and the plan for the configured goals. Runs are estimated from the gaps and the drop table; each real charge still follows its own receipt.',
             }
             print('TASK_SETTINGS_OK')
             """
