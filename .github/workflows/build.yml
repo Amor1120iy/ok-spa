@@ -17,12 +17,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           lfs: true
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
 
@@ -32,8 +32,17 @@ jobs:
       - name: Install test tooling
         run: python -m pip install --index-url https://pypi.org/simple/ --no-deps --upgrade polib==1.2.0 PyYAML==6.0.3
 
+      - name: Install documentation dependencies
+        run: python -m pip install -r requirements-docs.txt
+
       - name: Run unit tests
         run: python run_tests.py
+
+      - name: Check i18n catalogs
+        run: python .agents/skills/ok-script-i18n/scripts/task_i18n_helper.py check --i18n i18n
+
+      - name: Build documentation
+        run: python -m mkdocs build --strict
 
       - name: Resolve release version
         shell: pwsh
@@ -77,7 +86,7 @@ jobs:
         run: python tools/verify_release.py --dist pyappify_dist --index pyappify_dist/ok-spa-win32-Global-update.json --expect-version "${{ github.ref_name }}"
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           generate_release_notes: true

@@ -82,7 +82,7 @@ ok-spa 启动时会于 ok-script 初始化前检查抓屏能力。在 Windows 10
 .\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-`tools/check.py` 会一起执行上述检查。测试必须可以离线运行：
+`tools/check.py` 会一起执行上述检查。GitHub Actions 的 `Tests` 工作流在相关路径的 push/PR 上执行同样的三项检查（带并发取消与 25 分钟超时），`Build` 工作流在打包前也会运行 i18n 与严格文档检查；发布校验 `tools/verify_release.py` 在 Windows 上还会读取全量包内原生启动器 `pyappify-launcher.exe` 的 UAC 清单，要求 `requireAdministrator` 且 `uiAccess=false`，只读解析资源、不执行 EXE。测试必须可以离线运行：
 
 - 使用 `TaskTestCase` 和 `tests/images/` 中的真实截图，用 mock 或假实现替代输入、帧源、OCR 和等待。
 - 不要在单元测试中向真实游戏发送键鼠输入，也不要依赖正在运行的游戏。
