@@ -47,13 +47,29 @@ def pythonw_executable() -> str:
     return executable
 
 
-def install_child_session_python_patch() -> None:
-    """Make ok-script start child-session processes with the resolved pythonw."""
+def install_child_session_python_patch() -> bool:
+    """Make ok-script start child-session processes with the resolved pythonw.
+
+    Returns ``False`` without touching ok-script when the installed version or
+    the ``host._pythonw`` signature no longer matches the pinned contract.
+    """
+    from src.ui_patch_guard import (
+        CHILD_SESSION_PYTHON_REQUIREMENTS,
+        CHILD_SESSION_PYTHON_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "child session interpreter",
+        CHILD_SESSION_PYTHON_REQUIREMENTS,
+        CHILD_SESSION_PYTHON_SIGNATURES,
+    ):
+        return False
     from ok.child_session import host
 
     original = host._pythonw
     if getattr(original, '_ok_spa_venv_patch', False):
-        return
+        return True
 
     def _pythonw() -> str:
         preferred = project_venv_pythonw()
@@ -63,3 +79,4 @@ def install_child_session_python_patch() -> None:
 
     _pythonw._ok_spa_venv_patch = True
     host._pythonw = _pythonw
+    return True

@@ -62,9 +62,10 @@ class HotelSession(ForegroundSession):
     def lock_target(self):
         self._ensure_running()
         from src.combat_input import send_lock_click
+        from src.task_control import task_stopped
 
         interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
-        send_lock_click("middle", interaction=interaction)
+        send_lock_click("middle", interaction=interaction, stopped=lambda: task_stopped(self.task))
         self._ensure_running()
 
     def release_held(self):

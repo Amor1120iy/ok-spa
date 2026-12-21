@@ -779,6 +779,18 @@ def install_child_session_game_launch(app=None, *, controller_class=None,
     reachable, before any task is started.
     """
     global _coordinator
+    from src.ui_patch_guard import (
+        CHILD_SESSION_GAME_LAUNCH_REQUIREMENTS,
+        CHILD_SESSION_GAME_LAUNCH_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "child session game launch",
+        CHILD_SESSION_GAME_LAUNCH_REQUIREMENTS,
+        CHILD_SESSION_GAME_LAUNCH_SIGNATURES,
+    ):
+        return None
     if controller_class is None:
         from ok.core.start_controller import StartController as controller_class
     if getattr(controller_class, '_ok_spa_child_session_launch_installed', False):

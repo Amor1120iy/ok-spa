@@ -1,5 +1,9 @@
 """Validate the captured client area without forcing a single coordinate system."""
 
+from ok import Logger
+
+logger = Logger.get_logger(__name__)
+
 
 def supports_resolution(width, height, modes):
     for ratio, (min_width, min_height) in modes.items():
@@ -20,7 +24,11 @@ def install_resolution_check(controller):
     def check_resolution(frame=None):
         # check_device_error passes its existing frame; never wait for a second WGC frame.
         if frame is None:
-            frame = controller.try_capture_a_frame()
+            capture_frame = getattr(controller, 'try_capture_a_frame', None)
+            if not callable(capture_frame):
+                logger.error('StartController.try_capture_a_frame is missing; resolution check skipped')
+                return None
+            frame = capture_frame()
         if frame is None:
             return controller.tr('Capture failed, please check game window')
         height, width = frame.shape[:2]

@@ -150,8 +150,11 @@ class TestUpdateMirror(unittest.TestCase):
             response.read.return_value = b'{"version": "v0.1.4"}'
             return response
 
+        def unused_range_open(self, start, end):
+            raise AssertionError('range reads are not expected in this test')
+
         with patch.object(package_update, '_open', fake_original), \
-                patch.object(package_range.RemoteFile, '_open', Mock(name='original_range')), \
+                patch.object(package_range.RemoteFile, '_open', unused_range_open), \
                 patch.dict(os.environ, {um.ENV_MIRROR: 'https://gh-proxy.com/'}):
             um.install_update_mirror()
             index_url, base = package_update._index_location(
@@ -175,8 +178,12 @@ class TestUpdateMirror(unittest.TestCase):
             return Mock()
 
         api = 'https://api.github.com/repos/yiboTvT/ok-spa/releases?per_page=10'
+
+        def unused_range_open(self, start, end):
+            raise AssertionError('range reads are not expected in this test')
+
         with patch.object(package_update, '_open', fake_original), \
-                patch.object(package_range.RemoteFile, '_open', Mock(name='original_range')):
+                patch.object(package_range.RemoteFile, '_open', unused_range_open):
             with patch.dict(os.environ, {um.ENV_MIRROR: 'https://gh-proxy.com/'}):
                 um.install_update_mirror()
                 package_update._open(api, 30)
@@ -188,13 +195,21 @@ class TestUpdateMirror(unittest.TestCase):
 
     def test_range_reads_go_through_mirror_and_skip_resolved_cache(self):
         from pyappify import package_range, package_update
-        original_range = Mock(name='original_range')
+        range_calls = []
+
+        def original_range(self, start, end):
+            range_calls.append((self, start, end))
+            return 'direct-response'
+
+        def original_open(url, timeout, headers=None):
+            raise AssertionError('package_update._open must not be used for range reads')
+
         fake = SimpleNamespace(
             url='https://github.com/yiboTvT/ok-spa/releases/download/v0.1.4/ok-spa.zip',
             timeout=30, user_agent='pyappify-package-update',
             _resolved='https://objects.githubusercontent.com/signed-expiring-url')
         opened = Mock(return_value='response')
-        with patch.object(package_update, '_open', Mock(name='original_open')), \
+        with patch.object(package_update, '_open', original_open), \
                 patch.object(package_range.RemoteFile, '_open', original_range), \
                 patch.object(um.urllib.request, 'urlopen', opened), \
                 patch.dict(os.environ, {um.ENV_MIRROR: 'https://gh-proxy.com/'}):
@@ -206,24 +221,37 @@ class TestUpdateMirror(unittest.TestCase):
             self.assertEqual(request.get_header('Range'), 'bytes=100-499')
             self.assertEqual(request.get_header('User-agent'), 'pyappify-package-update')
             self.assertEqual(opened.call_args[1]['timeout'], 30)
-            original_range.assert_not_called()
+            self.assertEqual(range_calls, [])
 
     def test_range_reads_stay_direct_when_mirror_off(self):
         from pyappify import package_range, package_update
-        original_range = Mock(return_value='direct-response')
-        with patch.object(package_update, '_open', Mock(name='original_open')), \
+        range_calls = []
+
+        def original_range(self, start, end):
+            range_calls.append((self, start, end))
+            return 'direct-response'
+
+        def original_open(url, timeout, headers=None):
+            return 'direct-open'
+
+        with patch.object(package_update, '_open', original_open), \
                 patch.object(package_range.RemoteFile, '_open', original_range), \
                 patch.object(um.urllib.request, 'urlopen', Mock(name='urlopen')), \
                 patch.dict(os.environ, {um.ENV_MIRROR: ''}):
             um.install_update_mirror()
             fake = SimpleNamespace(url='https://github.com/a/b/releases/download/v1/a.zip')
             self.assertEqual(package_range.RemoteFile._open(fake, 0, 10), 'direct-response')
-            original_range.assert_called_once_with(fake, 0, 10)
+            self.assertEqual(range_calls, [(fake, 0, 10)])
 
     def test_install_is_idempotent(self):
         from pyappify import package_range, package_update
-        first_update = Mock()
-        first_range = Mock()
+
+        def first_update(url, timeout, headers=None):
+            return 'first-update'
+
+        def first_range(self, start, end):
+            return 'first-range'
+
         with patch.object(package_update, '_open', first_update), \
                 patch.object(package_range.RemoteFile, '_open', first_range):
             um.install_update_mirror()

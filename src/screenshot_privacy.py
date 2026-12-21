@@ -238,7 +238,22 @@ def install_screenshot_privacy(app, *, screenshot_cls=None, notification_cls=Non
     The wrappers read the live settings on every call, so toggling the global
     option takes effect for subsequent saves without restarting the activity.
     ``screenshot_cls`` / ``notification_cls`` are injectable for tests.
+    Returns False without wrapping anything when the installed ok-script
+    Screenshot / NotificationManager contract does not match the supported
+    version.
     """
+    from src.ui_patch_guard import (
+        SCREENSHOT_PRIVACY_REQUIREMENTS,
+        SCREENSHOT_PRIVACY_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "screenshot privacy masking",
+        SCREENSHOT_PRIVACY_REQUIREMENTS,
+        SCREENSHOT_PRIVACY_SIGNATURES,
+    ):
+        return False
     global _installed_global_config
     _installed_global_config = getattr(app, 'global_config', None)
     if screenshot_cls is None:
@@ -270,3 +285,4 @@ def install_screenshot_privacy(app, *, screenshot_cls=None, notification_cls=Non
 
         _send_masked._ok_spa_privacy_wrapped = True
         notification_cls._send = _send_masked
+    return True

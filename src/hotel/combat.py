@@ -4,7 +4,10 @@ This is deliberately self-contained instead of calling the Auto Battle trigger
 task: ok-script pauses trigger tasks while a one-shot task runs.  The rules
 mirror the proven combat-assist policy: require the combat HUD, lock once, hold
 left click, briefly release for a dodge/resolve prompt, and always release the
-mouse before returning.
+mouse before returning.  The shared vision, lock-click primitive and
+``combat_input`` mutex are reused; why a common helper with the trigger tasks is
+not extracted, and the conditions for removing this driver, are recorded in
+``docs/development.md`` (section "酒店简化战斗驱动与触发任务策略边界").
 """
 from __future__ import annotations
 

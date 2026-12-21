@@ -12,6 +12,13 @@ import threading
 import time
 from types import MethodType
 
+from ok import Logger
+
+from src.compat.ok_script.executor_contract import executor_contract_issues
+
+logger = Logger.get_logger(__name__)
+_MISSING = object()
+
 
 class ActiveClock:
     """Wall monotonic time minus the intervals spent paused."""
@@ -114,27 +121,43 @@ def wait_while_paused(task, poll=0.1):
 
 
 def install_executor_clock(executor, clock):
-    """Attach ``clock`` and make task.sleep/next_frame keep their active time."""
+    """Attach ``clock`` and make task.sleep/next_frame keep their active time.
+
+    The hooks wrap public TaskExecutor methods, but the guarded attributes are
+    private ok-script 3.0.31 implementation details (there is no public
+    pause-aware clock hook).  If that contract does not hold, nothing is
+    modified, the reason is logged and ``False`` is returned.
+    """
     if executor is None:
+        return False
+    issues = executor_contract_issues(executor)
+    if issues:
+        logger.error(
+            "executor clock not installed: ok-script 3.0.31 TaskExecutor "
+            f"contract mismatch: {'; '.join(issues)}"
+        )
         return False
     if getattr(executor, "_automation_clock", None) is not None:
         # A second Globals in tests must not wrap the same executor twice.
         old = executor._automation_clock
         if isinstance(old, ActiveClock):
             clock = old
-    try:
-        executor._automation_clock = clock
-        if getattr(executor, "_automation_clock_hooks", False):
+    if getattr(executor, "_automation_clock_hooks", False):
+        try:
+            executor._automation_clock = clock
             clock.sync(timing_paused(executor=executor))
-            return True
-        original_sleep = executor.sleep
-        original_next_frame = executor.next_frame
-        if not callable(original_sleep) or not callable(original_next_frame):
+        except Exception as exc:
+            logger.error(f"executor clock not adopted: existing hooks rejected the clock ({exc})")
             return False
-        exit_event = getattr(executor, "exit_event", None)
-        if exit_event is None:
-            return False
-    except (AttributeError, TypeError):
+        return True
+    original_sleep = executor.sleep
+    original_next_frame = executor.next_frame
+    exit_event = getattr(executor, "exit_event", None)
+    if not callable(original_sleep) or not callable(original_next_frame) or exit_event is None:
+        logger.error(
+            "executor clock not installed: ok-script 3.0.31 TaskExecutor "
+            "sleep/next_frame/exit_event are not usable"
+        )
         return False
 
     def active_sleep(self, timeout):
@@ -175,11 +198,34 @@ def install_executor_clock(executor, clock):
             if remaining <= 1e-4 or self.exit_event.is_set():
                 return None
 
+    # Only publish the project-added attributes once the hooks are in place,
+    # and roll back partial assignment if ok-script rejects any of them.
+    mutations = []
     try:
+        mutations.append(("sleep", getattr(executor, "sleep", _MISSING)))
         executor.sleep = MethodType(active_sleep, executor)
+        mutations.append(("next_frame", getattr(executor, "next_frame", _MISSING)))
         executor.next_frame = MethodType(active_next_frame, executor)
+        mutations.append(("_automation_clock", getattr(executor, "_automation_clock", _MISSING)))
+        executor._automation_clock = clock
+        mutations.append(
+            ("_automation_clock_hooks", getattr(executor, "_automation_clock_hooks", _MISSING))
+        )
         executor._automation_clock_hooks = True
         clock.sync(timing_paused(executor=executor))
-        return True
-    except (AttributeError, TypeError):
+    except Exception as exc:
+        for name, old in reversed(mutations):
+            try:
+                if old is _MISSING:
+                    if hasattr(executor, name):
+                        delattr(executor, name)
+                else:
+                    setattr(executor, name, old)
+            except Exception:
+                logger.warning(f"executor clock rollback could not restore {name}")
+        logger.error(
+            "executor clock not installed: ok-script 3.0.31 TaskExecutor rejected the "
+            f"clock hooks ({type(exc).__name__}: {exc})"
+        )
         return False
+    return True

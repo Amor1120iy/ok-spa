@@ -13,6 +13,8 @@ import os
 
 from ok import Logger
 
+from src.pyappify_contract import EXPECTED_PYAPPIFY_VERSION, dev_update_source_contract_issues
+
 logger = Logger.get_logger(__name__)
 
 SOURCE_GITHUB = 'github'
@@ -198,7 +200,9 @@ def install_dev_update_source(rid=''):
     """Enable the MirrorChyan update controls only for an unpackaged checkout.
 
     Returns True when the development adapter is active.  Safe to call again
-    with a refreshed RID; never patches an installed/portable package.
+    with a refreshed RID; never patches an installed/portable package.  The
+    pyappify 1.0.30 / ok-script UI members it replaces are checked first: on
+    any mismatch nothing is patched, an error is logged and False is returned.
     """
     global _installed, _rid, _github_version_list, _original_setup_mirrorchyan
     try:
@@ -206,8 +210,6 @@ def install_dev_update_source(rid=''):
     except Exception as error:
         logger.debug(f'pyappify unavailable; development update source not installed: {error}')
         return False
-    if rid:
-        _rid = str(rid).strip()
     try:
         if pyappify.is_package_install():
             return False
@@ -215,7 +217,18 @@ def install_dev_update_source(rid=''):
         logger.debug(f'could not determine the PyAppify install type: {error}')
         return False
     if _installed:
+        if rid:
+            _rid = str(rid).strip()
         return True
+    issues = dev_update_source_contract_issues()
+    if issues:
+        logger.error(
+            f"development update source adapter not installed: pyappify {EXPECTED_PYAPPIFY_VERSION} "
+            f"contract mismatch: {'; '.join(issues)}"
+        )
+        return False
+    if rid:
+        _rid = str(rid).strip()
     try:
         from ok.ui.qt.about import AboutTab as about_tab_ui
         from ok.ui.qt.about import MirrorChyan as mirror_ui

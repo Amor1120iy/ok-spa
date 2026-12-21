@@ -1103,6 +1103,135 @@ class TestHotelCombat(unittest.TestCase):
         self.assertEqual(session.actions, [("down", "left"), ("up", "left")])
 
 
+class _SuspendedAttacker:
+    """Trigger-task stand-in bound to the shared combat input coordinator."""
+
+    def __init__(self):
+        self.suspended = 0
+        self.resumed = 0
+
+    def suspend_attack_for_prompt(self):
+        self.suspended += 1
+        return True
+
+    def resume_attack_after_prompt(self):
+        self.resumed += 1
+
+
+class TestHotelCombatInputOwnership(unittest.TestCase):
+    """The hotel fight is the only combat driver while it runs.
+
+    ok-script does not run trigger tasks during a one-shot task, but the
+    shared coordinator is process-wide: a hotel fight must still hold
+    exclusive ownership, suspend any held trigger attack and give ownership
+    back on victory, failure and exceptions.
+    """
+
+    def _run(self, session, *, reader=None):
+        if reader is None:
+            def reader(frame):
+                result = frame.get("result")
+                return StubView(texts={vision.BATTLE_RESULT: result} if result else {})
+
+        def marker(key):
+            return lambda frame: object() if frame.get(key) else None
+
+        with patch.object(hotel_combat, "find_combat_hud", marker("hud")), \
+                patch.object(hotel_combat, "find_locked_marker", marker("locked")), \
+                patch.object(hotel_combat, "find_resolve_prompt", marker("resolve")), \
+                patch.object(hotel_combat, "find_dodge_prompt", marker("dodge")):
+            outcome = HotelCombat(
+                session, reader=reader, clock=lambda: session.now(),
+            ).run()
+        return outcome, session
+
+    def test_whole_fight_holds_exclusive_input_and_releases_it(self):
+        from src.combat_input import combat_input
+
+        trigger = _SuspendedAttacker()
+        combat_input.bind_attacker(trigger)
+        self.addCleanup(combat_input.unbind_attacker, trigger)
+        observed = []
+
+        class Session(FakeCombatSession):
+            def mouse_down(self, key="left"):
+                observed.append((key, combat_input.can_drive(trigger)))
+                super().mouse_down(key)
+
+        session = Session([
+            {"hud": True, "locked": False},
+            {"hud": True, "locked": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False, "result": "战斗胜利"},
+        ], SimpleNamespace(now=0.0))
+        outcome, session = self._run(session)
+        self.assertTrue(outcome.ok)
+        # Trigger tasks may not drive while the hotel holds the left button.
+        self.assertEqual(observed, [("left", False)])
+        # The already-held trigger attack was suspended exactly once.
+        self.assertEqual(trigger.suspended, 1)
+        self.assertEqual(trigger.resumed, 0)
+        self.assertEqual(session.actions[0], "lock")
+        self.assertEqual(session.actions[-1], ("up", "left"))
+        # Ownership is returned when the fight ends.
+        self.assertTrue(combat_input.can_drive(trigger))
+
+    def test_failure_releases_ownership_and_left_button(self):
+        from src.combat_input import combat_input
+
+        trigger = _SuspendedAttacker()
+        combat_input.bind_attacker(trigger)
+        self.addCleanup(combat_input.unbind_attacker, trigger)
+
+        class Failing(FakeCombatSession):
+            def screen(self):
+                if self.index >= 2:
+                    raise RuntimeError("capture failed")
+                return super().screen()
+
+        session = Failing(
+            [{"hud": True, "locked": True}, {"hud": True, "locked": True}],
+            SimpleNamespace(now=0.0),
+        )
+        with self.assertRaises(RuntimeError):
+            self._run(session)
+        self.assertEqual(trigger.suspended, 1)
+        self.assertEqual(session.actions, [("down", "left"), ("up", "left")])
+        self.assertTrue(combat_input.can_drive(trigger))
+
+    def test_refuses_to_drive_while_another_owner_holds_exclusive_input(self):
+        from src.combat_input import combat_input
+
+        session = FakeCombatSession([{"hud": True}], SimpleNamespace(now=0.0))
+        with combat_input.exclusive_input("other-combat-flow"):
+            with self.assertRaises(RuntimeError):
+                self._run(session)
+        # The refused hotel fight sent no input and took no screenshot.
+        self.assertEqual(session.actions, [])
+        self.assertEqual(session.index, 0)
+        self.assertTrue(combat_input.can_drive("other-combat-flow"))
+
+    def test_session_lock_target_uses_shared_combat_input(self):
+        from src.hotel.adapter import HotelSession
+
+        interaction = object()
+        task = SimpleNamespace(executor=SimpleNamespace(interaction=interaction))
+        session = HotelSession(task)
+        with patch.object(HotelSession, "_ensure_running"), \
+                patch("src.combat_input.send_lock_click", return_value=True) as send:
+            session.lock_target()
+        send.assert_called_once()
+        args, kwargs = send.call_args
+        self.assertEqual(args, ("middle",))
+        self.assertIs(kwargs["interaction"], interaction)
+        self.assertTrue(callable(kwargs["stopped"]))
+
+
 class TestAutoHotelTask(unittest.TestCase):
     def make_task(self):
         from src.tasks.AutoHotelTask import AutoHotelTask

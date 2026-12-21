@@ -2,6 +2,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from ok.device.interaction_methods import (
+    PostMessageInteraction as FrameworkPostMessageInteraction,
+)
+
 from src import game_focus
 from src.tasks.AutoBattleTask import AutoBattleTask
 from src.tasks.AutoDodgeTask import AutoDodgeTask
@@ -11,9 +15,7 @@ from src.tasks.AutoResolveTask import AutoResolveTask
 from src.tasks.GameTriggerTask import GameTriggerTask
 
 
-class PostMessageInteraction:
-    __module__ = "ok.device.interaction_methods.post_message"
-
+class PostMessageInteraction(FrameworkPostMessageInteraction):
     def __init__(self):
         self.on_run = Mock()
 
@@ -139,8 +141,8 @@ class TestTriggerSwitchFocus(unittest.TestCase):
     def test_enabling_trigger_does_not_focus_but_keeps_enable_behavior(self):
         task = self.make_trigger()
         with (
-            patch('src.tasks.GameTriggerTask.communicate') as communicate,
-            patch('src.tasks.GameTriggerTask.logger') as logger,
+            patch('src.compat.ok_script.trigger_contract.communicate') as communicate,
+            patch('src.compat.ok_script.trigger_contract.logger') as logger,
         ):
             task.enable()
         task.executor.interaction.on_run.assert_not_called()
@@ -152,7 +154,7 @@ class TestTriggerSwitchFocus(unittest.TestCase):
 
     def test_enabling_trigger_twice_does_not_enqueue_again_or_focus(self):
         task = self.make_trigger(enabled=True)
-        with patch('src.tasks.GameTriggerTask.communicate') as communicate:
+        with patch('src.compat.ok_script.trigger_contract.communicate') as communicate:
             task.enable()
         task.executor.interaction.on_run.assert_not_called()
         task.executor.enqueue_onetime_task.assert_not_called()

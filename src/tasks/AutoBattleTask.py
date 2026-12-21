@@ -18,6 +18,7 @@ from src.tasks.GameTriggerTask import GameTriggerTask
 from src.tasks.fresh_frame import FreshFrameMixin
 from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
+from src.task_control import task_stopped
 
 logger = Logger.get_logger(__name__)
 
@@ -288,7 +289,11 @@ class AutoBattleTask(FreshFrameMixin, ForegroundGuard, GameTriggerTask):
                 )
                 return False
         try:
-            send_lock_click(button, interaction=getattr(self.executor, "interaction", None))
+            sent = send_lock_click(
+                button,
+                interaction=getattr(self.executor, "interaction", None),
+                stopped=lambda: task_stopped(self),
+            )
         except Exception as exc:
             # The left-button hold itself may still work with the game's
             # offensive assistance, so do not abort the attack on lock failure.
@@ -297,6 +302,13 @@ class AutoBattleTask(FreshFrameMixin, ForegroundGuard, GameTriggerTask):
                 reason="combat_start", error_type=type(exc).__name__, error=str(exc),
             )
             logger.exception("failed to send the automatic target-lock click")
+            return False
+        if sent is False:
+            # 输入守卫拒绝或前台后端发送失败：不把这次锁定记为已发送。
+            record_diagnostic(
+                self, "target_lock", action="press", result="refused",
+                reason="input_guard", button=button,
+            )
             return False
         record_diagnostic(
             self, "target_lock", action="press", result="ok",

@@ -56,7 +56,7 @@ Before using them, enable **Simplified Combat** and **Offensive Assist** in the 
 
 In addition to combat assistance, the following tasks check the screen repeatedly while enabled. They are on by default and can be turned off individually on the Tasks page.
 
-Screen recognition in these tasks keeps the original templates and thresholds. A direct match is used unchanged when it succeeds. Only a failed direct match falls back to grayscale contour matching, which is more tolerant of darker, brighter, or slightly resized renders. The fallback does not edit template images or accept low-scoring results.
+Screen recognition in these tasks keeps the original templates and thresholds. A direct match is used unchanged when it succeeds. The raw correlation of the direct match is computed by ok-script's public `FeatureSet`; only a score below the threshold enters the local grayscale/multi-scale fallback, which is more tolerant of darker, brighter, or slightly resized renders. The fallback does not edit template images or accept low-scoring results.
 
 ### Auto Login {#auto-login}
 

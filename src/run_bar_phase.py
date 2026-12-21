@@ -13,7 +13,11 @@ import threading
 
 from ok import Logger
 
-from src.ui_patch_guard import RUN_BAR_PHASE_REQUIREMENTS, guard_ui_patch
+from src.ui_patch_guard import (
+    RUN_BAR_PHASE_REQUIREMENTS,
+    RUN_BAR_PHASE_SIGNATURES,
+    guard_ui_patch,
+)
 
 logger = Logger.get_logger(__name__)
 
@@ -46,7 +50,11 @@ def compose_starting_message(message: str, phase: str) -> str:
 
 def install_run_bar_phase(run_bar_module=None):
     """Wrap ``RunBar.refresh`` to show the published launch stage (idempotent)."""
-    if not guard_ui_patch("run bar launch stage", RUN_BAR_PHASE_REQUIREMENTS):
+    if not guard_ui_patch(
+        "run bar launch stage",
+        RUN_BAR_PHASE_REQUIREMENTS,
+        RUN_BAR_PHASE_SIGNATURES,
+    ):
         return None
     if run_bar_module is None:
         import ok.ui.qt.shell.run_bar as run_bar_module

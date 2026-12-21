@@ -178,16 +178,34 @@ def launch_agent_when_shell_ready(original, session_id: int, project_dir: str, e
     return original(session_id, project_dir, elevate=elevate)
 
 
-def install_child_session_launch_guard() -> None:
-    """Make ok-script wait for the child session's user shell before launching the agent."""
+def install_child_session_launch_guard() -> bool:
+    """Make ok-script wait for the child session's user shell before launching the agent.
+
+    Returns ``False`` without patching ok-script when the installed version or
+    the ``launcher.launch_agent_in_session`` signature no longer matches the
+    pinned contract.
+    """
+    from src.ui_patch_guard import (
+        CHILD_SESSION_LAUNCH_GUARD_REQUIREMENTS,
+        CHILD_SESSION_LAUNCH_GUARD_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "child session launcher",
+        CHILD_SESSION_LAUNCH_GUARD_REQUIREMENTS,
+        CHILD_SESSION_LAUNCH_GUARD_SIGNATURES,
+    ):
+        return False
     from ok.child_session import launcher
 
     original = launcher.launch_agent_in_session
     if getattr(original, '_ok_spa_shell_ready_patch', False):
-        return
+        return True
 
     def launch_agent_in_session(session_id: int, project_dir: str, elevate: bool = True):
         return launch_agent_when_shell_ready(original, session_id, project_dir, elevate=elevate)
 
     launch_agent_in_session._ok_spa_shell_ready_patch = True
     launcher.launch_agent_in_session = launch_agent_in_session
+    return True

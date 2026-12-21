@@ -354,8 +354,9 @@ class TestTrainingFightIntegration(unittest.TestCase):
         flow.session = SimpleNamespace(capture=lambda: frame)
         flow._raw_shape = frame.shape
 
-        def right_click(button, hold_seconds=.045, interaction=None):
+        def right_click(button, hold_seconds=.045, interaction=None, *, stopped=None):
             assert button == "right"
+            assert callable(stopped)
             events.append(("click", button))
 
         with patch("src.training_flow.recognize", side_effect=recognize), patch(

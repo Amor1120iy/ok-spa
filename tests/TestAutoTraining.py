@@ -13,6 +13,10 @@ from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
+from ok.device.interaction_methods import (
+    PyDirectInteraction as FrameworkPyDirectInteraction,
+    PynputInteraction as FrameworkPynputInteraction,
+)
 
 from src.daily import ModuleResult
 from src.daily_rewards import RewardsError
@@ -2031,7 +2035,7 @@ class TestTrainingFlowExit(unittest.TestCase):
         self.assertEqual(session.keys, ["f2"])
         self.assertEqual(session.clicks, [])
 
-    def test_background_training_click_uses_real_foreground_pointer(self):
+    def test_background_training_click_is_refused_instead_of_sending_raw_win32_input(self):
         from ok.device.interaction_methods.post_message import PostMessageInteraction
 
         interaction = object.__new__(PostMessageInteraction)
@@ -2042,14 +2046,101 @@ class TestTrainingFlowExit(unittest.TestCase):
         flow, session, _ = self.make_flow([], task=task)
         flow._raw_shape = (1134, 1924)
 
-        with patch("src.training_flow.click_training_point") as real_click:
+        with self.assertRaisesRegex(ForegroundClickError, "不是默认前台键鼠"):
             flow._click((352, 716))
 
-        real_click.assert_called_once_with(task, (352, 716), (1134, 1924))
         self.assertEqual(session.clicks, [])
 
 
+class _FakeHwndWindow:
+    """Minimal ok-script HwndWindow surface used by the training click guard."""
+
+    def __init__(self, hwnd=100, *, foreground=True, brings_to_front=True):
+        self.hwnd = hwnd
+        self.foreground = foreground
+        self.brings_to_front = brings_to_front
+        self.bring_calls = 0
+
+    def is_foreground(self):
+        return self.foreground
+
+    def bring_to_front(self):
+        self.bring_calls += 1
+        if self.brings_to_front:
+            self.foreground = True
+        return self.brings_to_front
+
+
+class _FakePynputInteraction(FrameworkPynputInteraction):
+    """A real ok-script Pynput backend type whose OS input is replaced."""
+
+    def __init__(self, capture):
+        self.capture = capture
+        self.events = []
+
+    def clickable(self):
+        return True
+
+    def move(self, x, y):
+        if self.clickable():
+            self.events.append(("move", *self.capture.get_abs_cords(x, y)))
+
+    def click(self, x=-1, y=-1, move_back=False, name=None, down_time=0.01,
+              move=False, key="left"):
+        if not self.clickable():
+            return
+        self.events.append(("click", *self.capture.get_abs_cords(x, y), key, down_time))
+
+
+class _FakePyDirectInteraction(FrameworkPyDirectInteraction):
+    """The PyDirect backend type with the same recording surface."""
+
+    def __init__(self, capture):
+        self.capture = capture
+        self.events = []
+
+    def clickable(self):
+        return True
+
+    def move(self, x, y):
+        if self.clickable():
+            self.events.append(("move", *self.capture.get_abs_cords(x, y)))
+
+    def click(self, x=-1, y=-1, move_back=False, name=None, down_time=0.01,
+              move=False, key="left"):
+        if not self.clickable():
+            return
+        self.events.append(("click", *self.capture.get_abs_cords(x, y), key, down_time))
+
+
+class _ForegroundTrainingTask:
+    """Task double exposing ok-script's public move/click surface."""
+
+    def __init__(self, interaction, window):
+        self.executor = SimpleNamespace(interaction=interaction)
+        self.hwnd = window
+        self.stopped = False
+        self.moves = []
+        self.clicks = []
+
+    def exit_is_set(self):
+        return self.stopped
+
+    def move(self, x, y):
+        self.moves.append((x, y))
+        self.executor.interaction.move(x, y)
+
+    def click(self, x, y=-1, move_back=False, name=None, interval=-1, move=True,
+              down_time=0.02, after_sleep=0, key="left", hcenter=False, vcenter=False):
+        self.clicks.append((x, y, down_time, after_sleep))
+        self.executor.interaction.click(x, y, move_back=move_back, name=name,
+                                        move=move, down_time=down_time, key=key)
+        return True
+
+
 class TestTrainingForegroundClick(unittest.TestCase):
+    """Training clicks go through the ok-script foreground interaction."""
+
     def test_maps_normalised_points_back_to_capture_coordinates(self):
         self.assertEqual(normalized_to_raw_point((352, 716), (1080, 1920)), (352, 716))
         x, y = normalized_to_raw_point((352, 716), (1134, 1924))
@@ -2058,72 +2149,177 @@ class TestTrainingForegroundClick(unittest.TestCase):
         with self.assertRaises(ForegroundClickError):
             normalized_to_raw_point((352, 716), (1200, 1600))
 
-    def make_click(self):
+    def make_click(self, *, backend="pynput", stopped=False, held=(), foreground=True,
+                   brings_to_front=True):
         hwnd = 100
-        cursor = [[5, 5]]
-        events = []
-        api = Mock()
-        api.GetCursorPos.side_effect = lambda: tuple(cursor[0])
-
-        def move(position):
-            cursor[0] = [position[0], position[1]]
-
-        api.SetCursorPos.side_effect = move
-        api.mouse_event.side_effect = lambda *args: events.append(args)
+        window = _FakeHwndWindow(hwnd, foreground=foreground,
+                                 brings_to_front=brings_to_front)
+        capture = SimpleNamespace(
+            get_abs_cords=Mock(side_effect=lambda x, y: (x + 1000, y + 200)))
+        backend_cls = (_FakePyDirectInteraction if backend == "pydirect"
+                       else _FakePynputInteraction)
+        interaction = backend_cls(capture)
+        task = _ForegroundTrainingTask(interaction, window)
+        task.stopped = stopped
         gui = Mock()
         gui.IsWindow.return_value = True
         gui.IsWindowVisible.return_value = True
         gui.IsIconic.return_value = False
-        gui.GetForegroundWindow.return_value = hwnd
         gui.GetAncestor.side_effect = lambda handle, flag: handle
         gui.WindowFromPoint.return_value = hwnd
-        con = SimpleNamespace(MOUSEEVENTF_LEFTDOWN=2, MOUSEEVENTF_LEFTUP=4)
-        capture = SimpleNamespace(get_abs_cords=Mock(side_effect=lambda x, y: (x + 1000, y + 200)))
-        task = SimpleNamespace(
-            hwnd=SimpleNamespace(hwnd=hwnd),
-            exit_is_set=lambda: False,
-            executor=SimpleNamespace(interaction=SimpleNamespace(capture=capture)),
-        )
-        return task, api, gui, con, capture, cursor, events
+        held_probe = held if isinstance(held, Mock) else Mock(return_value=tuple(held))
+        return task, interaction, window, capture, gui, held_probe
 
-    def test_real_click_releases_button_and_restores_user_cursor(self):
-        task, api, gui, con, capture, cursor, events = self.make_click()
-        with patch.dict(sys.modules, {"win32api": api, "win32gui": gui, "win32con": con}), \
-                patch("src.quick_launch._activate_window", return_value=True), \
-                patch("src.foreground_click.held_user_controls", return_value=()), \
-                patch("src.foreground_click.time.sleep"):
-            click_training_point(task, (352, 716), (1080, 1920))
+    def click(self, task, gui, held, point=(352, 716), raw_shape=(1080, 1920), sleep=None):
+        """Run click_training_point with the Win32 probes and sleeps replaced."""
+        sleep_patch = (patch("src.foreground_click.time.sleep", side_effect=sleep)
+                       if sleep is not None else patch("src.foreground_click.time.sleep"))
+        with patch.dict(sys.modules, {"win32gui": gui}), \
+                patch("src.foreground_click.held_user_controls", held), \
+                sleep_patch as sleep_mock:
+            click_training_point(task, point, raw_shape)
+        return sleep_mock
 
-        capture.get_abs_cords.assert_called_once_with(352, 716)
-        self.assertEqual([entry[0] for entry in events], [2, 4])
-        self.assertEqual(cursor[0], [5, 5])
+    def test_pynput_click_goes_through_framework_task_click(self):
+        task, interaction, window, capture, gui, held = self.make_click()
+        sleep = self.click(task, gui, held)
+
+        # Raw frame coordinates go to task.move/task.click; the interaction
+        # (through capture.get_abs_cords) turns them into screen coordinates.
+        self.assertEqual(task.moves, [(352, 716)])
+        self.assertEqual(task.clicks, [(352, 716, 0.10, 0.35)])
+        self.assertEqual(interaction.events, [
+            ("move", 1352, 916), ("click", 1352, 916, "left", 0.10),
+        ])
+        capture.get_abs_cords.assert_called_with(352, 716)
+        sleep.assert_called_once_with(0.08)
+        self.assertEqual(window.bring_calls, 0)
+
+    def test_pydirect_backend_is_supported(self):
+        task, interaction, window, capture, gui, held = self.make_click(backend="pydirect")
+        self.click(task, gui, held)
+
+        self.assertEqual(task.clicks, [(352, 716, 0.10, 0.35)])
+        self.assertEqual(interaction.events, [
+            ("move", 1352, 916), ("click", 1352, 916, "left", 0.10),
+        ])
+
+    def test_title_bar_capture_maps_to_raw_frame_coordinates(self):
+        task, interaction, window, capture, gui, held = self.make_click()
+        self.click(task, gui, held, raw_shape=(1134, 1924))
+
+        self.assertEqual(task.clicks, [(353, 768, 0.10, 0.35)])
+        self.assertEqual(interaction.events[0], ("move", 1353, 968))
 
     def test_covered_target_is_not_clicked(self):
-        task, api, gui, con, capture, cursor, events = self.make_click()
+        task, interaction, window, capture, gui, held = self.make_click()
         gui.WindowFromPoint.return_value = 999
-        with patch.dict(sys.modules, {"win32api": api, "win32gui": gui, "win32con": con}), \
-                patch("src.quick_launch._activate_window", return_value=True), \
-                patch("src.foreground_click.held_user_controls", return_value=()), \
-                patch("src.foreground_click.time.sleep"):
-            with self.assertRaisesRegex(ForegroundClickError, "遮挡"):
-                click_training_point(task, (352, 716), (1080, 1920))
+        with self.assertRaisesRegex(ForegroundClickError, "遮挡"):
+            self.click(task, gui, held)
 
-        self.assertEqual(events, [])
-        self.assertEqual(cursor[0], [5, 5])
+        self.assertEqual(interaction.events, [])
+        self.assertEqual(task.clicks, [])
 
     def test_user_input_prevents_focus_change_and_click(self):
-        task, api, gui, con, capture, cursor, events = self.make_click()
-        with patch.dict(sys.modules, {"win32api": api, "win32gui": gui, "win32con": con}), \
-                patch("src.quick_launch._activate_window") as activate, \
-                patch("src.foreground_click.held_user_controls", return_value=("鼠标左键",)), \
-                patch("src.foreground_click.time.sleep"):
-            with self.assertRaisesRegex(ForegroundClickError, "用户正在使用输入"):
-                click_training_point(task, (352, 716), (1080, 1920))
+        task, interaction, window, capture, gui, held = self.make_click(
+            foreground=False, held=("鼠标左键",))
+        with self.assertRaisesRegex(ForegroundClickError, "用户正在使用输入"):
+            self.click(task, gui, held)
 
-        activate.assert_not_called()
-        capture.get_abs_cords.assert_called_once_with(352, 716)
-        self.assertEqual(events, [])
-        self.assertEqual(cursor[0], [5, 5])
+        self.assertEqual(window.bring_calls, 0)
+        self.assertEqual(interaction.events, [])
+        self.assertEqual(task.clicks, [])
+
+    def test_stopped_task_is_not_clicked(self):
+        task, interaction, window, capture, gui, held = self.make_click(stopped=True)
+        with self.assertRaisesRegex(ForegroundClickError, "任务已停止"):
+            self.click(task, gui, held)
+
+        self.assertEqual(window.bring_calls, 0)
+        self.assertEqual(task.moves, [])
+        self.assertEqual(interaction.events, [])
+        self.assertEqual(task.clicks, [])
+
+    def test_minimized_window_is_not_clicked(self):
+        task, interaction, window, capture, gui, held = self.make_click()
+        gui.IsIconic.return_value = True
+        with self.assertRaisesRegex(ForegroundClickError, "隐藏或最小化"):
+            self.click(task, gui, held)
+
+        self.assertEqual(window.bring_calls, 0)
+        self.assertEqual(interaction.events, [])
+
+    def test_lost_focus_is_raised_through_public_bring_to_front(self):
+        task, interaction, window, capture, gui, held = self.make_click(foreground=False)
+        self.click(task, gui, held)
+
+        self.assertEqual(window.bring_calls, 1)
+        self.assertEqual(interaction.events, [
+            ("move", 1352, 916), ("click", 1352, 916, "left", 0.10),
+        ])
+
+    def test_failed_bring_to_front_is_not_clicked(self):
+        task, interaction, window, capture, gui, held = self.make_click(
+            foreground=False, brings_to_front=False)
+        with self.assertRaisesRegex(ForegroundClickError, "无法将游戏切到前台"):
+            self.click(task, gui, held)
+
+        self.assertEqual(window.bring_calls, 1)
+        self.assertEqual(interaction.events, [])
+        self.assertEqual(task.clicks, [])
+
+    def test_focus_loss_during_hover_is_not_clicked(self):
+        task, interaction, window, capture, gui, held = self.make_click()
+
+        def lose_focus(seconds):
+            window.foreground = False
+
+        with self.assertRaisesRegex(ForegroundClickError, "失去前台焦点"):
+            self.click(task, gui, held, sleep=lose_focus)
+
+        self.assertEqual(task.moves, [(352, 716)])
+        self.assertEqual([event[0] for event in interaction.events], ["move"])
+        self.assertEqual(task.clicks, [])
+
+    def test_user_input_during_hover_is_not_clicked(self):
+        task, interaction, window, capture, gui, _ = self.make_click()
+        held = Mock(side_effect=[(), (), ("鼠标左键",)])
+        with self.assertRaisesRegex(ForegroundClickError, "用户正在使用输入"):
+            self.click(task, gui, held)
+
+        self.assertEqual([event[0] for event in interaction.events], ["move"])
+        self.assertEqual(task.clicks, [])
+
+    def test_target_covered_during_hover_is_not_clicked(self):
+        task, interaction, window, capture, gui, held = self.make_click()
+        gui.WindowFromPoint.side_effect = [100, 999]
+        with self.assertRaisesRegex(ForegroundClickError, "遮挡"):
+            self.click(task, gui, held)
+
+        self.assertEqual([event[0] for event in interaction.events], ["move"])
+        self.assertEqual(task.clicks, [])
+
+    def test_post_message_backend_is_refused_without_any_click(self):
+        from ok.device.interaction_methods.post_message import PostMessageInteraction
+
+        interaction = object.__new__(PostMessageInteraction)
+        window = _FakeHwndWindow(100)
+        task = _ForegroundTrainingTask(interaction, window)
+        with self.assertRaisesRegex(ForegroundClickError, "不是默认前台键鼠"):
+            click_training_point(task, (352, 716), (1080, 1920))
+
+        self.assertEqual(task.moves, [])
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(window.bring_calls, 0)
+
+    def test_source_has_no_raw_win32_mouse_injection(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "foreground_click.py").read_text(
+            encoding="utf-8")
+        for forbidden in ("mouse_event", "SetCursorPos", "_activate_window", "win32api",
+                          "GetCursorPos", "quick_launch"):
+            self.assertNotIn(forbidden, source)
+        self.assertIn("task.click(", source)
+        self.assertIn("task.move(", source)
 
 
 class TestAutoTrainingIntegration(unittest.TestCase):

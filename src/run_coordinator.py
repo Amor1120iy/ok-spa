@@ -17,9 +17,10 @@ import threading
 
 from ok import Logger
 
+from src.compat.ok_script.executor_contract import executor_contract_issues, stop_sequence_issues
 from src.held_inputs import release_held_inputs
 from src.input_guard import is_background_interaction
-from src.runtime_clock import ActiveClock, install_executor_clock, timing_paused
+from src.runtime_clock import ActiveClock, timing_paused
 
 logger = Logger.get_logger(__name__)
 
@@ -39,9 +40,17 @@ def stop_executor(executor, controller=None):
     again after disabling the tasks.  Returns False when the run is not ours
     to stop (MCP exclusive owner or application shutdown).
     """
+    if executor is None:
+        return False
+    issues = stop_sequence_issues(executor, controller)
+    if issues:
+        logger.error(
+            "explicit stop skipped: ok-script 3.0.31 TaskExecutor/StartController "
+            f"contract mismatch: {'; '.join(issues)}"
+        )
+        return False
     if (
-        executor is None
-        or getattr(executor, "exclusive_owner", None) is not None
+        getattr(executor, "exclusive_owner", None) is not None
         or executor.exit_event.is_set()
     ):
         return False
@@ -72,18 +81,35 @@ class RunCoordinator:
         self._owned_pauses = set()
         self._owned_task = None
         self._resume_override = False
-        self._was_timing_paused = timing_paused(executor=executor)
-        if isinstance(self.clock, ActiveClock):
-            try:
-                install_executor_clock(executor, self.clock)
-            except Exception as exc:
-                logger.warning(f"could not install pause-aware executor timing: {exc}")
-        try:
-            executor._run_coordinator = self
-        except Exception:
-            pass
+        issues = (
+            executor_contract_issues(executor)
+            if executor is not None
+            else ["executor is None"]
+        )
+        self._available = not issues
+        if issues:
+            logger.error(
+                "focus pause and explicit stop disabled: ok-script 3.0.31 "
+                f"TaskExecutor contract mismatch: {'; '.join(issues)}"
+            )
+        self._was_timing_paused = (
+            timing_paused(executor=executor) if self._available else False
+        )
+        if self._available:
+            from src.compat.ok_script import attach_executor_clock
+
+            attach_executor_clock(executor, clock=self.clock)
+        if executor is not None:
+            from src.compat.ok_script.run_registry import register_run_coordinator
+
+            register_run_coordinator(executor, self)
 
     # ------------------------------------------------------------- observable state
+    @property
+    def available(self):
+        """False when the installed ok-script TaskExecutor lacks our contract."""
+        return self._available
+
     @property
     def auto_paused(self):
         with self._lock:
@@ -97,6 +123,8 @@ class RunCoordinator:
     def pause_reasons(self):
         """Reasons the run is currently held, combining owned and external ones."""
         with self._lock:
+            if not self._available:
+                return frozenset()
             reasons = set(self._owned_pauses)
             executor = self.executor
             if getattr(executor, "exit_event", None) is not None:
@@ -194,6 +222,8 @@ class RunCoordinator:
     def stop(self, controller=None):
         """Explicit user stop (F8): never resumes on the next focus return."""
         executor = self.executor
+        if not self._available:
+            return False
         if (
             executor is None
             or getattr(executor, "exclusive_owner", None) is not None
@@ -217,7 +247,7 @@ class RunCoordinator:
         """Observe one poll interval; returns True if this call paused or resumed."""
         with self._lock:
             executor = self.executor
-            if executor is None:
+            if not self._available or executor is None:
                 return False
             paused_now = timing_paused(executor=executor)
             if isinstance(self.clock, ActiveClock) and not self.auto_paused:

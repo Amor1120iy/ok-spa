@@ -21,7 +21,8 @@ from src.frame_geometry import (
     client_area,
     resize_reference,
 )
-from src.held_inputs import _raw_release, mark_released, register_pause_listener
+from src.compat.ok_script import force_release_input
+from src.held_inputs import mark_released, register_pause_listener
 from src.task_control import is_task_cancel
 
 
@@ -73,7 +74,7 @@ class CoffeeSession(ForegroundSession):
             for name in list(self._physical_down):
                 # Also covers a key_down that raced the controller's snapshot.
                 try:
-                    _raw_release(interaction, "key", self._down_keys.get(name, name))
+                    force_release_input(interaction, "key", self._down_keys.get(name, name))
                 except Exception:
                     pass
                 mark_released(self.task, "key", self._down_keys.get(name, name))
