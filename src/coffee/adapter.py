@@ -102,7 +102,11 @@ class CoffeeSession(ForegroundSession):
         """Best-effort move to the reference's neutral (70%, 78%) position."""
         try:
             self._ensure_running()
-            self.task.move_relative(0.70, 0.78)
+            from src.frame_geometry import REF_HEIGHT, REF_WIDTH, map_reference_point
+            relative_x, relative_y = map_reference_point(
+                0.70 * REF_WIDTH, 0.78 * REF_HEIGHT, (REF_WIDTH, REF_HEIGHT),
+                self._frame_geometry)
+            self.task.move_relative(relative_x, relative_y)
         except CoffeeExit:
             raise
         except Exception as exc:

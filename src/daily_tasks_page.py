@@ -22,6 +22,7 @@ from src.daily_plan import (
     PLAN_VERSION, STEP_CONFIG_KEYS, VERSION_KEY, enabled_steps,
 )
 from src.daily_plan_panel import DailyPlanPanel, DailyOverviewRow, Separator, _tr
+from src.daily_gift_panel import DailyGiftOptions
 from src.daily_training_panel import DailyTrainingOptions
 from src.task_icons import task_icon
 from src import training_goals, training_inventory, training_options, training_queue
@@ -181,6 +182,9 @@ class DailyTasksPage(CustomTab):
         self.training_panel.value_changed.connect(self._on_training_changed)
         self.training_panel.hide()
         detail.addWidget(self.training_panel)
+        self.gift_panel = DailyGiftOptions(self.detail_card)
+        self.gift_panel.hide()
+        detail.addWidget(self.gift_panel)
         detail.addStretch(1)
 
         self.read_only_checkbox = QCheckBox(
@@ -275,6 +279,7 @@ class DailyTasksPage(CustomTab):
         self._plan.step_selected.connect(self._on_plan_selected)
         self.plan_host_layout.addWidget(self._plan)
         self.training_panel.set_config(config)
+        self.gift_panel.set_config(config)
 
     @staticmethod
     def _is_pending(task) -> bool:
@@ -372,6 +377,7 @@ class DailyTasksPage(CustomTab):
             )
         plan.set_editing_enabled(editing, lock_reason)
         self.training_panel.set_editing_enabled(editing, lock_reason)
+        _sync_enabled(self.gift_panel, editing)
         plan.update_results(task.info if task is not None else {})
         read_only = bool(plan.config.get("Read Only (No Claim)", True))
         if self.read_only_checkbox.isChecked() != read_only:
@@ -501,6 +507,7 @@ class DailyTasksPage(CustomTab):
             self.training_panel,
             selected is not None and selected.id == "training",
         )
+        _sync_visible(self.gift_panel, selected is not None and selected.id == "gifts")
         overview_selected = selected is None
         if bool(self.overview_row.property("selected")) != overview_selected:
             self.overview_row.set_selected(overview_selected)
@@ -546,10 +553,10 @@ class DailyTasksPage(CustomTab):
         # the user with a disabled Start button and no indication of what to do.
         # Turning it off (or changing another step) leaves the current detail
         # selection alone.
-        if key == "Run Auto Training" and self._plan is not None:
+        if key in ("Run Auto Training", "Send Partner Gifts") and self._plan is not None:
             config = self._plan.config
             if config.get(key, False):
-                self._plan.select_step("training")
+                self._plan.select_step("training" if key == "Run Auto Training" else "gifts")
             else:
                 self._refresh()
             return
@@ -579,10 +586,10 @@ class DailyTasksPage(CustomTab):
             self,
             _tr("恢复默认日常计划", "Reset daily plan"),
             _tr(
-                "把七个步骤的开关和执行顺序恢复为默认值？"
-                "只读选项和历练的副本、模式等设置不会改变。",
-                "Restore the seven step switches and their order to defaults? "
-                "Read Only and training settings such as the dungeon and mode stay unchanged.",
+                "把八个步骤的开关和执行顺序恢复为默认值？"
+                "只读、历练和同谋赠礼的详细设置不会改变。",
+                "Restore the eight step switches and their order to defaults? "
+                "Read Only, training and partner gift settings stay unchanged.",
             ),
             _tr("恢复默认", "Reset"),
         ):

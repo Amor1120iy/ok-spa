@@ -46,6 +46,13 @@ class ClaimBudget:
         self.pending = None
         self.confirmed += 1
 
+    def with_pending(self, message):
+        """Append the open pending-record id to a user-facing exit message."""
+        if self.pending and self.pending not in message:
+            separator = "" if message.endswith("。") else " " if message.endswith(".") else "。"
+            return f"{message}{separator}请核对待核记录 {self.pending}"
+        return message
+
     def check_complete(self):
         if self.pending:
             raise self.stop(f"领奖结果不明，请核对待核记录 {self.pending}")

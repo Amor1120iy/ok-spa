@@ -16,7 +16,7 @@ from unicodedata import normalize as _unicode_normalize
 import cv2
 import numpy as np
 
-from src.frame_geometry import FrameGeometryError, client_area
+from src.frame_geometry import FrameGeometryError, attach_geometry, client_area, geometry_of
 
 WIDTH = 1280
 HEIGHT = 720
@@ -52,7 +52,7 @@ def normalize_frame(frame):
         image = np.clip(image, 0, 255).astype(np.uint8)
     if (width, height) != (WIDTH, HEIGHT):
         image = cv2.resize(image, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
-    return np.ascontiguousarray(image)
+    return attach_geometry(np.ascontiguousarray(image), geometry_of(client))
 
 
 def gray(image):

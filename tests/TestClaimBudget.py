@@ -28,6 +28,17 @@ class TestClaimBudget(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "待核"):
             other.dispatch(lambda: self.fail("second spend"))
 
+    def test_with_pending_annotates_message_once(self):
+        self.assertEqual("已停止", self.budget.with_pending("已停止"))
+        self.budget.dispatch(Mock())
+        message = self.budget.with_pending("已停止")
+        self.assertEqual(f"已停止。请核对待核记录 {self.budget.pending}", message)
+        self.assertEqual(message, self.budget.with_pending(message))
+        self.assertEqual(
+            f"Stopped. 请核对待核记录 {self.budget.pending}",
+            self.budget.with_pending("Stopped."),
+        )
+
     def test_limit_and_confirmation(self):
         click = Mock()
         self.budget.dispatch(click)
