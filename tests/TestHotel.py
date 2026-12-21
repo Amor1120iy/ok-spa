@@ -1231,6 +1231,20 @@ class TestHotelCombatInputOwnership(unittest.TestCase):
         self.assertIs(kwargs["interaction"], interaction)
         self.assertTrue(callable(kwargs["stopped"]))
 
+    def test_session_foreground_lets_shared_camera_turn_refuse_focus_loss(self):
+        from src.camera_control import turn_view
+        from src.hotel.adapter import HotelSession
+
+        task = SimpleNamespace(
+            _is_foreground=Mock(return_value=False),
+            hwnd=None,
+            executor=None,
+        )
+        session = HotelSession(task)
+        with self.assertRaisesRegex(RuntimeError, "游戏失去焦点"):
+            turn_view(task, session, lambda: None, "left", feature="旅馆")
+        task._is_foreground.assert_called_once()
+
 
 class TestAutoHotelTask(unittest.TestCase):
     def make_task(self):

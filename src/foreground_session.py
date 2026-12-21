@@ -45,6 +45,17 @@ class ForegroundSession:
     def _on_foreground_ready(self):
         """Hook for feature state to restore after the focus checks pass."""
 
+    def foreground(self):
+        """Whether the task still sees its game window in the foreground.
+
+        Callers such as the shared camera steering use this after running their
+        own stop/pause guard.  Keeping the check on the base session avoids
+        each feature adapter having to duplicate the same ``_is_foreground``
+        delegation (and lets the shared code work for hotel as well as
+        training sessions).
+        """
+        return bool(self.task._is_foreground())
+
     def _ensure_running(self):
         if task_is_disabled(self.task):
             self._fail(self.STOPPED_MESSAGE)
