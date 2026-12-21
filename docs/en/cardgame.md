@@ -1,6 +1,6 @@
 # Redvine Card Game
 
-Set `Reward Claim Limit` to 0–99 per run. The default of zero stops Coffee before claiming and skips Redvine claims. Redvine also requires `Claim Rewards`. This counts claims, without capping entry costs or unit prices. An unresolved [pending charge](daily.md#pending-charges) blocks further claims and training until manually reviewed in Auto Training. Tested offline only.
+Set `Reward Claim Limit` to 0–99 per run. Zero (default), disabled `Claim Rewards`, an exhausted limit or a missing balance skips the claim. Inconsistent readings stop the task. Each claim costs five travel passes, so a limit of two allows up to ten travel passes for claims. A [pending charge](daily.md#pending-charges) is saved before each click. An unconfirmed receipt stops the task and blocks claims and training across restarts until reviewed in task settings. Tested offline only.
 
 Redvine Card Game recognizes the cards in your hand and the current board, then chooses plays, discards, and in-game shop trades. It also handles settlement and character changes.
 

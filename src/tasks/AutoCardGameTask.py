@@ -4,6 +4,7 @@ from __future__ import annotations
 from ok import Logger
 
 from src.claim_budget import ClaimBudget, valid_limit
+from src.ui_text import tr
 from src.activity_nav import NavigationError, ensure_ready
 from src.cardgame.adapter import CardSession
 from src.cardgame.runner import CardGameExit, CardGameRunner
@@ -62,10 +63,13 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
         rewards = self.config.get("Claim Rewards") is True and limit > 0
         session = CardSession(self)
         try:
+            budget = ClaimBudget(self.name, limit if rewards else 0, CardGameExit)
+            budget.preflight()
             ensure_ready("vine", session)
             runner = CardGameRunner(session, rewards=rewards, mode="campaign")
-            runner.claim_budget = ClaimBudget(self.name, limit, CardGameExit)
+            runner.claim_budget = budget
             status = runner.run()
+            budget.check_complete()
         except NavigationError as exc:
             message = str(exc)
             self.info_set("Task Result", message)
@@ -110,6 +114,11 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             message = "Card Game campaign finished: all characters are cleared."
         else:
             message = f"Card Game run finished ({status})."
+        if budget.limit:
+            message += tr(
+                f"  已核实领奖 {budget.confirmed}/{budget.limit} 次。",
+                f"  Verified claims: {budget.confirmed}/{budget.limit}.",
+            )
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(

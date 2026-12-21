@@ -1,6 +1,6 @@
 # Coffee Workshop
 
-Set `Reward Claim Limit` to 0–99 per run. The default of zero stops Coffee before claiming and skips Redvine claims. Redvine also requires `Claim Rewards`. This counts claims, without capping entry costs or unit prices. An unresolved [pending charge](daily.md#pending-charges) blocks further claims and training until manually reviewed in Auto Training. Tested offline only.
+Set `Reward Claim Limit` to 0–99 per run. Zero (default) stops at settlement for manual handling. Daily, Fast and Peak stop after the last allowed claim is verified. This limit does not cap entry costs or unit prices. A [pending charge](daily.md#pending-charges) is saved before each click. An unconfirmed receipt stops the task and blocks claims and training across restarts until reviewed in task settings. Tested offline only.
 
 Coffee Workshop automates service at the café: it reads customer orders, prepares and delivers drinks, plays heat and milk-foam minigames when needed, and completes settlement and reward collection.
 

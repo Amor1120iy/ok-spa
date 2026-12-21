@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ok.ui.qt.kit import ComboBox, Label, NumberBox
+from ok.ui.qt.kit import Button, ComboBox, Label, NumberBox
 from src.daily_training_panel import DailyTrainingOptions, _tr
 from src.hover_help import HelpCue
 
@@ -473,7 +473,37 @@ class CompactTaskSettings(QWidget):
         self.note_label.setObjectName("compactTaskSettingsNote")
         root.addWidget(self.note_label)
         self.note_label.hide()
+        if "Reward Claim Limit" in self.controls:
+            self.pending_button = Button(parent=self)
+            self.pending_button.setObjectName("activityPendingReview")
+            self.pending_button.clicked.connect(self._review_claims)
+            root.addWidget(self.pending_button)
         root.addStretch(1)
+
+    def _refresh_claims(self):
+        from src.pending_charges import default_ledger
+
+        snapshot = default_ledger().snapshot()
+        if snapshot.corrupt:
+            text = _tr("待核文件异常，领奖已暂停", "Claim ledger unreadable — claims paused")
+        elif snapshot.pending:
+            count = len(snapshot.pending)
+            text = _tr(f"核对待核记录（{count}）", f"Review pending records ({count})")
+        else:
+            text = _tr("查看领奖与归档记录", "Review claim history")
+        self.pending_button.setText(text)
+        self.pending_button.setAccessibleName(text)
+
+    def _review_claims(self):
+        from src.pending_review_ui import open_pending_review
+
+        open_pending_review(self)
+        self._refresh_claims()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if hasattr(self, "pending_button"):
+            self._refresh_claims()
 
     @staticmethod
     def _object_name(key: str) -> str:
@@ -508,6 +538,8 @@ class CompactTaskSettings(QWidget):
 
     def update_config(self) -> None:
         """Reload all controls from the task config after a Reset."""
+        if hasattr(self, "pending_button"):
+            self._refresh_claims()
         was_loading = self._loading
         self._loading = True
         try:

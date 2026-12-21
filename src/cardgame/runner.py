@@ -24,6 +24,7 @@ for normal, intentional endings (for example ``'single_done'``).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 import os
 import re
@@ -213,6 +214,14 @@ def _digits(lines):
     return re.sub(r"\D", "", " ".join(str(line.get("t", "")) for line in (lines or [])))
 
 
+@dataclass
+class _Transition:
+    action: str
+    x: float
+    y: float
+    retries: int = 0
+
+
 class CardGameRunner:
     """Play the card game through a foreground UI session.
 
@@ -289,6 +298,7 @@ class CardGameRunner:
         # so an adaptive wait does not pay for the same frame twice.
         self._next_lines = None
         self._last_lines = []
+        self._unconfirmed = None
         self._click_count = 0
         self._transient_failures = 0
         self.st = self._load_state()
@@ -335,7 +345,15 @@ class CardGameRunner:
     def _sleep(self, seconds):
         self.session.sleep(float(seconds))
 
-    def _click(self, x, y, delay=0.7):
+    def _click(self, x, y, delay=0.7, *, transition=None):
+        # Only the synchronous retry inside _campaign_click can present the
+        # same pending transition. Every other input must wait for confirmation.
+        if self._unconfirmed is not None and (
+                transition is not self._unconfirmed or transition.retries != 1
+                or (x, y) != (transition.x, transition.y)):
+            self._stop_unconfirmed()
+        if transition is not None:
+            self._unconfirmed = transition
         self._click_count += 1
         return self.session.click(float(x), float(y), delay=float(delay))
 
@@ -620,70 +638,104 @@ class CardGameRunner:
         return self.pilot.run()
 
     # --------------------------------------------------------------- campaign
-    @staticmethod
-    def _control_at(lines, x, y, text=None):
-        """Find the OCR control nearest a click point (optionally by label)."""
-        candidates = []
-        for item in lines:
-            label = _text([item])
-            cx, cy = item.get("cx", 1e9), item.get("cy", -1e9)
-            if abs(cx - x) > 120 or abs(cy - y) > 70:
-                continue
-            if text is not None and label != text:
-                continue
-            candidates.append((abs(cx - x) + abs(cy - y), cx, cy, label))
-        return min(candidates, key=lambda value: value[0]) if candidates else None
+    def _stop_unconfirmed(self):
+        pending = self._unconfirmed
+        message = (f"过场未确认，已停止：{pending.action} ({pending.x}, {pending.y})，"
+                   f"重试 {pending.retries} 次")
+        self._log(message)
+        self._save_debug(self._last_frame, "campaign_unconfirmed")
+        if self.claim_budget and self.claim_budget.pending:
+            message += f"，请核对待核记录 {self.claim_budget.pending}"
+        raise _Stop(message)
 
-    def _wait_control_gone(self, before, x, y, timeout):
-        """Wait for two frames confirming the clicked control is really gone."""
-        grep = self._control_at(before, x, y)
-        if not grep:
-            # Never turn an unreadable button into an instant retry.
-            self._sleep(timeout)
+    @staticmethod
+    def _transition_seen(lines, action, baseline):
+        if _btn(lines, action):
             return False
-        baseline_labels = {_text([item]) for item in before}
-        label = grep[3]
+        if action in ("领取奖励", "跳过"):
+            # A loading frame or unrelated OCR change cannot settle a claim.
+            text = _text(lines)
+            if action == "领取奖励" and _btn(lines, "取消") and any(
+                    word in text for word in ("补充", "购买", "不足")):
+                return True
+            return bool(_btn(lines, "重新挑战") and _btn(lines, "退出")
+                        and not _btn(lines, "领取奖励") and not _btn(lines, "跳过"))
+        return any(label and label not in baseline and "加载中" not in label
+                   for label in (_text([row]) for row in lines))
+
+    def _wait_control_gone(self, before, action, timeout):
+        baseline = {_text([item]) for item in before}
         deadline = self.session.now() + timeout
-        missing = 0
+        confirmed = 0
         while True:
             self._sleep(_CLICK_POLL)
             lines = self._look()
-            if not self._control_at(lines, x, y, label):
-                missing += 1
-                # A missing OCR box alone is not proof that the click worked.
-                # Require two such frames *and* some new page text as positive
-                # evidence; a blank loading frame or a dropped label keeps the
-                # original full timeout instead of inviting a duplicate click.
-                current_labels = (_text([item]) for item in lines)
-                new_text = any(text and text not in baseline_labels for text in current_labels)
-                if missing >= 2 and new_text:
-                    # The next outer loop can classify this already-observed
-                    # page without immediately taking a duplicate screenshot.
-                    self._next_lines = lines
-                    return True
-            else:
-                missing = 0
+            confirmed = confirmed + 1 if self._transition_seen(lines, action, baseline) else 0
+            if confirmed >= 2:
+                self._next_lines = lines
+                return True
             if self.session.now() >= deadline:
                 return False
 
-    def _campaign_click(self, x, y, wait=4):
+    def _campaign_click(self, x, y, wait=4, *, action, retry=False, balance=None):
+        if self._unconfirmed is not None:
+            self._stop_unconfirmed()
         before = self._last_lines
-        self._click(x, y, 0.0)
-        # Keep the original timeout budget.  On a normal transition two
-        # consecutive frames without the old control return much sooner;
-        # loading pages, slow transitions and unreadable labels still get the
-        # full conservative wait.
-        self._wait_control_gone(before, x, y, wait * 0.55)
+        control = _btn(before, action)
+        if not control:
+            raise _Stop(f"未识别操作目标，已停止：{action}")
+        safe = retry and action in ("挑战", "开始竞秘", "点击空白处继续", "点击任意处继续")
+        transition = _Transition(action, x, y)
+        while True:
+            if action == "领取奖励" and self.claim_budget is not None:
+                if type(balance) is not int or not 5 <= balance <= 300:
+                    raise _Stop("无法核对行程，已停止")
+                try:
+                    self.claim_budget.dispatch(
+                        lambda: self._click(x, y, 0.0, transition=transition),
+                        kind="red_vine", travel_passes=5, balance=balance,
+                    )
+                except CardGameExit as exc:
+                    raise _Stop(str(exc)) from exc
+            else:
+                self._click(x, y, 0.0, transition=transition)
+            if self._wait_control_gone(before, action, wait * 0.55):
+                self._unconfirmed = None
+                return
+            if not safe or transition.retries:
+                self._stop_unconfirmed()
+            # Compare the OCR box to its own baseline, not to the fixed click
+            # position. The start button text can be far from its action point.
+            for refresh in (False, True):
+                lines = self._look() if refresh else self._last_lines
+                current = _btn(lines, action)
+                if (not current or any(abs(current[k] - control[k]) > 12 for k in ("cx", "cy"))
+                        or any(word in _text(lines) for word in
+                               ("购买", "补充", "领取奖励", "取消", "确认", "回合", "重新挑战"))):
+                    self._stop_unconfirmed()
+            transition.retries = 1
+
+    def _verify_claim(self, reward, energy):
+        self._sleep(_CLICK_POLL)
+        lines = self._look()
+        fresh = _btn(lines, "领取奖励")
+        if (not fresh or self._stamina(lines) != energy
+                or not (_btn(lines, "跳过") or _btn(lines, "重新挑战"))
+                or any(word in _text(lines) for word in ("补充", "购买", "取消", "不足", "退出"))
+                or any(abs(fresh[k] - reward[k]) > 12 for k in ("cx", "cy"))):
+            raise _Stop("领奖页面或行程读数变化，未领取")
+        return fresh
 
     @staticmethod
     def _stamina(ls):
+        readings = set()
         for item in ls:
             if item.get("cx", 0) < 1480 or item.get("cy", 9999) > 130:
                 continue
             match = re.search(r"(?<!\d)(\d{1,3})[/／]300(?!\d)", str(item.get("t", "")).replace(" ", ""))
             if match and int(match[1]) <= 300:
-                return int(match[1])
-        return None
+                readings.add(int(match[1]))
+        return readings.pop() if len(readings) == 1 else None
 
     def _switch_character(self):
         """Advance past every 3/3 character; return switched/all_cleared."""
@@ -704,6 +756,8 @@ class CardGameRunner:
         raise _Stop("切换下一个角色失败（看 char_done）")
 
     def _campaign_body(self, state):
+        if self._unconfirmed is not None:
+            self._stop_unconfirmed()
         ls = self._look()
         t = _text(ls)
         # Refill/trip/iron-coin purchase prompts: cancel only, never confirm.
@@ -712,25 +766,31 @@ class CardGameRunner:
             if not cancel:
                 raise _Stop("未识别取消，不购买")
             state["tried"] = True
-            self._campaign_click(cancel["cx"], cancel["cy"], 2)
+            self._campaign_click(cancel["cx"], cancel["cy"], 2, action="取消")
             self._log("取消补充，不购买")
+            if self.claim_budget and self.claim_budget.pending:
+                raise _Stop("已取消补充，请核对待核记录")
             return None
         if self.claim_budget and self.claim_budget.pending:
+            # The transition guard already requires two receipt frames.
+            # Recheck the cached second frame before allowing a new action.
             if not (state["tried"] and _btn(ls, "重新挑战") and _btn(ls, "退出")
-                    and "领取奖励" not in t):
+                    and not any(word in t for word in ("领取奖励", "跳过", "购买", "补充", "不足", "取消"))):
                 raise _Stop("领奖结果不明，请检查待核记录")
             try:
                 self.claim_budget.received()
             except CardGameExit as exc:
                 raise _Stop(str(exc)) from exc
+            self.rewards = self.claim_budget.remaining > 0
         if "红藤尽头" in t and _btn(ls, "结算"):
             self._log("通关，点结算")
             state["last"] = "win"
             state["losses"] = 0
-            self._campaign_click(*FIX["结算"], 5)
+            self._campaign_click(*FIX["结算"], 5, action="结算")
             return None
         if _continue_prompt(t):
-            self._campaign_click(*FIX["继续"], 3)
+            prompt = "点击空白处继续" if "点击空白处继续" in t else "点击任意处继续"
+            self._campaign_click(*FIX["继续"], 3, action=prompt, retry=True)
             return None
         if "领取奖励" in t:
             reward = _btn(ls, "领取奖励")
@@ -742,22 +802,12 @@ class CardGameRunner:
             if lost:
                 state["last"] = "loss"
             energy = self._stamina(ls)
-            if self.rewards and not state["tried"] and (energy is None or energy >= 5):
+            if self.rewards and not state["tried"] and energy is not None and energy >= 5:
                 state["tried"] = True
+                reward = self._verify_claim(reward, energy)
                 self._log("尝试领取奖励，行程", energy)
-                if self.claim_budget is None:
-                    self._campaign_click(reward["cx"], reward["cy"], 5)
-                else:
-                    if energy is None:
-                        raise _Stop("无法核对行程，已停止")
-                    try:
-                        self.claim_budget.dispatch(
-                            lambda: self._campaign_click(reward["cx"], reward["cy"], 5),
-                            travel_passes=5, balance=energy,
-                        )
-                    except CardGameExit as exc:
-                        raise _Stop(str(exc)) from exc
-                    self.rewards = self.claim_budget.remaining > 0
+                self._campaign_click(reward["cx"], reward["cy"], 5,
+                                     action="领取奖励", balance=energy)
                 return None
             if self.mode == "single" and lost:
                 return "single_done"
@@ -770,12 +820,12 @@ class CardGameRunner:
                 self._new_run()
                 state["tried"] = False
                 self._log("失败，重新挑战")
-                self._campaign_click(retry["cx"], retry["cy"], 5)
+                self._campaign_click(retry["cx"], retry["cy"], 5, action="重新挑战")
                 return None
             if not skip:
                 raise _Stop("未识别跳过，保留结算页")
             self._log("跳过领奖")
-            self._campaign_click(skip["cx"], skip["cy"], 4)
+            self._campaign_click(skip["cx"], skip["cy"], 4, action="跳过")
             if self.mode == "single":
                 return "single_done"
             return None
@@ -790,7 +840,7 @@ class CardGameRunner:
                 self._new_run()
             name = "重新挑战" if state["last"] == "loss" else "退出"
             self._log("点", name)
-            self._campaign_click(target["cx"], target["cy"], 5)
+            self._campaign_click(target["cx"], target["cy"], 5, action=name)
             return None
         if "开始竞秘" in t:
             state["tried"] = False
@@ -798,7 +848,7 @@ class CardGameRunner:
             self._new_run()
             difficulty = re.search(r"难度\S{0,4}", t)
             self._log("开新局", difficulty[0] if difficulty else "")
-            self._campaign_click(*FIX["开始竞秘"], 6)
+            self._campaign_click(*FIX["开始竞秘"], 6, action="开始竞秘", retry=True)
             return None
         if _btn(ls, "挑战"):  # character page
             if _DONE_RE.search(t):  # character done: right arrow -> next character
@@ -810,7 +860,7 @@ class CardGameRunner:
                 return None
             self._write_character(dict(no_face="没有人物" in t))
             self._log("点挑战")
-            self._campaign_click(*FIX["挑战"], 5)
+            self._campaign_click(*FIX["挑战"], 5, action="挑战", retry=True)
             return None
         return "pilot"
 
@@ -847,6 +897,8 @@ class CardGameRunner:
                         raise _Stop("长时间无可操作按钮，已停止")
                     continue
                 if action in ("single_done", "all_cleared"):
+                    if self._unconfirmed is not None:
+                        self._stop_unconfirmed()
                     return action
                 if self._click_count == before:
                     kicks += 1
@@ -855,6 +907,10 @@ class CardGameRunner:
             except CardGameExit as exc:
                 if _is_stop(exc) or _is_permanent(exc):
                     raise
+                if self._unconfirmed is not None:
+                    self._stop_unconfirmed()
+                if self.claim_budget and self.claim_budget.pending:
+                    raise _Stop("领奖中断，请检查待核记录") from exc
                 if _is_transient(exc):
                     transient += 1
                     if transient > self.max_transient:
@@ -875,6 +931,10 @@ class CardGameRunner:
                 # the framework to stop on the next sleep.
                 if is_task_cancel(exc):
                     raise
+                if self._unconfirmed is not None:
+                    self._stop_unconfirmed()
+                if self.claim_budget and self.claim_budget.pending:
+                    raise _Stop("领奖中断，请检查待核记录") from exc
                 state["errors"] += 1
                 self._log("本轮异常", state["errors"], repr(exc))
                 if state["errors"] >= self.max_errors:

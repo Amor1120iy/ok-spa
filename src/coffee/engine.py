@@ -211,15 +211,24 @@ class CoffeeEngine:
                     else "等待界面超时，已停止"
                 )
 
-            for handler in (
-                self._handle_refill,
-                self._handle_peak,
-                self._handle_daily_list,
-                self._handle_daily_retry,
-                self._handle_reward,
-                self._handle_daily_claim,
-                self._handle_play,
-            ):
+            # During an unsettled claim only the refill cancel and the
+            # expected receipt handler may act. Never start another shift.
+            if self.claim_budget and self.claim_budget.pending:
+                if state.stage != "claim" or t - state.claim_at > 8:
+                    self.claim_budget.check_complete()
+                handlers = (self._handle_refill,
+                            self._handle_reward if fast or peak else self._handle_daily_claim)
+            else:
+                handlers = (
+                    self._handle_refill,
+                    self._handle_peak,
+                    self._handle_daily_list,
+                    self._handle_daily_retry,
+                    self._handle_reward,
+                    self._handle_daily_claim,
+                    self._handle_play,
+                )
+            for handler in handlers:
                 outcome = handler(state, clock)
                 if outcome is _CONTINUE:
                     break
@@ -480,6 +489,34 @@ class CoffeeEngine:
         s.sleep(2)
         return _CONTINUE
 
+    def _send_claim(self, state, x, y):
+        if self.claim_budget is None:
+            self.session.click(x, y)
+            return
+        if not self.claim_budget.remaining:
+            raise CoffeeExit("领奖上限为 0，已停在结算页，未领取奖励")
+        mode = "peak" if state.peak else "fast" if state.fast else "daily"
+        self.claim_budget.dispatch(
+            lambda: self.session.click(x, y), kind="coffee", mode=mode,
+            level=None if state.peak or state.target is None else state.target + 1,
+            round=state.rounds if state.peak else state.fast_runs if state.fast else None,
+        )
+
+    def _receipt(self, frame):
+        return (self._match(frame, "exit") > 0.8 and self._match(frame, "again") > 0.78
+                and self._match(frame, "claim") <= 0.75 and self._match(frame, "claim3") <= 0.75
+                and self._match(frame, "refill") <= 0.8)
+
+    def _finish_claim(self, state):
+        self._save(state.frame, "received")
+        state.claims += 1
+        if self.claim_budget:
+            self.claim_budget.received()
+            if not self.claim_budget.remaining:
+                self._log("已达到本次领奖次数上限")
+                return True
+        return False
+
     def _handle_reward(self, state: _RunState, clock):
         """Handle the Fast/Peak reward and received pages."""
         if not (state.fast or state.peak):
@@ -508,10 +545,7 @@ class CoffeeEngine:
             self._log(
                 "领取奖励，第", state.rounds if state.peak else state.fast_runs, "局"
             )
-            if self.claim_budget is None:
-                s.click(1298, 988)
-            else:
-                self.claim_budget.dispatch(lambda: s.click(1298, 988), level=state.target, peak=state.peak, fast=state.fast)
+            self._send_claim(state, 1298, 988)
             state.stage = "claim"
             state.claim_at = state.last = clock()
             s.sleep(0.75)
@@ -526,29 +560,13 @@ class CoffeeEngine:
                     f"领取奖励没有反应，可能体力不足，已停止。共领奖 {state.claims} 次"
                 )
             return _CONTINUE
-        if (
-            state.stage == "claim"
-            and self._match(a, "exit") > 0.8
-            and self._match(a, "again") > 0.78
-        ):
+        if state.stage == "claim" and self._receipt(a):
             s.sleep(0.45)
-            a = self._screen()
-            state.frame = a
-            if (
-                self._match(a, "exit") < 0.8
-                or self._match(a, "again") < 0.78
-                or self._match(a, "claim3") > 0.75
-            ):
+            state.frame = self._screen()
+            if not self._receipt(state.frame):
                 return _CONTINUE
-            self._save(a, "received")
-            if self.claim_budget:
-                if self._match(a, "claim") > 0.75 or self._match(a, "claim3") > 0.75:
-                    raise CoffeeExit("领奖页仍可见，请核对待核记录")
-                self.claim_budget.received()
-                if not self.claim_budget.remaining:
-                    self._log("已达到本次领奖次数上限")
-                    return True
-            state.claims += 1
+            if self._finish_claim(state):
+                return True
             state.fails = state.retries = state.ops = 0
             self._log(f"已领取，累计 {state.claims} 次")
             state.target = 7 if state.peak else _FAST_LEVEL
@@ -593,33 +611,20 @@ class CoffeeEngine:
             state.planned.clear()
             self._log("领取第", state.target + 1, "关奖励")
             self._save(a, "reward")
-            if self.claim_budget is None:
-                s.click(1205, 990)
-            else:
-                self.claim_budget.dispatch(lambda: s.click(1205, 990), level=state.target, peak=state.peak, fast=state.fast)
-            state.claimed.add(state.target)
+            self._send_claim(state, 1205, 990)
+            state.claim_at = clock()
             state.stage = "claim"
             s.sleep(0.6)
             state.last = clock()
             return _CONTINUE
-        if (
-            state.stage == "claim"
-            and self._match(a, "exit") > 0.8
-            and self._match(a, "again") > 0.78
-        ):
+        if state.stage == "claim" and self._receipt(a):
             s.sleep(0.45)
-            a = self._screen()
-            state.frame = a
-            if self._match(a, "exit") < 0.8 or self._match(a, "again") < 0.78:
+            state.frame = self._screen()
+            if not self._receipt(state.frame):
                 return _CONTINUE
-            self._save(a, "received")
-            if self.claim_budget:
-                if self._match(a, "claim") > 0.75 or self._match(a, "claim3") > 0.75:
-                    raise CoffeeExit("领奖页仍可见，请核对待核记录")
-                self.claim_budget.received()
-                if not self.claim_budget.remaining:
-                    self._log("已达到本次领奖次数上限")
-                    return True
+            if self._finish_claim(state):
+                return True
+            state.claimed.add(state.target)
             self._log("已领取，退出结算")
             s.click(705, 990)
             state.target = None
