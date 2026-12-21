@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ok.ui.qt.kit import ComboBox, Label, NumberBox
+from ok.ui.qt.kit import Button, ComboBox, Label, NumberBox
 from src.daily_training_panel import DailyTrainingOptions, _tr
 from src.hover_help import HelpCue
 
@@ -88,10 +88,23 @@ _LOCK_BUTTON_OPTIONS = (
     ("right", "右键", "Right"),
 )
 
+_CLAIM_LIMIT = _field(
+    "Reward Claim Limit", "单次领奖上限", "Claims per run", kind="int",
+    minimum=0, maximum=99, step=1, decimals=0,
+    tip_zh="每次任务最多领奖的次数，设为 0 时不领奖。",
+    tip_en="Maximum reward claims per run, with zero disabling claims.",
+)
+
 _COFFEE_MODE_OPTIONS = (
     ("Daily", "日常模式", "Daily"),
     ("Fast", "快速模式", "Fast"),
     ("Peak", "高峰模式", "Peak"),
+)
+
+_HOTEL_DIFFICULTY_OPTIONS = (
+    ("Lowest", "最低已解锁难度", "Lowest unlocked"),
+    ("Highest", "最高已解锁难度", "Highest unlocked"),
+    ("One Below Highest", "最高难度低一档", "One below highest"),
 )
 
 
@@ -147,9 +160,10 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="自动领取红藤卡牌奖励。",
                 tip_en="Automatically claims Redvine card rewards.",
             ),
+            _CLAIM_LIMIT,
         ),
-        "note_zh": "每领取一次奖励消耗 5 行程。",
-        "note_en": "Each reward claim consumes 5 travel passes.",
+        "note_zh": "开启领奖且上限大于零时，每次消耗 5 行程。",
+        "note_en": "Enable claiming and set a positive limit to spend 5 travel passes per claim.",
     },
     "AutoCoffeeTask": {
         "summary_zh": "自动经营咖啡工坊，按所选模式完成营业、结算并领取奖励。",
@@ -160,9 +174,30 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="咖啡工坊的经营模式。",
                 tip_en="Coffee Workshop operating mode.",
             ),
+            _CLAIM_LIMIT,
         ),
-        "note_zh": "启动后会实际营业、结算并领取奖励，但不会购买或补充体力。",
-        "note_en": "Starting the task really runs the shop, settles sales, and claims rewards. It never buys or restores stamina.",
+        "note_zh": "启动后会实际营业，领奖次数上限为零时停在领奖前。",
+        "note_en": "Running the shop consumes service opportunities. A zero claim limit stops before collecting rewards.",
+    },
+    "AutoHotelTask": {
+        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住（空队伍时自动应用推荐搭档），逐房间战斗并完成免费结算退出。",
+        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty (applying a recommended party when the lineup is empty), clears the rooms in simplified combat, and exits through the free settlement flow.",
+        "fields": (
+            _field(
+                "Difficulty", "目标难度", "Target difficulty", kind="enum",
+                options=_HOTEL_DIFFICULTY_OPTIONS,
+                tip_zh="旅馆住宿时选择的目标难度档位。",
+                tip_en="Difficulty tier to choose for the hotel stay.",
+            ),
+            _field(
+                "Tier Offset", "距最高难度档数", "Tiers below highest",
+                kind="int", minimum=1, maximum=4, step=1, decimals=0,
+                tip_zh="选择“最高难度低一档”时相对最高已解锁难度下调的档数。",
+                tip_en="How many tiers below the highest unlocked difficulty to choose for One Below Highest.",
+            ),
+        ),
+        "note_zh": "启动后会实际开战、在战后选卡时确认中间一张、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。只有四个队伍槽位都确认是空位且能看到「推荐搭档」时才会启用推荐阵容，其他情况不改动阵容并停下。遇到特殊页面、难度不明、战斗失败或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
+        "note_en": "Starting the task really starts fights, confirms the middle card whenever a post-battle selection appears, closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It uses a recommended party only when all four party slots are confirmed empty and 推荐搭档 is visible; otherwise it leaves the party unchanged and stops. It stops and saves a screenshot on special pages, unclear difficulty, battle failure, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",
@@ -483,7 +518,37 @@ class CompactTaskSettings(QWidget):
         self.note_label.setObjectName("compactTaskSettingsNote")
         root.addWidget(self.note_label)
         self.note_label.hide()
+        if "Reward Claim Limit" in self.controls:
+            self.pending_button = Button(parent=self)
+            self.pending_button.setObjectName("activityPendingReview")
+            self.pending_button.clicked.connect(self._review_claims)
+            root.addWidget(self.pending_button)
         root.addStretch(1)
+
+    def _refresh_claims(self):
+        from src.pending_charges import default_ledger
+
+        snapshot = default_ledger().snapshot()
+        if snapshot.corrupt:
+            text = _tr("待核文件异常，领奖已暂停", "Claim ledger unreadable — claims paused")
+        elif snapshot.pending:
+            count = len(snapshot.pending)
+            text = _tr(f"核对待核记录（{count}）", f"Review pending records ({count})")
+        else:
+            text = _tr("查看领奖与归档记录", "Review claim history")
+        self.pending_button.setText(text)
+        self.pending_button.setAccessibleName(text)
+
+    def _review_claims(self):
+        from src.pending_review_ui import open_pending_review
+
+        open_pending_review(self)
+        self._refresh_claims()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if hasattr(self, "pending_button"):
+            self._refresh_claims()
 
     @staticmethod
     def _object_name(key: str) -> str:
@@ -518,6 +583,8 @@ class CompactTaskSettings(QWidget):
 
     def update_config(self) -> None:
         """Reload all controls from the task config after a Reset."""
+        if hasattr(self, "pending_button"):
+            self._refresh_claims()
         was_loading = self._loading
         self._loading = True
         try:

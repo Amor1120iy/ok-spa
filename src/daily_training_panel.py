@@ -170,7 +170,6 @@ class DailyTrainingOptions(QWidget):
             _tr("编辑队列…", "Edit queue…"), variant="subtle", size="small", parent=queue_row)
         self.queue_button.setObjectName("trainingQueueButton")
         self.queue_button.setAccessibleName(_tr("编辑历练队列", "Edit training queue"))
-        self.queue_button._ok_no_hover_help = True
         self.queue_button.clicked.connect(self._edit_queue)
         queue_layout.addWidget(self.queue_summary, 1)
         queue_layout.addWidget(self.queue_button, 0)
@@ -227,7 +226,6 @@ class DailyTrainingOptions(QWidget):
             variant="subtle", size="small", parent=self,
         )
         self.pending_button.setObjectName("trainingPendingButton")
-        self.pending_button._ok_no_hover_help = True
         self.pending_button.clicked.connect(self._open_pending_review)
         pending_row = QWidget(self)
         pending_row.setObjectName("trainingPendingRow")

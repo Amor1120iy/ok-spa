@@ -1,8 +1,10 @@
 # Coffee Workshop
 
+Set `Reward Claim Limit` to 0–99 per run. Zero (default) stops at settlement for manual handling. Daily, Fast and Peak stop after the last allowed claim is verified. This limit does not cap entry costs or unit prices. A [pending charge](daily.md#pending-charges) is saved before each click. An unconfirmed receipt stops the task and blocks claims and training across restarts until reviewed in task settings. Tested offline only.
+
 Coffee Workshop automates service at the café: it reads customer orders, prepares and delivers drinks, plays heat and milk-foam minigames when needed, and completes settlement and reward collection.
 
-Start the task from the open world or main menu and it navigates to the Coffee Workshop entrance and enters the service screen; if you are already inside, it starts directly. Once started, it consumes actual service opportunities and claims rewards, but **never buys stamina or refills it**.
+Start the task from the open world or main menu and it navigates to the Coffee Workshop entrance and enters the service screen; if you are already inside, it starts directly. Once started, it consumes actual service opportunities and claims rewards within the configured limit, but **never buys stamina or refills it**.
 
 ## Before starting
 

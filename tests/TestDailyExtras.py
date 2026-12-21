@@ -11,7 +11,7 @@ from src.daily_extras import DailyExtrasRunner
 from src.daily_extras_reader import DailyExtrasReader, mail_entry_point
 from src.daily_rewards import RewardsError, RewardsReport
 from src.tasks.AutoDailyTask import AutoDailyTask
-from tests.TestDailyRewards import (FakeOcrTask, FakeSession, blank, got_large,
+from tests.TestDailyRewards import (FakeClock, FakeOcrTask, FakeSession, blank, got_large,
                                     menu, ocr_box, world)
 
 
@@ -71,7 +71,6 @@ class TestDailyExtrasReader(unittest.TestCase):
         self.assertEqual(snap.point, (430, 560))  # action sits above the footer state
         self.assertEqual(snap.ready_x, 400)
         self.assertEqual(len(snap.states), 7)
-        self.assertEqual(reader.signin_tab(blank()), None)
 
         for states, actions, kind in [
             (["已领取"] * 7, [None], "done"),
@@ -123,14 +122,19 @@ class TestDailyExtrasReader(unittest.TestCase):
         self.assertIsNone(reader.mail(blank()))
 
     def test_menu_and_event_tab_require_a_unique_label_on_the_expected_screen(self):
-        boxes = [full_box("活动", 200, 400)]
+        boxes = [full_box("城中大事", 200, 400)]
         reader = DailyExtrasReader(task=FakeOcrTask(boxes))
         frame = menu()
         self.assertEqual(reader.menu_entry(frame, "signin"), (200, 400))
         self.assertIsNone(reader.menu_entry(world(), "signin"))
-        duplicate = DailyExtrasReader(task=FakeOcrTask(boxes + [full_box("活动", 300, 430)]))
+        duplicate = DailyExtrasReader(task=FakeOcrTask(boxes + [full_box("城中大事", 300, 430)]))
         self.assertIsNone(duplicate.menu_entry(frame, "signin"))
         self.assertIsNone(reader.menu_entry(frame, "unknown"))
+        # The old generic guesses could match a different menu entry and
+        # never opened the real sign-in hub.
+        for old_label in ("活动", "活动中心", "十四日推演"):
+            old = DailyExtrasReader(task=FakeOcrTask([full_box(old_label, 200, 400)]))
+            self.assertIsNone(old.menu_entry(frame, "signin"))
 
         envelope_menu = menu()
         paste_mail_template(envelope_menu, "../mail_entry_1920x1080.png", 1394, 311)
@@ -138,14 +142,13 @@ class TestDailyExtrasReader(unittest.TestCase):
         self.assertIsNone(reader.menu_entry(frame, "mail"))
         self.assertIsNone(reader.menu_entry(world(), "mail"))
 
-        tabs = DailyExtrasReader(task=FakeOcrTask([
-            full_box("十四日推演", 150, 280), full_box("开幕签到", 250, 230),
-        ]))
-        self.assertEqual(tabs.signin_tab(blank()), (250, 230))
-        no_parent_tab = DailyExtrasReader(task=FakeOcrTask([full_box("开幕签到", 250, 230)]))
-        self.assertIsNone(no_parent_tab.signin_tab(blank()))
+        # The hub's parent-tab wording is not part of the task contract.
+        entry = DailyExtrasReader(task=FakeOcrTask([full_box("开幕签到", 250, 230)]))
+        self.assertEqual(entry.signin_tab(blank()), (250, 230))
+        outside = DailyExtrasReader(task=FakeOcrTask([full_box("开幕签到", 250, 700)]))
+        self.assertIsNone(outside.signin_tab(blank()))
         doubled = DailyExtrasReader(task=FakeOcrTask([
-            full_box("十四日推演", 150, 280), full_box("开幕签到", 250, 230),
+            full_box("城中大事", 150, 200), full_box("开幕签到", 250, 230),
             full_box("开幕签到", 350, 230),
         ]))
         self.assertIsNone(doubled.signin_tab(blank()))
@@ -183,7 +186,7 @@ class TestDailyExtrasRunner(unittest.TestCase):
                 st["boxes"] = []
                 s.frame = world()
             elif screen == "menu":
-                st["boxes"] = [full_box("活动", 200, 400)]
+                st["boxes"] = [full_box("城中大事", 200, 400)]
                 s.frame = envelope_menu
             elif screen == "got":
                 st["boxes"] = []
@@ -227,6 +230,106 @@ class TestDailyExtrasRunner(unittest.TestCase):
         show(session, "world")
         return session, ocr, st
 
+    def slow_harness(self, ready_screen, delay=5.0):
+        """Enter the chosen page after a long unrecognizable loading period."""
+        st = {"screen": "world", "boxes": [], "loading_until": None, "ready": ready_screen}
+        clock = FakeClock()
+        ocr = StateOcr(st)
+        pages = blank()
+        receipt = got_large()
+        envelope_menu = menu()
+        paste_mail_template(envelope_menu, "../mail_entry_1920x1080.png", 1394, 311)
+        ready_point = mail_ready_point()
+
+        def show(s, screen):
+            st["screen"] = screen
+            if screen == "world":
+                st["boxes"] = []
+                s.frame = world()
+            elif screen == "menu":
+                st["boxes"] = [full_box("城中大事", 200, 400)]
+                s.frame = envelope_menu
+            elif screen == "got":
+                st["boxes"] = []
+                s.frame = receipt
+            elif screen == "signin_ready":
+                st["boxes"] = signin_boxes()
+                s.frame = pages
+            elif screen == "signin_done":
+                st["boxes"] = signin_boxes(["已领取"] * 7, actions=[])
+                s.frame = pages
+            elif screen == "mail_ready":
+                st["boxes"] = []
+                s.frame = mail_frame("ready")
+            elif screen == "mail_done":
+                st["boxes"] = []
+                s.frame = mail_frame("done")
+
+        def start_loading(s, target):
+            st["screen"] = "loading"
+            st["boxes"] = []
+            s.frame = blank()  # Unrecognizable loading/transition frame.
+            st["loading_until"] = clock() + delay
+            st["return_after_got"] = target
+
+        def on_press(s, key):
+            if key == "esc":
+                show(s, "menu" if st["screen"] == "world" else "world")
+
+        def on_click(s, x, y):
+            if st["screen"] == "menu" and (x, y) == (200, 400):
+                start_loading(s, "signin_ready")
+            elif st["screen"] == "menu" and (x, y) == (942, 218):
+                start_loading(s, "mail_ready")
+            elif st["screen"] == "signin_ready" and (x, y) == (430, 560):
+                st["return_after_got"] = "signin_done"
+                show(s, "got")
+            elif st["screen"] == "mail_ready" and (x, y) == ready_point:
+                st["return_after_got"] = "mail_done"
+                show(s, "got")
+            elif st["screen"] == "got" and (x, y) == (640, 661):
+                show(s, st["return_after_got"])
+
+        session = FakeSession(world(), on_click, on_press)
+        session.sleep = clock.sleep
+
+        def capture_after_loading():
+            if (st["screen"] == "loading" and st["loading_until"] is not None
+                    and clock() >= st["loading_until"]):
+                show(session, st["ready"])
+            return session.frame
+
+        session.capture = capture_after_loading
+        return session, ocr, st, clock
+
+    def test_slow_signin_loading_is_waited_out_without_repeating_or_closing_it(self):
+        session, ocr, st, clock = self.slow_harness("signin_ready")
+        runner = DailyExtrasRunner(session, reader=DailyExtrasReader(task=ocr),
+                                   stability_timeout=2.0, poll=.5, sections=["signin"],
+                                   report_unselected=False, clock=clock,
+                                   navigation_timeout=20.0)
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed", report.reason)
+        self.assertEqual(report.sections, {"signin": "claimed"})
+        self.assertEqual(session.clicks, [(200, 400), (430, 560), (640, 661)])
+        self.assertEqual(session.clicks.count((200, 400)), 1)
+        self.assertEqual(session.keys, ["esc", "esc"])
+        self.assertGreaterEqual(clock(), 5.0)
+
+    def test_slow_mail_loading_is_waited_out_without_repeating_or_closing_it(self):
+        session, ocr, st, clock = self.slow_harness("mail_ready")
+        runner = DailyExtrasRunner(session, reader=DailyExtrasReader(task=ocr),
+                                   stability_timeout=2.0, poll=.5, sections=["mail"],
+                                   report_unselected=False, clock=clock,
+                                   navigation_timeout=20.0)
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed", report.reason)
+        self.assertEqual(report.sections, {"mail": "claimed"})
+        self.assertEqual(session.clicks.count((942, 218)), 1)
+        self.assertEqual(session.clicks, [(942, 218), mail_ready_point(), (640, 661)])
+        self.assertEqual(session.keys, ["esc", "esc"])
+        self.assertGreaterEqual(clock(), 5.0)
+
     def test_full_signin_and_mail_flow_claims_and_confirms_receipts(self):
         session, ocr, _ = self.full_harness()
         report = DailyExtrasRunner(session, reader=DailyExtrasReader(task=ocr),
@@ -262,7 +365,7 @@ class TestDailyExtrasRunner(unittest.TestCase):
     def test_ambiguous_signin_menu_entry_stops_without_a_claim(self):
         state = {
             "screen": "world",
-            "boxes": [full_box("活动", 200, 400), full_box("活动", 300, 430)],
+            "boxes": [full_box("城中大事", 200, 400), full_box("城中大事", 300, 430)],
         }
         session = FakeSession(world())
 

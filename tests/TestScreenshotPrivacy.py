@@ -59,14 +59,16 @@ class TestPrivacyPolicy(unittest.TestCase):
         self.assertEqual(set(privacy_mask_option.config_type), {MASK_ENABLED_KEY})
         self.assertEqual(set(privacy_mask_option.config_description), {MASK_ENABLED_KEY})
         self.assertNotIn('Screenshot Privacy Regions', privacy_mask_option.default_config)
-        description = privacy_mask_option.description.lower()
+        # The section title is enough: ok-script already renders the per-row
+        # config_description, so a section-level description duplicated it.
+        self.assertEqual(privacy_mask_option.description, '')
         detail = privacy_mask_option.config_description[MASK_ENABLED_KEY].lower()
-        for text in (description, detail):
-            self.assertIn('uid', text)
-            self.assertIn('solid black', text)
-            self.assertNotIn('mosaic', text)
+        for text in ('uid', 'solid black', 'blank placeholder', '16:9', 'template captures'):
+            self.assertIn(text, detail)
+        for text in ('mosaic',):
+            self.assertNotIn(text, detail)
         self.assertIn('Game recognition still uses the original image.', privacy_mask_option.config_description[MASK_ENABLED_KEY])
-        self.assertIn('Template captures, logs, and reports are not masked', privacy_mask_option.description)
+        self.assertIn('Template captures, logs, and reports are not masked', privacy_mask_option.config_description[MASK_ENABLED_KEY])
 
     def test_default_mask_blacks_out_only_the_bottom_left_uid_box(self):
         frame = _noise()

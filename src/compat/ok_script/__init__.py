@@ -39,7 +39,8 @@ Framework surfaces covered by the installers behind this facade:
   ``ok.device.DeviceManager.close`` (selects the ChildSession capture and
   interaction while the child session is in use, see ``src.child_session_methods``).
 * Child-session launch: ``ok.core.start_controller.StartController._start_child_session``
-  (waits for the official launcher started inside the child session),
+  and ``StartController.start`` in ``child_start`` (wait for the official launcher and verify login
+  before completing a task start, rejecting duplicate starts during that wait),
   ``ok.child_session.host._pythonw`` (uses the project ``.venv`` pythonw when
   the host runs under the base interpreter), ``ok.child_session.launcher.launch_agent_in_session``
   (waits for the user's desktop shell in the child session and drops stale

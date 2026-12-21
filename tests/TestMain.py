@@ -102,6 +102,7 @@ class TestOkSpaTasks(TaskTestCase):
                 ['src.tasks.AutoRedeemCodeTask', 'AutoRedeemCodeTask'],
                 ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
                 ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
+                ['src.tasks.AutoHotelTask', 'AutoHotelTask'],
                 ['src.tasks.DailyAssistanceTask', 'DailyAssistanceTask'],
             ],
         )
@@ -784,6 +785,17 @@ class TestOkSpaTasks(TaskTestCase):
                 patch.object(task, "mouse_down") as mouse_down, \
                 patch.object(task, "mouse_up") as mouse_up:
             self.assertFalse(task.resume_attack_after_prompt())
+            mouse_down.assert_not_called()
+            mouse_up.assert_called_once_with(key="left")
+            self.assertFalse(task._holding_attack)
+
+    def test_auto_battle_prompt_resume_yields_to_mcp_combat_input_hold(self):
+        task = self.battle_task
+        with combat_input.exclusive_input("mcp:run-1"):
+            task._holding_attack = True
+            with patch.object(task, "mouse_down") as mouse_down, \
+                    patch.object(task, "mouse_up") as mouse_up:
+                self.assertFalse(task.resume_attack_after_prompt())
             mouse_down.assert_not_called()
             mouse_up.assert_called_once_with(key="left")
             self.assertFalse(task._holding_attack)

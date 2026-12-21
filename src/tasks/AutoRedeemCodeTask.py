@@ -484,4 +484,17 @@ class AutoRedeemCodeTask(ForegroundGuard, MyBaseTask):
         self.last_report = report
         self.info_set("Task Result", summary)
         self.log_info(summary, notify=True)
-        return self._report_ok(report)
+        ok = self._report_ok(report)
+        if not ok:
+            counts = {
+                key: len(report[key])
+                for key in (*_STATUS_BUCKETS, "submitted", "skipped")
+            }
+            code = "redeem_error" if report.get("error") else "redeem_unconfirmed"
+            self.capture_failure(
+                summary,
+                code=code,
+                error=report.get("error") or summary,
+                details={"counts": counts},
+            )
+        return ok

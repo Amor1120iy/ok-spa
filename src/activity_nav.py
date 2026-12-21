@@ -354,16 +354,33 @@ def observe(mode, frame, hit, local_only=False):
     return None
 
 
-def _hold_key(session, guard, clock, key, seconds):
+_WALK_POLL_SECONDS = 0.05
+_WALK_LOST = object()
+
+
+def _hold_key(session, guard, clock, key, seconds, observe=None):
+    """Hold ``key`` for at most ``seconds``, polling fresh frames for feedback.
+
+    ``observe`` is optional and returns ``None`` to keep walking or the new
+    recognised state to stop immediately.  The key is always released in
+    ``finally``, including when the guard or frame capture raises.
+    """
     session.key_down(key)
     try:
         end = clock() + float(seconds)
-        while clock() < end:
+        while True:
             guard()
             remaining = end - clock()
             if remaining <= 0:
-                break
-            session.sleep(min(0.02, remaining))
+                return None
+            session.sleep(min(_WALK_POLL_SECONDS, remaining))
+            guard()
+            if observe is not None:
+                early = observe()
+                if early is not None:
+                    return early
+            if clock() >= end:
+                return None
     finally:
         session.key_up(key)
 
@@ -424,12 +441,20 @@ def navigate(mode, first, session, guard=None, clock=None, observe_fn=None):
         elif key in ("approach", "near") and target == "w":
             if moved >= MAX_STEPS[mode]:
                 return "未找到活动交互提示，已停止前进"
-            _hold_key(
+            def during_walk():
+                state = observe_fn(mode, session.screen(), local_only=True)
+                if state is None:
+                    return _WALK_LOST
+                if state != (key, target):
+                    return state
+                return None
+
+            early = _hold_key(
                 session, guard, clock, keybindings.key_for("walk"),
-                walk_hold_seconds(walk_streak),
+                walk_hold_seconds(walk_streak), observe=during_walk,
             )
             moved += 1
-            walk_streak += 1
+            walk_streak = 0 if early is not None else walk_streak + 1
         elif key in ("interact", "talk", "join") and target == "f":
             _hold_key(session, guard, clock, keybindings.key_for("interact"), 0.06)
         else:

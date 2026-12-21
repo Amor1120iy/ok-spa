@@ -32,9 +32,8 @@ class QueueDragHandle(QWidget):
         self.setFixedSize(24, 30)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        # The grip is a direct-action control: keep its screen-reader name but
-        # never cover the dialog with a hover explanation card.
-        self._ok_no_hover_help = True
+        # The grip is a direct-action control: keep its screen-reader name and
+        # leave its tooltip empty so nothing covers the dialog on hover.
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -138,7 +137,6 @@ class QueueEntryRow(QWidget):
         self.category_combo = ComboBox(parent=self)
         self.category_combo.setObjectName("trainingQueueEntryCategory")
         self.category_combo.setAccessibleName(_tr("队列条目的副本分类", "Queue entry category"))
-        self.category_combo._ok_no_hover_help = True
         self.category_combo.addItems(list(training_options.SUPPORTED_CATEGORIES))
         self.category_combo.currentIndexChanged.connect(self._on_category_changed)
         layout.addWidget(self.category_combo, 1)
@@ -146,7 +144,6 @@ class QueueEntryRow(QWidget):
         self.dungeon_combo = ComboBox(parent=self)
         self.dungeon_combo.setObjectName("trainingQueueEntryDungeon")
         self.dungeon_combo.setAccessibleName(_tr("队列条目的具体副本", "Queue entry dungeon"))
-        self.dungeon_combo._ok_no_hover_help = True
         layout.addWidget(self.dungeon_combo, 1)
 
         self.rounds_input = NumberBox(
@@ -157,7 +154,6 @@ class QueueEntryRow(QWidget):
         )
         self.rounds_input.setObjectName("trainingQueueEntryRounds")
         self.rounds_input.setAccessibleName(_tr("队列条目的场数", "Queue entry runs"))
-        self.rounds_input._ok_no_hover_help = True
         self.rounds_input.setFixedWidth(126)
         layout.addWidget(self.rounds_input)
 
@@ -180,9 +176,8 @@ class QueueEntryRow(QWidget):
         button = Button(icon=icon, variant="subtle", size="small", parent=self)
         button.setObjectName(object_name)
         button.setAccessibleName(accessible_name)
-        # Direct actions stay silent on hover; only a HelpCue question mark
-        # should open the explanatory card.
-        button._ok_no_hover_help = True
+        # Direct actions stay silent on hover; their accessible name carries
+        # the label and the tooltip stays empty.
         button.setToolTip("")
         return button
 
@@ -343,7 +338,6 @@ class TrainingQueueDialog(QDialog):
             variant="tonal", size="small", parent=self,
         )
         self.add_button.setObjectName("trainingQueueAdd")
-        self.add_button._ok_no_hover_help = True
         self.add_button.clicked.connect(self._add_entry)
         self.count_label = Label("", "secondary", self)
         self.count_label.setObjectName("trainingQueueCount")
@@ -358,12 +352,10 @@ class TrainingQueueDialog(QDialog):
         self.cancel_button = Button(
             _tr("取消", "Cancel"), variant="secondary", size="small", parent=self)
         self.cancel_button.setObjectName("trainingQueueCancel")
-        self.cancel_button._ok_no_hover_help = True
         self.cancel_button.clicked.connect(self.reject)
         self.ok_button = Button(
             _tr("保存队列", "Save queue"), variant="primary", size="small", parent=self)
         self.ok_button.setObjectName("trainingQueueSave")
-        self.ok_button._ok_no_hover_help = True
         self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.accept)
         footer.addWidget(self.cancel_button)

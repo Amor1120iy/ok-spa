@@ -1,5 +1,7 @@
 # Redvine Card Game
 
+Set `Reward Claim Limit` to 0–99 per run. Zero (default), disabled `Claim Rewards`, an exhausted limit or a missing balance skips the claim. Inconsistent readings stop the task. Each claim costs five travel passes, so a limit of two allows up to ten travel passes for claims. A [pending charge](daily.md#pending-charges) is saved before each click. An unconfirmed receipt stops the task and blocks claims and training across restarts until reviewed in task settings. Tested offline only.
+
 Redvine Card Game recognizes the cards in your hand and the current board, then chooses plays, discards, and in-game shop trades. It also handles settlement and character changes.
 
 Start the task from the open world or main menu and it navigates to the Redvine Card Game entrance; if you are already on the play screen, it starts directly and resumes existing match progress. It does not unlock the activity or buy extra attempts for you.

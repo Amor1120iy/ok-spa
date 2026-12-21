@@ -106,6 +106,50 @@ class TestTaskUiI18n(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(localize_task_text(source), expected)
 
+    def test_claim_summary_localizes_catalog_and_dynamic_results(self):
+        for base, translated in (
+            ("Coffee Workshop run finished.", "咖啡工坊营业已完成。"),
+            ("Card Game run finished (all_cleared).", "红藤卡牌运行结束（全部通关）。"),
+            ("Card Game campaign finished: all characters are cleared.", "红藤卡牌推关完成：所有角色均已通关。"),
+        ):
+            with self.subTest(base=base):
+                self.assertEqual(localize_task_text(base), translated)
+                for suffix in ("Verified claims: 1/2.", "已核实领奖 1/2 次。"):
+                    self.assertEqual(localize_task_text(f"{base}  {suffix}"),
+                                     f"{translated}  已核实领奖 1/2 次。")
+        unrelated = "Other task finished.  Verified claims: 1/2."
+        self.assertEqual(localize_task_text(unrelated), unrelated)
+
+    def test_claim_budget_result_in_task_and_notification(self):
+        for cls, driver, status, base in (
+            (AutoCoffeeTask, "CoffeeEngine", True, "Coffee Workshop run finished."),
+            (AutoCardGameTask, "CardGameRunner", "all_cleared", "Card Game campaign finished: all characters are cleared."),
+            (AutoCardGameTask, "CardGameRunner", "single_done", "Card Game run finished (single_done)."),
+        ):
+            module = f"src.tasks.{cls.__name__}"
+            for limit in (0, 2):
+                with self.subTest(task=cls.__name__, status=status, limit=limit):
+                    task = cls(Mock(), None)
+                    task.config = {**task.default_config, "Reward Claim Limit": limit, "Claim Rewards": True}
+                    task.info_set = Mock()
+                    task.log_info = Mock()
+                    with (patch(f"{module}.ClaimBudget") as budget,
+                          patch(f"{module}.ensure_ready"), patch(f"{module}.{driver}") as engine,
+                          patch(f"{module}.record_diagnostic")):
+                        budget.return_value.limit = limit
+                        budget.return_value.confirmed = 1
+                        engine.return_value.run.return_value = status
+                        self.assertTrue(task.run())
+                    source = base + ("  Verified claims: 1/2." if limit else "")
+                    task.info_set.assert_any_call("Task Result", source)
+                    task.log_info.assert_called_once_with(source, notify=True)
+                    translator = task_ui_i18n._TaskUiTranslator()
+                    with patch.object(task_ui_i18n, "uses_simplified_chinese_ui", return_value=True):
+                        self.assertEqual(translator.translate("app", source), localize_task_text(base)
+                                         + ("  已核实领奖 1/2 次。" if limit else ""))
+                    with patch.object(task_ui_i18n, "uses_simplified_chinese_ui", return_value=False):
+                        self.assertIsNone(translator.translate("app", source))
+
     def test_estate_report_lines_are_translated_without_changing_values(self):
         source = (
             "Daily Automation · completed\n"

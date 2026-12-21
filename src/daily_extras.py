@@ -6,7 +6,6 @@ the enabled/disabled claim-all control, because OCR cannot distinguish the
 greyed button from a bright one.  Both modules require repeated fresh readings
 and verify the result before closing it; nothing is persisted between runs.
 """
-from time import monotonic
 
 from src import keybindings
 from src.daily_extras_reader import DailyExtrasReader
@@ -20,21 +19,27 @@ class DailyExtrasRunner(DailyRewardsRunner):
     SECTIONS = ("signin", "mail")
     SECTION_LABELS = {"signin": "开幕签到", "mail": "邮件"}
 
-    def __init__(self, session, reader=None, stability_timeout=8.0, poll=.35,
-                 sections=None, report_unselected=True):
+    def __init__(self, session, reader=None, stability_timeout=15.0, poll=.35,
+                 sections=None, report_unselected=True, clock=None,
+                 navigation_timeout=60.0, unknown_grace=8.0):
         if reader is None:
             reader = DailyExtrasReader(task=getattr(session, "task", None))
         super().__init__(
             session, reader=reader, stability_timeout=stability_timeout, poll=poll,
-            sections=sections, report_unselected=report_unselected,
+            sections=sections, report_unselected=report_unselected, clock=clock,
         )
+        self.navigation_timeout = float(navigation_timeout)
+        self.unknown_grace = float(unknown_grace)
+        # A missing menu label is retried briefly because OCR can miss text on
+        # one loading frame, but ambiguity must still stop without input.
+        self.menu_confirm_seconds = min(1.5, max(self.timeout, 0.05))
 
     # ---- navigation -------------------------------------------------
     def _confirmed_extra(self, read, reason):
         """Wait for a known page state to repeat; unknown is not a state."""
-        deadline = monotonic() + self.timeout
+        deadline = self._clock() + self.timeout
         previous = None
-        while monotonic() < deadline:
+        while self._clock() < deadline:
             self._check()
             value = read(self._capture())
             if value is not None and value.kind != "unknown":
@@ -47,40 +52,95 @@ class DailyExtrasRunner(DailyRewardsRunner):
         raise RewardsError(reason, code="extras_unknown")
 
     def _open_extra(self, kind):
-        """Reach a recognized sign-in or mailbox page without blind coordinates."""
+        """Reach a recognized page without toggling it closed during slow loads.
+
+        A navigation click is sent at most once.  If the old menu or an
+        unrecognizable loading frame remains afterwards, the runner keeps
+        observing until the navigation deadline and never presses Esc or
+        repeats the entry click.  A real failure therefore leaves the failed
+        page on screen for the automatic diagnostic screenshot.
+        """
         detect = self.reader.signin if kind == "signin" else self.reader.mail
-        for _ in range(14):
+        deadline = self._clock() + self.navigation_timeout
+        clicked = None
+        back_sent = False
+        unknown_escape_done = False
+        unknown_since = None
+        missing_menu_since = None
+        while self._clock() < deadline:
+            self._check()
             image = self._capture()
             if detect(image) is not None:
                 return
+            now = self._clock()
             if self.reader.scene(image) == "got":
                 self._dismiss_got()
+                unknown_since = None
+                missing_menu_since = None
                 continue
             # Prefer the hub tab before testing the world HUD: newer clients can
             # keep the world keycaps visible underneath a full-screen hub.
-            if kind == "signin":
+            if kind == "signin" and clicked in (None, "entry"):
                 tab = self.reader.signin_tab(image)
                 if tab is not None:
                     self._click(*tab)
+                    clicked = "tab"
+                    unknown_since = None
+                    missing_menu_since = None
                     self._wait(.6)
                     continue
             if self.reader.is_menu(gray(image)):
+                unknown_since = None
+                if clicked is not None:
+                    # The navigation click may still be opening the page.
+                    self._wait(self.poll)
+                    continue
                 point = self.reader.menu_entry(image, kind)
                 if point is None:
+                    if missing_menu_since is None:
+                        missing_menu_since = now
+                    if self._clock() - missing_menu_since < self.menu_confirm_seconds:
+                        self._wait(self.poll)
+                        continue
                     raise RewardsError(
                         f"The game menu is open but the {'activity' if kind == 'signin' else 'mail'} "
                         "entry was not unambiguous; stopped without input.",
                         code="extras_menu",
                     )
+                missing_menu_since = None
                 self._click(*point)
+                clicked = "entry"
                 self._wait(.6)
                 continue
-            if self._is_world(image):
+            missing_menu_since = None
+            if clicked is None and self._is_world(image):
+                unknown_since = None
+                if back_sent:
+                    # We already pressed Esc.  A slow menu transition must not
+                    # turn into a second Esc that opens and closes it again.
+                    self._wait(self.poll)
+                    continue
                 self._press(keybindings.key_for("back"))
+                back_sent = True
                 self._wait(.55)
                 continue
-            # Other full-screen panels: close one layer and re-observe.
+            if clicked is not None or back_sent:
+                # In-flight navigation: loading frames are not a reason to
+                # cancel the page we just asked the game to open.
+                self._wait(self.poll)
+                continue
+            # A genuinely unrelated panel gets one blind Esc after a grace
+            # period.  It is never retried in a loop.
+            if unknown_since is None:
+                unknown_since = now
+            if self._clock() - unknown_since < self.unknown_grace:
+                self._wait(self.poll)
+                continue
+            if unknown_escape_done:
+                break
             self._press(keybindings.key_for("back"))
+            unknown_escape_done = True
+            unknown_since = self._clock()
             self._wait(.55)
         raise RewardsError(
             f"Could not open the {'开幕签到' if kind == 'signin' else '邮件'} page; "
@@ -106,9 +166,9 @@ class DailyExtrasRunner(DailyRewardsRunner):
         self._ensure_home()
 
     def _finish_signin(self, before):
-        deadline = monotonic() + max(self.timeout, 10.0)
+        deadline = self._clock() + max(self.timeout, 10.0)
         receipt = False
-        while monotonic() < deadline:
+        while self._clock() < deadline:
             self._check()
             image = self._capture()
             if self.reader.scene(image) == "got":
@@ -151,9 +211,9 @@ class DailyExtrasRunner(DailyRewardsRunner):
 
     def _finish_mail(self):
         """Require a receipt or two unchanged frames with the claim action gone."""
-        deadline = monotonic() + max(self.timeout, 10.0)
+        deadline = self._clock() + max(self.timeout, 10.0)
         previous = None
-        while monotonic() < deadline:
+        while self._clock() < deadline:
             self._check()
             image = self._capture()
             if self.reader.scene(image) == "got":

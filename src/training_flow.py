@@ -17,6 +17,11 @@ import cv2
 import numpy as np
 
 from src.activity_nav import NavigationError, make_hit, walk_hold_seconds
+from src.camera_control import (
+    TURN_STEPS as _TURN_STEPS,
+    turn_anchor_x as _turn_anchor_x,
+    turn_view,
+)
 from src.combat_input import combat_input, send_lock_click
 from src.daily_rewards import RewardsError
 from src.foreground_click import click_training_point
@@ -47,17 +52,8 @@ _TABS = {
     "行装整顿": ("gear", 618),
     "手法积累": ("catalog_method", 716),
 }
-# These are relative mouse deltas in a 1920-wide game client.  The reference's
-# 100px/25px nudges were much too slow on this client.  Live reward steering
-# measured about 0.083 screen pixels per mouse count, so the former 900px/300px/
-# 100px steps often needed a dozen tiny corrections.  Double every step; after
-# crossing the marker, keep using the smaller medium/fine levels instead of
-# jumping back to a coarse turn on every frame.
-_TURN_STEPS = {
-    "left": -1800, "right": 1800,
-    "left_small": -600, "right_small": 600,
-    "left_fine": -200, "right_fine": 200,
-}
+# Camera deltas live in camera_control and are re-exported above for callers
+# and tests that calibrate the training reward search.
 _TURNS = {"reward_" + name: name
           for name in ("left", "right", "left_small", "right_small")}
 _REWARD_WALK_STEPS = 18
@@ -70,7 +66,6 @@ _REWARD_TURN_LIMIT = 180
 # F prompt is drawn.  Poll in place for this long before resuming the search;
 # never send another W while the marker is missing.
 _REWARD_PROMPT_WAIT = .8
-_TURN_CURSOR_MARGIN = 8
 # Only walk while the reward crest is tightly centred.  A wider tolerance
 # walked diagonally past the interaction point and never produced the F prompt.
 _REWARD_ALIGN_PX = 64
@@ -133,16 +128,6 @@ class _ApproachState:
     last_action: str | None = None
     steps: int = 0
     walk_streak: int = 0
-
-
-def _turn_anchor_x(width, dx):
-    """Return the in-client start closest to centre that fits the whole delta."""
-    margin = _TURN_CURSOR_MARGIN
-    low = max(margin, margin - dx)
-    high = min(width - 1 - margin, width - 1 - margin - dx)
-    if low > high:
-        raise RuntimeError("历练视角目标超出游戏画面，未调整历练视角")
-    return min(max(width // 2, low), high)
 
 
 @dataclass(frozen=True)
@@ -655,6 +640,14 @@ class TrainingFlow:
         self._holding = False
         self.combat_timeout = 270.0
         self._raw_shape = None
+        # Keep the last rendered frame and recognition history so a failed
+        # training run can leave the same privacy-masked evidence as the other
+        # daily sections instead of losing the page after the run returns.
+        self.last_frame = None
+        self.last_view = None
+        self.observed_pages = []
+        self.last_sample_reward = False
+        self.last_sample_in_run = False
 
     # ---- session adapters ------------------------------------------------
     def _capture(self):
@@ -662,7 +655,9 @@ class TrainingFlow:
         if raw is None:
             raise RuntimeError("未捕获到游戏画面，已停止")
         self._raw_shape = getattr(raw, "shape", None)
-        return normalize_frame(raw)
+        frame = normalize_frame(raw)
+        self.last_frame = frame
+        return frame
 
     def _click(self, point):
         interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
@@ -697,82 +692,7 @@ class TrainingFlow:
         self.session.scroll(point[0] * 1280 / 1920, point[1] * 720 / 1080, -1)
 
     def _turn(self, direction):
-        step = _TURN_STEPS.get(direction)
-        if step is None:
-            raise RuntimeError("历练视角方向不明")
-        self.guard()
-        interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
-        if is_background_interaction(interaction):
-            capture = getattr(interaction, "capture", None)
-            width = int(getattr(capture, "width", 0) or 0)
-            height = int(getattr(capture, "height", 0) or 0)
-            if width <= 0 or height <= 0 or abs(width / height - 16 / 9) > 0.015:
-                raise RuntimeError("游戏画面不是 16:9，未调整历练视角")
-            dx = round(step * width / 1920)
-            # Doubled coarse turns can be wider than half a 1920-wide client.
-            # Pick the valid start closest to the centre so the whole relative
-            # delta stays inside the captured frame without being split.
-            x = _turn_anchor_x(width, dx)
-            y = height // 2
-            # 用 PostMessage 向游戏窗口发送 WM_MOUSEMOVE，不移动真实光标。
-            interaction.move(x, y)
-            interaction.move(x + dx, y)
-            return
-        if is_child_session_interaction(interaction):
-            # 子会话里游戏窗口的 hwnd 只存在于子会话，宿主拿不到（hwnd=0）。
-            # 由 agent 在子会话内移动指针：先绝对定位到合法锚点，再发一次相对
-            # 移动（对应前台路径的 SetCursorPos + mouse_event），让游戏收到真正
-            # 的鼠标位移来转动镜头，同时不碰宿主桌面上的鼠标。
-            capture = getattr(interaction, "capture", None)
-            width = int(getattr(capture, "width", 0) or 0)
-            height = int(getattr(capture, "height", 0) or 0)
-            if width <= 0 or height <= 0 or abs(width / height - 16 / 9) > 0.015:
-                raise RuntimeError("游戏画面不是 16:9，未调整历练视角")
-            dx = round(step * width / 1920)
-            x = _turn_anchor_x(width, dx)
-            y = height // 2
-            interaction.move(x, y)
-            interaction.move_relative(dx, 0)
-            self.guard()
-            return
-        if not self.session.foreground():
-            raise RuntimeError("游戏失去焦点，未调整历练视角")
-        try:
-            import win32api
-            import win32con
-            import win32gui
-        except ImportError as exc:
-            raise RuntimeError("当前环境无法调整历练视角") from exc
-        hwnd = getattr(getattr(self.task, "hwnd", None), "hwnd", None)
-        if not isinstance(hwnd, int) or hwnd <= 0:
-            raise RuntimeError("未确认游戏窗口，未调整历练视角")
-        left, top, right, bottom = win32gui.GetClientRect(hwnd)
-        width, height = right - left, bottom - top
-        if width <= 0 or height <= 0 or abs(width / height - 16 / 9) > 0.015:
-            raise RuntimeError("游戏客户区不是 16:9，未调整历练视角")
-        dx = round(step * width / 1920)
-        pos = win32gui.GetCursorPos()
-        x, y = win32gui.ScreenToClient(hwnd, pos)
-        if (not (0 <= x < width and 0 <= y < height)
-                or win32gui.WindowFromPoint(pos) != hwnd):
-            raise RuntimeError("鼠标位置或目标被遮挡，未调整历练视角")
-        if not 0 <= x + dx < width:
-            # A full reward search needs more horizontal travel than one
-            # cursor sweep.  A doubled coarse step is wider than half of the
-            # client, so a fixed centre would still leave from the edge.  Pick
-            # the valid start closest to the centre that fits the whole delta.
-            anchor_x = _turn_anchor_x(width, dx)
-            anchor = win32gui.ClientToScreen(hwnd, (anchor_x, height // 2))
-            win32api.SetCursorPos(anchor)
-            pos = win32gui.GetCursorPos()
-            x, y = win32gui.ScreenToClient(hwnd, pos)
-        moved = (pos[0] + dx, pos[1])
-        if (not (0 <= x < width and 0 <= x + dx < width and 0 <= y < height)
-                or win32gui.WindowFromPoint(pos) != hwnd
-                or win32gui.WindowFromPoint(moved) != hwnd):
-            raise RuntimeError("鼠标位置或目标被遮挡，未调整历练视角")
-        win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, dx, 0, 0, 0)
-        self.guard()
+        turn_view(self.task, self.session, self.guard, direction)
 
     def _mouse_down(self):
         if not self._holding:
@@ -803,8 +723,27 @@ class TrainingFlow:
                     view = nav
         except NavigationError as exc:
             raise RuntimeError(str(exc)) from exc
+        self.last_view = view
+        self.last_sample_reward = bool(reward)
+        self.last_sample_in_run = bool(in_run)
+        if not self.observed_pages or self.observed_pages[-1] != view.page:
+            self.observed_pages.append(view.page)
+            del self.observed_pages[:-12]
         self.guard()
         return view
+
+    def diagnostic_context(self):
+        """Return the last recognizer evidence for a masked failure sidecar."""
+        view = self.last_view
+        return {
+            "last_page": str(getattr(view, "page", "") or "unknown"),
+            "last_energy": getattr(view, "energy", None),
+            "last_level": getattr(view, "level", None),
+            "last_double_badge": bool(getattr(view, "double_badge", False)),
+            "last_sample_reward": self.last_sample_reward,
+            "last_sample_in_run": self.last_sample_in_run,
+            "observed_pages": list(self.observed_pages),
+        }
 
     def wait(self, accepted, timeout=10, *, reason="未确认历练下一步，停止操作",
              reward=False, expected=None):

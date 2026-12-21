@@ -145,7 +145,6 @@ class TestTrainingQueueDialog(unittest.TestCase):
 
     def test_direct_controls_do_not_open_hover_cards(self):
         from src.training_queue_dialog import TrainingQueueDialog
-        from src.hover_help import _uses_native_tooltip
         from src import training_options
         category = training_options.SUPPORTED_CATEGORIES[0]
         item = _queue_item(category, training_options.dungeons_in(category)[0], 1)
@@ -158,7 +157,6 @@ class TestTrainingQueueDialog(unittest.TestCase):
             dialog.add_button, dialog.cancel_button, dialog.ok_button,
         )
         for control in controls:
-            self.assertTrue(_uses_native_tooltip(control), control.objectName())
             self.assertEqual(control.toolTip(), "")
         self.assertIn("拖动排序", row.drag_handle.accessibleName())
 

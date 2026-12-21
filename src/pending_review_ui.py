@@ -23,6 +23,7 @@ from src.ui_text import tr as _tr
 
 _KIND_LABELS = {
     "training": ("历练领奖", "Training claim"),
+    "activity_reward": ("活动领奖", "Activity claim"),
     "coffee": ("咖啡领取", "Coffee claim"),
     "red_vine": ("红藤领奖", "Red vine claim"),
 }
@@ -32,6 +33,9 @@ _TASK_LABELS = {
 _MODE_LABELS = {
     "until_empty": ("刷到体力不足", "Until stamina runs out"),
     "fixed": ("固定轮数", "Fixed number of runs"),
+    "daily": ("日常营业", "Daily"),
+    "fast": ("速刷", "Fast"),
+    "peak": ("峰值营业", "Peak"),
 }
 
 
@@ -74,6 +78,26 @@ def charge_summary(record: dict) -> str:
     """One-line human summary of the planned charge (no secrets involved)."""
     detail = _detail_dict(record)
     parts: list[str] = []
+    # Early activity records used a shared kind and a zero-based level.
+    if record.get("kind") == "activity_reward" and "fast" in detail:
+        detail = dict(detail, mode="peak" if detail.get("peak") else "fast" if detail["fast"] else "daily")
+        if type(detail.get("level")) is int and not detail.get("peak"):
+            detail["level"] += 1
+        else:
+            detail["level"] = None
+    attempt, limit = detail.get("attempt"), detail.get("limit")
+    if attempt and limit:
+        parts.append(_pick(f"本次第 {attempt}/{limit} 次", f"Claim {attempt}/{limit}"))
+    if detail.get("travel_passes") is not None:
+        passes, balance = detail["travel_passes"], detail.get("balance", "—")
+        parts.append(_pick(f"{passes} 行程，领取前 {balance}/300",
+                           f"{passes} travel passes, balance {balance}/300"))
+    if detail.get("level"):
+        parts.append(_pick(f"第 {detail['level']} 关", f"Level {detail['level']}"))
+    if detail.get("round"):
+        parts.append(_pick(f"第 {detail['round']} 局", f"Round {detail['round']}"))
+    if record.get("kind") == "coffee" or "fast" in detail:
+        parts.append(_pick("消耗以游戏结算页为准", "Check the price in game"))
     if detail.get("dungeon"):
         parts.append(str(detail["dungeon"]))
     mode = detail.get("mode")
@@ -200,10 +224,10 @@ class PendingReviewDialog(QDialog):
         self.intro_label = Label(
             _tr(
                 "以下操作已记录在磁盘上，但还没有收到能确认的领奖回执。为防止重复扣费，"
-                "历练领取会暂停。请进入游戏核对实际精力与奖励，确认后逐条归档；"
+                "历练、咖啡和红藤领奖会暂停。请进入游戏核对余额与奖励，确认后逐条归档；"
                 "归档只解除该条阻断，不会补记或恢复预算，也不会删除原记录。",
                 "These operations are on disk without a verifiable reward receipt. To avoid "
-                "charging twice, training claims stay paused. Check stamina and rewards in the "
+                "charging twice, training, Coffee and Redvine claims pause. Check balances and rewards in the "
                 "game, then archive each record separately. Archiving only clears that block; "
                 "it does not restore the budget or delete the original record.",
             ),
@@ -259,9 +283,9 @@ class PendingReviewDialog(QDialog):
 
         if self.snapshot.corrupt:
             warning = _pick(
-                "待核记录文件无法安全读取，历练领取已暂停。请修复或恢复该文件，"
+                "待核记录文件无法安全读取，历练、咖啡和红藤领奖已暂停。请修复或恢复该文件，"
                 "不要直接删除它。",
-                "The pending-record file cannot be read safely, so training claims are paused. "
+                "The pending-record file cannot be read safely, so training and activity claims are paused. "
                 "Repair or restore that file; do not delete it.",
             )
             text = f"{warning}\n{self.snapshot.error}"
@@ -336,7 +360,6 @@ class PendingReviewDialog(QDialog):
             variant="secondary", size="small", parent=card,
         )
         button.setObjectName(f"pendingArchive_{record.get('id', '')}")
-        button._ok_no_hover_help = True
         button.setToolTip("")
         if running:
             button.setEnabled(False)
@@ -375,9 +398,9 @@ class PendingReviewDialog(QDialog):
             self,
             _tr("归档待核记录", "Archive pending record"),
             _tr(
-                f"确认已在游戏内核对记录 {record_id} 对应的精力与奖励？\n"
+                f"确认已在游戏内核对记录 {record_id} 对应的余额与奖励？\n"
                 "归档只解除这一条记录的阻断：不会补记、不会恢复预算，也不会删除原记录。",
-                f"Confirm you checked the stamina and rewards for record {record_id} in the game?\n"
+                f"Confirm you checked the balance and rewards for record {record_id} in the game?\n"
                 "Archiving clears only this record's block: nothing is re-credited, restored to "
                 "the budget, or deleted from the archive.",
             ),

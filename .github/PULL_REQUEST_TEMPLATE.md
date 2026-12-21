@@ -13,6 +13,14 @@ Related issue: <!-- 完整完成写 Closes #123，部分交付写 Part of #123�
 - 环境与范围 / Environment & scope: <!-- 如适用：Windows 版本、游戏分辨率与比例、抓屏方式、涉及的流程与次数 / if applicable -->
 - 未覆盖范围 / Not covered:
 
+## 框架优先 / Framework-first
+
+<!-- 强制：先复用 ok-script 公共能力（任务生命周期与调度、配置、截图/帧、OCR/模板、键鼠输入、等待、停止与焦点处理、界面扩展点）及仓库已有公共封装，不得在仓库内另起并行实现或绕过框架。 / Mandatory: reuse ok-script public capabilities and existing project wrappers first; do not build parallel implementations or bypass the framework. -->
+
+- [ ] 已优先复用 ok-script 公共能力与仓库已有公共封装 / Reused ok-script public capabilities and existing project wrappers where possible
+- [ ] 未新增与框架并行的调度、轮询、输入、识别或配置机制 / No new parallel scheduling, polling, input, recognition, or configuration mechanism
+- 新增框架适配或依赖私有接口时的核实依据与影响范围 / Verified limitation and impact scope for any new framework adapter or private-interface dependency: <!-- 不适用写“无” / write "none" if not applicable -->
+
 ## 界面截图 / Screenshots
 
 <!-- 涉及用户可见的界面变化时，请附实际界面截图，并遮挡 UID、角色名、聊天内容、个人路径等隐私信息。仅非界面改动可填写下方豁免并说明原因。 / Attach screenshots of the actual UI for user-visible changes, with private information masked. For non-visual changes, fill in the exemption below with a reason. -->

@@ -208,6 +208,13 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         self.info_set("Task Result", report)
         self.log_info(report, notify=run.outcome != "stopped")
         record_event(type(self).__name__, f"outcome_{run.outcome or 'unknown'}")
+        if not run.succeeded and run.outcome != "stopped":
+            self.capture_failure(
+                "\n".join(run.notes),
+                code=f"estate_{run.outcome or 'failed'}",
+                error=run.outcome or "estate_failed",
+                details={"outcome": run.outcome, "notes": list(run.notes)},
+            )
         record_diagnostic(
             self, "task_outcome", outcome=run.outcome or "unknown", result=bool(run.succeeded),
         )

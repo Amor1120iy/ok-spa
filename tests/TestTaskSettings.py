@@ -128,14 +128,14 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 result.update({'Left': .1, 'Top': .1, 'Right': .9, 'Bottom': .9})
                 return result
 
-            # All direct Run -> Tasks built-ins use the compact task panel,
+            # All ten direct Run -> Tasks built-ins use the compact task panel,
             # not the generic technical ConfigForm.
             assert set(TASK_SETTINGS) == {
                 'AutoBattleTask', 'AutoCardGameTask', 'AutoCoffeeTask',
                 'AutoCollectCluesTask', 'AutoDodgeTask', 'AutoEstateTask',
+                'AutoHotelTask', 'AutoLoginTask', 'AutoRedeemCodeTask',
+                'AutoResolveTask', 'AutoSkipStoryTask',
                 'DailyAssistanceTask',
-                'AutoLoginTask', 'AutoRedeemCodeTask', 'AutoResolveTask',
-                'AutoSkipStoryTask',
             }
             for name, schema in TASK_SETTINGS.items():
                 assert schema['summary_zh'] and schema['summary_en']

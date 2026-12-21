@@ -103,6 +103,7 @@ class TestUiPolishHelpers(unittest.TestCase):
 
     def test_app_translator_is_scoped_to_simplified_chinese_and_known_copy(self):
         from src.app_ui_i18n import _AppUiTranslator
+        from src.screenshot_privacy import MASK_ENABLED_KEY, privacy_mask_option
 
         translator = _AppUiTranslator()
         with patch('src.app_ui_i18n.uses_simplified_chinese_ui', return_value=True):
@@ -121,28 +122,16 @@ class TestUiPolishHelpers(unittest.TestCase):
             }.items():
                 with self.subTest(source=source):
                     self.assertEqual(translator.translate('app', source), expected)
-            self.assertTrue(
-                translator.translate(
-                    'app',
-                    'Black out the UID with solid black in screenshots saved '
-                    'by ok-script and images sent by notifications. Game '
-                    'recognition still uses the original image. Template '
-                    'captures, logs, and reports are not masked; do not share '
-                    'unmasked template-capture images.',
-                ).endswith('请勿公开未打码的模板采集图片。')
-            )
-            self.assertIn(
-                'UID 会用黑色纯色遮挡',
-                translator.translate(
-                    'app',
-                    'When enabled, the UID in auto-saved, click, manual, and '
-                    'MCP screenshots and in images sent by notifications is '
-                    'covered with solid black. Game recognition still uses '
-                    'the original image. Template captures, logs, and reports '
-                    'are not masked; do not share unmasked template-capture '
-                    'images.',
-                ),
-            )
+            # Translate the exact copy rendered under the row, so a future
+            # description edit cannot silently fall back to English.
+            privacy_detail = privacy_mask_option.config_description[MASK_ENABLED_KEY]
+            translated_detail = translator.translate('app', privacy_detail)
+            self.assertIsNotNone(translated_detail)
+            self.assertNotEqual(translated_detail, privacy_detail)
+            self.assertIn('UID 会用黑色纯色遮挡', translated_detail)
+            self.assertIn('16:9', translated_detail)
+            self.assertIn('空白占位图', translated_detail)
+            self.assertTrue(translated_detail.endswith('请勿公开未打码的模板采集图片。'))
             self.assertIsNone(translator.translate('app', 'Screenshot Privacy Regions'))
             self.assertEqual(translator.translate('app', 'Unknown copy'), None)
             self.assertEqual(translator.translate('OtherContext', 'WeCom'), None)
