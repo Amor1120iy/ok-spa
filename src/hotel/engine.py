@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from src.battle_vision import find_combat_hud
 from src.camera_control import turn_view
 from src.hotel.combat import HotelCombat
 from src.hotel import vision
@@ -162,11 +163,12 @@ class HotelEngine:
         kind = action.kind
         if kind == "stop":
             return self._stop(action.label)
-        if kind == "battle":
-            if not action.key:
-                return self._stop("旅馆开战按键缺失，已停止")
+        if kind in ("battle", "combat"):
             self._reset_approach()
-            self.session.press(action.key)
+            if kind == "battle":
+                if not action.key:
+                    return self._stop("旅馆开战按键缺失，已停止")
+                self.session.press(action.key)
             result = self._run_combat()
             if result is not None:
                 return result
@@ -274,11 +276,12 @@ class HotelEngine:
 
     @staticmethod
     def _room_start(view: FrameView) -> bool:
+        hint = view.text(vision.ROOM_START_HINT, scale=view.text_scale)
         return (
             view.text(vision.INTERACTION, scale=view.text_scale) == "开启战斗"
             and view.text(vision.INTERACTION_KEY, scale=view.text_scale) == "F"
-            and view.text(vision.ROOM_START_HINT, scale=view.text_scale)
-            == "与目标交互后开启战斗"
+            and "开启战斗" in hint
+            and "选择一扇门" not in hint
         )
 
     def _perform_walk(self, *, final: bool = False) -> HotelResult | None:
@@ -419,6 +422,19 @@ class HotelEngine:
         card = self._card_step(view, now)
         if card is not None:
             return card
+
+        # A later room can begin its encounter without the original
+        # "与目标交互后开启战斗" hint (the HUD prompt is shorter) and, if that
+        # short-lived prompt is missed, the fight may already be running.
+        # Only take over after registration and once a room has been seen, so
+        # lobby or registration UI can never be mistaken for combat.
+        if (
+            self.register_sent
+            and self.last_progress is not None
+            and self._exit_clicked_at is None
+            and find_combat_hud(view.frame) is not None
+        ):
+            return HotelAction("combat", "接管已开始的简化战斗")
 
         room, tier = room_evidence(view, expected=self.expected_tier)
         if room is not None:

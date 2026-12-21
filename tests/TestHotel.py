@@ -106,7 +106,7 @@ def registration_view(
 
 def room_view(
     current=1, total=3, tier="I", *, doors=(), prompt=True, start=False,
-    boss_hint=False,
+    start_hint=None, boss_hint=False,
 ):
     if tier == "I":
         hud_words = ("进度", f"{current}/{total}", vision._EASY)
@@ -119,7 +119,7 @@ def room_view(
     if start:
         texts[vision.INTERACTION] = "开启战斗"
         texts[vision.INTERACTION_KEY] = "F"
-        texts[vision.ROOM_START_HINT] = "与目标交互后开启战斗"
+        texts[vision.ROOM_START_HINT] = start_hint or "与目标交互后开启战斗"
     elif boss_hint:
         texts[vision.ROOM_START_HINT] = "与目标交互后开启战斗"
     locs = {}
@@ -647,6 +647,66 @@ class TestHotelEngine(unittest.TestCase):
             ("up", "w"),
         )
         self.assertIn("stop", session.saved)
+        combat.run.assert_called_once()
+
+    def test_room_start_accepts_later_room_short_hint_but_still_requires_f(self):
+        self.assertTrue(HotelEngine._room_start(room_view(
+            2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+        )))
+        self.assertTrue(HotelEngine._room_start(room_view(
+            2, 3, "I", prompt=False, start=True,
+        )))
+        view = room_view(
+            2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+        )
+        view.texts[vision.INTERACTION_KEY] = ""
+        self.assertFalse(HotelEngine._room_start(view))
+
+    def test_short_battle_hint_in_a_later_room_still_presses_f(self):
+        session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。", frame=None,
+        )
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: room_view(
+                2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+            ),
+            hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_combat_hud_after_room_entry_takes_over_without_pressing_f(self):
+        session = FakeSession()
+        combat_frame = np.full((1080, 1920, 3), 33, dtype=np.uint8)
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。", frame=None,
+        )
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: StubView(frame=combat_frame),
+            hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        engine.register_sent = True
+        engine.expected_tier = "I"
+        engine.last_progress = (1, 3)
+        with patch.object(hotel_engine, "find_combat_hud", return_value=object()):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [],
+        )
         combat.run.assert_called_once()
 
     def test_team_setup_applies_recommended_team_then_registers(self):
