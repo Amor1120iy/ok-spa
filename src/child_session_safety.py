@@ -424,7 +424,14 @@ def read_probe(window: Any, state: SafetyState | None = None) -> dict[str, Any]:
             wins = {int(w) for w in window.game_windows()}
         except Exception:
             pass
-        foreground["is_game"] = bool(fg and (fg in wins or root in wins))
+        # Match AgentInput's definition of game UI: the main window, a
+        # registered overlay, or a dialog owned by the same nonzero PID.
+        # Never infer ownership from two failed PID lookups.
+        owned = fg == hwnd or fg in wins or root in wins
+        if fg and not owned and info.get("pid"):
+            _, owner_pid = win32process.GetWindowThreadProcessId(fg)
+            owned = int(owner_pid) == info["pid"]
+        foreground["is_game"] = bool(hwnd and fg and owned)
     except Exception as exc:
         foreground["error"] = str(exc)
     snapshot["window"] = info

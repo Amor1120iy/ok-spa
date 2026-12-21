@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from ok.core.events import communicate
 
 from src import child_session_launch as csl
+from src.compat.ok_script import child_start
 from src import quick_launch as ql
 
 
@@ -82,6 +83,7 @@ class _FakeController:
         self.start_timeout = 5
         self.exit_event = threading.Event()
         self.cancel = False
+        self._cancel_requested = threading.Event()
         self._wait_until_device_ready = Mock(return_value=True)
 
     def _cancelled(self):
@@ -446,6 +448,61 @@ class TestEnsureGameStarted(_CoordinatorTestCase):
 
 
 class TestStartChildSessionWrapper(_CoordinatorTestCase):
+    def setUp(self):
+        super().setUp()
+        from ok import og
+        self.enterContext(patch.object(og, 'executor', Mock(exclusive_owner=None)))
+
+    def test_contract_failure_does_not_patch_or_start_watcher(self):
+        from ok.core.start_controller import StartController
+
+        class Controller(StartController):
+            pass
+
+        coordinator = Mock()
+        with patch('src.ui_patch_guard.installed_ok_script_version', return_value='3.0.32'):
+            self.assertIsNone(csl.install_child_session_game_launch(
+                controller_class=Controller, coordinator=coordinator))
+        self.assertIs(Controller.start, StartController.start)
+        self.assertIs(Controller._start_child_session, StartController._start_child_session)
+
+        class Changed(Controller):
+            def _wait_until_device_ready(self):
+                return True
+
+        self.assertIsNone(csl.install_child_session_game_launch(
+            controller_class=Changed, coordinator=coordinator))
+        self.assertIs(Changed.start, StartController.start)
+        self.assertIs(Changed._start_child_session, StartController._start_child_session)
+        coordinator.start.assert_not_called()
+
+    def test_missing_runtime_task_marker_cannot_downgrade_to_connect_only(self):
+        coordinator, client, _ = self._coordinator()
+        controller = _FakeController()
+        controller.starting = True
+        client.window.update(exists=True)
+        original = Mock()
+        with patch.object(communicate.starting_emulator, 'emit') as emit:
+            self.assertFalse(child_start._start_child_session_with_launcher(
+                coordinator, original, controller, self.manager.device))
+        original.assert_not_called()
+        self.assertIn('框架版本', emit.call_args.args[1])
+
+    def test_non_child_starts_are_not_blocked(self):
+        from ok.core.start_controller import StartController
+
+        class Controller(StartController):
+            pass
+
+        coordinator, _, _ = self._coordinator()
+        self.manager.capture_selected = False
+        self.assertTrue(child_start.install(Controller, coordinator))
+        with patch('ok.core.start_controller.Handler'):
+            controller = Controller({}, threading.Event())
+        controller._active_task = object()
+        controller.start()
+        controller.handler.post.assert_called_once()
+
     def test_real_controller_keeps_cancel_until_confirmation_and_rejects_reentry(self):
         from ok import og
         from ok.core.start_controller import StartController
@@ -520,7 +577,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         original = Mock(return_value=True)
         with (patch('src.child_login.confirm_login', return_value='login timeout') as confirm,
               patch.object(communicate.starting_emulator, 'emit') as emit):
-            result = csl._start_child_session_with_launcher(
+            result = child_start._start_child_session_with_launcher(
                 coordinator, original, controller, self.manager.device)
 
         self.assertFalse(result)
@@ -541,7 +598,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
             for hwnd in (72, 71):
                 window.capture_target_signature = (hwnd, 1920, 1080)
                 window.bring_to_front.return_value = False
-                self.assertFalse(csl._start_child_session_with_launcher(
+                self.assertFalse(child_start._start_child_session_with_launcher(
                     coordinator, Mock(), controller, self.manager.device))
                 self.assertTrue(emit.call_args.args[1])
         window.bring_to_front.assert_called_once()
@@ -553,7 +610,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         controller._active_task = object()
         client.window.update(exists=True)
         with patch('src.child_login.confirm_login', return_value=None) as confirm:
-            self.assertTrue(csl._start_child_session_with_launcher(
+            self.assertTrue(child_start._start_child_session_with_launcher(
                 coordinator, Mock(return_value=True), controller, self.manager.device))
         self.assertFalse(confirm.call_args.kwargs['fresh'])
         self.assertEqual(client.launched, [])
@@ -563,11 +620,11 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         controller = _FakeController()
         client.window.update(exists=True)
         with patch('src.child_login.confirm_login') as confirm:
-            self.assertTrue(csl._start_child_session_with_launcher(
+            self.assertTrue(child_start._start_child_session_with_launcher(
                 coordinator, Mock(return_value=True), controller, self.manager.device))
             controller._active_task = object()
             controller._wait_until_device_ready.return_value = False
-            self.assertFalse(csl._start_child_session_with_launcher(
+            self.assertFalse(child_start._start_child_session_with_launcher(
                 coordinator, Mock(return_value=False), controller, self.manager.device))
         confirm.assert_not_called()
 
@@ -592,7 +649,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         device = {'device': 'windows'}
         with patch.object(communicate.starting_emulator, 'emit') as emit, \
                 patch.object(communicate.child_session_connect, 'emit') as connect:
-            result = csl._start_child_session_with_launcher(coordinator, original, controller, device, True)
+            result = child_start._start_child_session_with_launcher(coordinator, original, controller, device, True)
 
         self.assertEqual(result, 'started')
         connect.assert_called_once_with()
@@ -611,7 +668,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         device = {'device': 'windows'}
         with patch.object(communicate.starting_emulator, 'emit') as emit, \
                 patch.object(communicate.child_session_connect, 'emit') as connect:
-            self.assertFalse(csl._start_child_session_with_launcher(
+            self.assertFalse(child_start._start_child_session_with_launcher(
                 coordinator, original, _FakeController(), device))
 
         connect.assert_called_once_with()
@@ -626,7 +683,7 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         controller = _FakeController()
         device = {'device': 'windows'}
         with patch('src.mcp_context.is_mcp_execution', return_value=True):
-            result = csl._start_child_session_with_launcher(coordinator, original, controller, device)
+            result = child_start._start_child_session_with_launcher(coordinator, original, controller, device)
         self.assertEqual(result, 'started')
         original.assert_called_once_with(controller, device, False)
         self.assertEqual(client.launched, [])
@@ -636,7 +693,9 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
         client.window = {'exists': True, 'title': '白银之城'}
         other = Mock()
 
-        class _FakeStartController:
+        from ok.core.start_controller import StartController
+
+        class _FakeStartController(StartController):
             def _start_child_session(self, device, initial_refresh_done=False):
                 return ('original', device, initial_refresh_done)
 
@@ -650,10 +709,9 @@ class TestStartChildSessionWrapper(_CoordinatorTestCase):
             self.assertTrue(_FakeStartController._ok_spa_child_session_launch_installed)
             other.start.assert_not_called()
 
-            controller = _FakeController()
             device = {'device': 'windows'}
-            with patch.object(communicate.starting_emulator, 'emit'):
-                result = _FakeStartController()._start_child_session(device)
+            with patch.object(communicate.starting_emulator, 'emit'), patch('ok.core.start_controller.Handler'):
+                result = _FakeStartController({}, threading.Event())._start_child_session(device)
             self.assertEqual(result, ('original', device, False))
             self.assertEqual(client.launched, [])
         finally:

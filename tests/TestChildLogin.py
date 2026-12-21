@@ -1,6 +1,9 @@
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from threading import Event
+
+from src.compat.ok_script.child_start import _target_check
 
 import cv2
 import numpy as np
@@ -15,7 +18,14 @@ class TestChildLogin(unittest.TestCase):
         self.manager = Mock()
         self.window = self.manager.hwnd_window
         self.window.capture_target_signature = (17, 1920, 1080)
-        self.window.is_foreground.return_value = True
+        # Strict HWND equality is false for a valid game dialog or overlay.
+        self.window.is_foreground.return_value = False
+        self.controller = Mock(_cancel_requested=Event(), exit_event=Event())
+        self.client = self.manager.child_session_client.return_value
+        self.probe = dict(window=dict(hwnd=17, width=1920, height=1080,
+                                      visible=True, minimized=False, session=2),
+                          agent_session=2, foreground_is_game=True, user_controls=[])
+        self.client.try_call.return_value = dict(ok=True, probe=self.probe)
         self.executor.method.width, self.executor.method.height = 1920, 1080
         self.click = self.executor.interaction.click
         self.executor.feature_set.find_feature.return_value = []
@@ -41,9 +51,9 @@ class TestChildLogin(unittest.TestCase):
             return frames.pop(0) if frames else None
 
         self.executor.method.get_frame.side_effect = frame
-        with patch.object(child.login, '_can_click', return_value=True):
-            return child.confirm_login(self.executor, None, self.manager, fresh=fresh, timeout=10,
-                                       clock=lambda: clock[0], sleep=lambda _: clock.__setitem__(0, clock[0]+1))
+        active = _target_check(self.executor, self.controller, self.manager, self.window, self.client)
+        return child.confirm_login(self.executor, active=active, fresh=fresh, timeout=10,
+                                   clock=lambda: clock[0], sleep=lambda _: clock.__setitem__(0, clock[0]+1))
 
     def test_title_load_world_menu(self):
         root = Path(__file__).resolve().parents[1]
@@ -75,18 +85,27 @@ class TestChildLogin(unittest.TestCase):
         self.click.assert_not_called()
 
     def test_target_lost_during_capture_or_before_input(self):
-        for attr, value in [('exists', False), ('capture_target_signature', (18, 1920, 1080)),
-                            ('capture_target_signature', (17, 1280, 720)),
-                            ('is_foreground', Mock(return_value=False))]:
-            with self.subTest(attr=attr), patch.object(self.window, attr, getattr(self.window, attr)):
+        for field, value in [('hwnd', 0), ('hwnd', 18), ('width', 1280), ('height', 720),
+                             ('minimized', True), ('visible', False), ('session', 3)]:
+            with self.subTest(field=field), patch.dict(self.probe['window']):
                 self.executor.feature_set.find_feature.return_value = [Mock(confidence=.99)]
                 self.assertIn('切换', self.run_frames([self.scene()],
-                              change=lambda: setattr(self.window, attr, value)))
+                              change=lambda: self.probe['window'].update({field: value})))
+
         def lose_focus(*args, **kwargs):
-            self.window.is_foreground.return_value = False
+            self.probe['foreground_is_game'] = False
             return [Mock(confidence=.99)]
         self.executor.feature_set.find_feature.side_effect = lose_focus
         self.assertIn('切换', self.run_frames([self.scene()]))
+        self.click.assert_not_called()
+
+    def test_probe_missing_user_input_and_cancel_fail_closed(self):
+        self.executor.feature_set.find_feature.return_value = [Mock(confidence=.99)]
+        with patch.object(self.client, 'try_call', return_value=None):
+            self.assertIn('切换', self.run_frames([self.scene()]))
+        with patch.dict(self.probe, user_controls=[65]):
+            self.assertIn('切换', self.run_frames([self.scene()]))
+        self.assertIn('切换', self.run_frames([self.scene()], change=self.controller._cancel_requested.set))
         self.click.assert_not_called()
 
     def test_existing_game(self):
