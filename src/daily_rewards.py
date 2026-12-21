@@ -139,6 +139,29 @@ class TaskRewardsSession:
         except Exception:
             pass
 
+    def save_diagnostic(self, frame, section, *, code="", error="", details=None):
+        """Persist a masked failure frame without relying on ok's async queue."""
+        from src.daily_diagnostics import save_failure_diagnostic
+        return save_failure_diagnostic(
+            frame, section, code=code, error=error, details=details)
+
+    def save_failure_screenshot(self, frame, section, *, code="", error="", details=None):
+        """Save the annotated, exportable failure screenshot for a daily runner."""
+        task = getattr(self, "task", None)
+        capture = getattr(task, "capture_failure", None)
+        if not callable(capture):
+            return None
+        payload = {"section": str(section), "runner_code": str(code or "")}
+        if details is not None:
+            payload["diagnostics"] = details
+        return capture(
+            error,
+            code=f"{section}_{code or 'failed'}",
+            error=error,
+            frame=frame,
+            details=payload,
+        )
+
 
 class DailyRewardsRunner:
     """Drive 城中漫游 → 侦探行令 → 阶段计划 on a foreground 16:9 game window."""
@@ -174,6 +197,7 @@ class DailyRewardsRunner:
         self.report_unselected = bool(report_unselected)
         self.report = RewardsReport()
         self._active_claim = None
+        self._last_frame = None
         task = getattr(session, "task", None)
         self._clock = clock or (lambda: active_monotonic(task))
 
@@ -209,6 +233,7 @@ class DailyRewardsRunner:
         image = normalize_frame(self.session.capture())
         if image is None:
             raise RewardsError("No usable 16:9 game frame; stopped without input.", code="capture")
+        self._last_frame = image
         return image
 
     def _click(self, x, y):
@@ -344,12 +369,92 @@ class DailyRewardsRunner:
         self._click(640, 661)
         self._wait(.35)
 
-    def _received(self, source):
-        """Wait for the 已获得 receipt, dismiss it, and confirm the source page returned."""
-        self._page("got", timeout=23.0)
-        self._click(640, 661)
-        self._page(source)
-        self.report.claim_confirmed = True
+    def _roam_tier_receipt(self, level):
+        """Accept either a 已获得 overlay or the stable claimed mark for a tier.
+
+        Activity tiers do not always show the receipt overlay.  Waiting only
+        for 已获得 used to spend 23 seconds on a successfully claimed tier and
+        then report failure.  A tier is confirmed by either a dismissed
+        receipt followed by the roam page, or two fresh frames showing its
+        claimed mark with no red dot.  The claim click is never repeated.
+        """
+        deadline = self._clock() + 23.0
+        marked = False
+        while self._clock() < deadline:
+            self._check()
+            image = self._capture()
+            if self.reader.scene(image) == "got":
+                self._dismiss_got()
+                self._page("roam")
+                self._verified(
+                    "receipt_overlay",
+                    f"已获得 shown after claiming the {level}-point activity reward",
+                )
+                return
+            if self.reader.collected(image, level):
+                if marked:
+                    self._verified(
+                        "tier_collected_mark",
+                        f"The {level}-point activity reward shows its claimed mark; no red dot remains",
+                    )
+                    return
+                marked = True
+            else:
+                marked = False
+            self._wait(self.poll)
+        raise RewardsError(
+            f"The {level}-point activity reward claim was not confirmed by 已获得 or its claimed mark; "
+            "not clicking again.",
+            code="roam_tier_receipt",
+        )
+
+    def _save_failure_diagnostic(self, section, error, *, details=None):
+        """Best-effort masked capture of the failed page before cleanup."""
+        code = str(getattr(error, "code", "") or "")
+        frame = None
+        try:
+            frame = normalize_frame(self.session.capture())
+        except Exception:
+            frame = None
+        if frame is None and code != "capture":
+            frame = self._last_frame
+        if frame is None:
+            note = f"Failure diagnostic unavailable for {section}: no usable frame."
+            self.report.notes.append(note)
+            self.session.log(note)
+            return
+        save = getattr(self.session, "save_diagnostic", None)
+        if callable(save):
+            try:
+                if details is None:
+                    path = save(frame, section, code=code, error=str(error))
+                else:
+                    path = save(frame, section, code=code, error=str(error),
+                                details=details)
+            except Exception as exc:
+                note = f"Could not save the failure diagnostic for {section}: {type(exc).__name__}: {exc}"
+            else:
+                note = f"Failure diagnostic saved for {section}: {path}" if path else ""
+            if note:
+                self.report.notes.append(note)
+                self.session.log(note)
+        screenshot = getattr(self.session, "save_failure_screenshot", None)
+        if callable(screenshot):
+            try:
+                record = screenshot(
+                    frame, section, code=code, error=str(error), details=details,
+                )
+            except Exception as exc:
+                self.session.log(
+                    f"Could not save the annotated failure screenshot for {section}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+            else:
+                if isinstance(record, dict) and record.get("relative"):
+                    self.session.log(
+                        f"Annotated failure screenshot saved for {section}: "
+                        f"{record['relative']}"
+                    )
 
     def _menu(self, key):
         """Open Esc menu if needed and click the confirmed 侦探行令 / 阶段计划 entry."""
@@ -446,10 +551,7 @@ class DailyRewardsRunner:
             seen.add(level)
             self._note(f"城中漫游 · claim {level}-point activity reward")
             self._claim("roam", f"activity tier {level}", x, y)
-            self._received("roam")
-            self._stable(lambda image: True if self.reader.collected(image, level) else None,
-                         "The activity tier did not show its claimed mark; stopped.")
-            self._verified("tier_collected_mark", f"activity tier {level} shows its claimed mark")
+            self._roam_tier_receipt(level)
             claimed += 1
             if level == 100:
                 return True, claimed
@@ -622,6 +724,11 @@ class DailyRewardsRunner:
                     self._uncertain(str(error))
                 if stopped:
                     break
+                try:
+                    self._save_failure_diagnostic(name, error)
+                except Exception as exc:
+                    self.report.notes.append(
+                        f"Could not save the failure diagnostic for {name}: {type(exc).__name__}: {exc}")
                 # One failed section must not end the whole run.  Close whatever
                 # it left open, then continue with the next independent section.
                 try:

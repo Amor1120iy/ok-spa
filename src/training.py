@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from src.daily_rewards import (STOPPED_MESSAGE, DailyRewardsRunner, RewardsError,
                                RewardsReport)
+from src.daily_rewards_reader import normalize_frame as normalize_daily_frame
 from src.pending_charges import (PendingChargeError, PendingChargeLedger,
                                  default_ledger)
 from src.task_control import is_task_cancel, task_is_disabled
@@ -312,6 +313,22 @@ class TrainingRunner(DailyRewardsRunner):
                 "已核对历练余额，但退出历练面板后未确认回到世界主界面；停止继续操作。",
                 code="training_exit")
 
+    def _diagnostic_details(self):
+        details = {
+            "mode": self.budget.mode,
+            "limit_runs": self.budget.limit_runs,
+            "reserve": self.budget.reserve,
+            "confirmed_runs": self.report.confirmed_runs,
+            "started_battles": self.report.started_battles,
+        }
+        context = getattr(self.flow, "diagnostic_context", None)
+        if callable(context):
+            try:
+                details.update(context())
+            except Exception as exc:
+                details["context_error"] = f"{type(exc).__name__}: {exc}"
+        return details
+
     def run(self):
         self.report = TrainingReport(
             mode=self.budget.mode,
@@ -467,4 +484,21 @@ class TrainingRunner(DailyRewardsRunner):
             self.report.outcome = ("blocked" if code == "pending_review"
                                    else "stopped" if code == "stopped"
                                    else "partial" if self.report.confirmed_runs else "failed")
+            if code != "stopped":
+                # Training catches its own failure to keep the report and the
+                # queue alive, so ok-script's task-exception screenshot hook
+                # never runs here.  Preserve the page while it is still on
+                # screen, with the last recognizer state in the sidecar.
+                try:
+                    last = getattr(self.flow, "last_frame", None)
+                    try:
+                        self._last_frame = normalize_daily_frame(last)
+                    except Exception:
+                        self._last_frame = last
+                    self._save_failure_diagnostic(
+                        "training", error, details=self._diagnostic_details())
+                except Exception as exc:
+                    self.report.notes.append(
+                        f"Could not save the failure diagnostic for training: "
+                        f"{type(exc).__name__}: {exc}")
         return self.report

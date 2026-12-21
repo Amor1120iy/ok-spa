@@ -369,7 +369,7 @@ class TestActivityNavigate(unittest.TestCase):
         self.assertEqual(sum(1 for action in session.actions if action == ("down", "w")), 8)
         self.assertEqual(session.actions[-1], ("up", "w"))
 
-    def test_walk_holds_grow_while_target_remains_visible_and_reset_after_loss(self):
+    def test_walk_holds_grow_and_release_early_when_target_disappears(self):
         session = FakeSession()
         holds = []
         held_at = {}
@@ -399,8 +399,47 @@ class TestActivityNavigate(unittest.TestCase):
             "coffee", ("approach", "w"), session, observe_fn=observe
         )
         self.assertEqual(reason, "未找到活动交互提示，已停止前进")
-        self.assertEqual(holds, [0.12, 0.12, 0.22, 0.22, 0.36, 0.12, 0.12, 0.22])
+        # The fifth hold sees the prompt disappear on its first frame poll, so
+        # W is released after one poll instead of waiting out the 0.36s tier.
+        self.assertEqual(holds, [0.12, 0.12, 0.22, 0.22, 0.05, 0.12, 0.12, 0.22])
         self.assertEqual(session.actions[-1], ("up", "w"))
+
+    def test_walk_releases_immediately_when_state_changes_mid_hold(self):
+        session = FakeSession()
+        held_at = {}
+        holds = []
+
+        def key_down(key):
+            session.actions.append(("down", key))
+            if key == "w":
+                held_at[key] = session.time
+
+        def key_up(key):
+            session.actions.append(("up", key))
+            if key == "w":
+                holds.append(round(session.time - held_at[key], 6))
+
+        session.key_down = key_down
+        session.key_up = key_up
+        changed = {"value": False}
+
+        def observe(mode, frame, local_only=False):
+            if changed["value"]:
+                return ("interact", "f")
+            if (sum(action == ("down", "w") for action in session.actions) == 1
+                    and "w" in held_at
+                    and session.time - held_at["w"] >= 0.10):
+                changed["value"] = True
+                return ("interact", "f")
+            return ("approach", "w")
+
+        reason = activity_nav.navigate(
+            "coffee", ("approach", "w"), session, observe_fn=observe
+        )
+        self.assertIn("未确认", reason)
+        self.assertEqual(holds[0], 0.1)
+        self.assertIn(("down", "f"), session.actions)
+        self.assertIn(("up", "f"), session.actions)
 
     def test_walk_hold_ladder_is_bounded_at_the_longest_tier(self):
         self.assertEqual(activity_nav.WALK_HOLD_TIERS, (0.12, 0.22, 0.36))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ok import Logger
 
+from src.claim_budget import ClaimBudget, valid_limit
 from src.activity_nav import NavigationError, ensure_ready
 from src.cardgame.adapter import CardSession
 from src.cardgame.runner import CardGameExit, CardGameRunner
@@ -33,9 +34,11 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             "cancelled and stop the task; never selects End of Redvine."
         )
         self.default_config.update({
+            "Reward Claim Limit": 0,
             "Claim Rewards": False,
         })
         self.config_description.update({
+            "Reward Claim Limit": "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings.",
             "Claim Rewards": (
                 "After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim costs "
                 "5 travel passes; disabled by default, so rewards are skipped and no travel "
@@ -45,16 +48,27 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
         })
 
     def validate_config(self, key, value):
+        if key == "Reward Claim Limit" and not valid_limit(value):
+            return "Reward Claim Limit must be an integer from 0 to 99."
         if key == "Claim Rewards" and not isinstance(value, bool):
             return "Claim Rewards must be true or false."
         return None
 
     def run(self):
-        rewards = bool(self.config.get("Claim Rewards", False))
+        limit = self.config.get("Reward Claim Limit", 0)
+        if not valid_limit(limit):
+            self.info_set("Task Result", "Reward Claim Limit must be an integer from 0 to 99.")
+            return False
+        rewards = self.config.get("Claim Rewards") is True and limit > 0
         session = CardSession(self)
         try:
+            budget = ClaimBudget(self.name, limit if rewards else 0, CardGameExit)
+            budget.preflight()
             ensure_ready("vine", session)
-            status = CardGameRunner(session, rewards=rewards, mode="campaign").run()
+            runner = CardGameRunner(session, rewards=rewards, mode="campaign")
+            runner.claim_budget = budget
+            status = runner.run()
+            budget.check_complete()
         except NavigationError as exc:
             message = str(exc)
             self.info_set("Task Result", message)
@@ -62,6 +76,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="navigation_failed", result=False, error=message,
             )
+            self.capture_failure(message, code="navigation_failed")
             return False
         except CardGameExit as exc:
             message = str(exc)
@@ -70,6 +85,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="card_game_exit", result=False, error=message,
             )
+            self.capture_failure(message, code="card_game_exit")
             return False
         except SystemExit as exc:
             # recog.templates() uses SystemExit for missing/unreadable card files.
@@ -79,6 +95,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="missing_templates", result=False, error=message,
             )
+            self.capture_failure(message, code="missing_templates")
             return False
         except Exception as exc:
             if is_task_cancel(exc):
@@ -94,11 +111,16 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
                 self, "task_outcome", outcome="unexpected_error", result=False,
                 error_type=type(exc).__name__, error=str(exc),
             )
+            self.capture_failure(
+                message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
+            )
             return False
         if status == "all_cleared":
             message = "Card Game campaign finished: all characters are cleared."
         else:
             message = f"Card Game run finished ({status})."
+        if budget.limit:
+            message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(

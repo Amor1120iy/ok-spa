@@ -133,6 +133,7 @@ config = {
         ['src.tasks.AutoRedeemCodeTask', 'AutoRedeemCodeTask'],
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
+        ['src.tasks.AutoHotelTask', 'AutoHotelTask'],
         ['src.tasks.TaskProfileTask', 'TaskProfileTask'],
     ],
     'trigger_tasks': [

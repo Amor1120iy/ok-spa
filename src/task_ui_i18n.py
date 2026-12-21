@@ -393,6 +393,16 @@ _rule(
 )
 
 
+# Keep task output locale-independent. Also handle mixed-language results
+# emitted by earlier builds. Localize the base through its own catalog/rule.
+_rule(
+    r"(?P<base>Coffee Workshop run finished\.|Card Game campaign finished: all characters are cleared\."
+    r"|Card Game run finished \([^)]+\)\.)  "
+    r"(?:Verified claims: (?P<count>\d+/\d+)\.|已核实领奖 (?P<legacy>\d+/\d+) 次。)",
+    lambda m: f"{_localize_line(m['base'])}  已核实领奖 {m['count'] or m['legacy']} 次。",
+)
+
+
 def _daily_step_result_zh(item: str) -> str:
     title, separator, state = item.rpartition("=")
     if not separator:

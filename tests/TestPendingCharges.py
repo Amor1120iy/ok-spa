@@ -397,10 +397,7 @@ class TestPendingReviewUi(unittest.TestCase):
         self.addCleanup(dialog.deleteLater)
         button = dialog.archive_buttons[record["id"]]
         self.assertTrue(button.isEnabled())
-        from src.hover_help import _uses_native_tooltip
-
         self.assertEqual(button.toolTip(), "")
-        self.assertTrue(_uses_native_tooltip(button))
         self.assertIn("归档", button.accessibleName())
         body = "\n".join(
             label.text() for label in dialog.findChildren(QLabel)
@@ -434,7 +431,6 @@ class TestPendingReviewUi(unittest.TestCase):
         button = dialog.archive_buttons[record["id"]]
         self.assertFalse(button.isEnabled())
         self.assertEqual(button.toolTip(), "")
-        self.assertTrue(button._ok_no_hover_help)
         with patch("src.pending_review_ui._confirm_dialog") as confirm:
             dialog._on_archive(record["id"], "ignored")
         confirm.assert_not_called()
@@ -457,6 +453,38 @@ class TestPendingReviewUi(unittest.TestCase):
             self.assertIn("待核记录文件无法安全读取", warning.text())
             self.assertIn("pending_charges.corrupt.json", warning.text())
 
+    def test_activity_panel_opens_ledger_and_refreshes_count(self):
+        from src.task_settings_panel import create_task_settings_panel
+        from src.tasks.AutoCardGameTask import AutoCardGameTask
+        from src.tasks.AutoCoffeeTask import AutoCoffeeTask
+
+        for cls in (AutoCoffeeTask, AutoCardGameTask):
+            ledger = PendingChargeLedger()
+            record = ledger.begin("coffee", task="Coffee", detail={"limit": 2, "attempt": 1})
+            task = cls(Mock(), None)
+            task.config = dict(task.default_config)
+            with (patch("src.pending_charges.default_ledger", return_value=ledger),
+                  patch("src.pending_review_ui.open_pending_review",
+                        side_effect=lambda _: ledger.archive_manually(record["id"])) as review):
+                panel = create_task_settings_panel(task)
+                self.addCleanup(panel.deleteLater)
+                self.assertIn("1", panel.pending_button.text())
+                panel.pending_button.click()
+                review.assert_called_once_with(panel)
+                self.assertNotIn("1", panel.pending_button.text())
+
+    def test_activity_charge_summaries_and_legacy_records(self):
+        from src.pending_review_ui import charge_summary
+
+        ledger = PendingChargeLedger()
+        coffee = ledger.begin("coffee", detail={"limit": 3, "attempt": 2, "mode": "daily", "level": 7})
+        for text in ("2/3", "7"):
+            self.assertIn(text, charge_summary(coffee))
+        legacy = {"kind": "activity_reward", "detail": {"peak": False, "fast": True, "level": 6}}
+        self.assertIn("7", charge_summary(legacy))
+        card = {"kind": "red_vine", "detail": {"balance": 25, "travel_passes": 5}}
+        self.assertIn("25/300", charge_summary(card))
+
     def test_training_panel_shows_pending_count_and_refreshes(self):
         from src.daily_training_panel import DailyTrainingOptions
 
@@ -471,10 +499,7 @@ class TestPendingReviewUi(unittest.TestCase):
         options.set_editing_enabled(False, "busy")
         self.assertIn("1", options.pending_label.text())
         self.assertIn("1", options.pending_button.text())
-        from src.hover_help import _uses_native_tooltip
-
         self.assertEqual(options.pending_button.toolTip(), "")
-        self.assertTrue(_uses_native_tooltip(options.pending_button))
         self.assertIn(options.pending_button.text(), options.pending_button.accessibleName())
 
         ledger.archive_manually(record["id"], note="ok")

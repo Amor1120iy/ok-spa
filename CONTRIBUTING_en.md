@@ -25,6 +25,15 @@ Thank you for helping improve ok-spa. Whether you report a problem, improve the 
 - For feature requests, explain the use case and pain point first; interaction ideas, configuration options, or alternatives are welcome as optional details. Check the documented scope and risks before submitting.
 - PR titles may use conventional prefixes such as `fix(cardgame): ...`, `feat(ui): ...`, and `docs: ...`; these are recommendations, not enforced checks. Complete the PR template and describe the reason for the change, what was verified, and what remains uncovered.
 
+## Review requirements
+
+- **ok-script framework first (mandatory)**: reviewers first check that a change reuses ok-script's public capabilities (the `BaseTask` / `TriggerTask` lifecycle and scheduling, `TaskExecutor`, task configuration, capture and frame sources, OCR, template matching, keyboard/mouse input, waiting and polling, stop and focus handling, notifications, i18n, and UI extension points) and existing project-wide wrappers such as `ForegroundSession` and `src/compat/ok_script` before adding anything new. The following are blocking:
+  - reimplementing a capability ok-script already provides, or building a parallel scheduling, polling, state-machine, input, recognition, or configuration mechanism in a task or elsewhere in the repository;
+  - bypassing the framework's public interfaces, operating on low-level devices directly, or using monkeypatches or private framework members to get around framework checks;
+  - adding or expanding an adapter to ok-script private interfaces without a verified framework limitation in the PR (the exact version and the missing public API, extension point, or behavioural evidence) and impact scope, or without keeping it inside an existing compatibility entry point such as `src/compat/ok_script` and adding contract guards or regression tests.
+- If a project-level adapter or extension is genuinely required because no public framework capability fits, the PR should explain why no public extension point works, whether the capability has been requested upstream, and when the temporary adapter can be removed. "The framework is awkward" or an undocumented claim is not enough.
+- These requirements apply to new and modified code. Existing code with the same problem noticed during review may be recorded as follow-up work and does not have to be refactored in the same PR.
+
 ## Development and testing
 
 See the [README](README_en.md#run-from-source) and [development documentation](docs/en/development.md) for environment setup and launch steps. With the project `.venv` activated, run the existing checks together with:

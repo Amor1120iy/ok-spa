@@ -96,9 +96,8 @@ class _DragHandle(QWidget):
         self.setFixedSize(24, 30)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        # The grip is a direct-action control. Keep its screen-reader name,
-        # but do not cover the list with a hover card while reordering.
-        self._ok_no_hover_help = True
+        # The grip is a direct-action control. Keep its screen-reader name;
+        # its empty tooltip leaves it silent while reordering.
         self.setAccessibleName(_tr(
             f"拖动排序：{_step_text(step.id)[0]}",
             f"Reorder handle: {_step_text(step.id)[2]}",
@@ -205,10 +204,8 @@ class DailyPlanRow(QFrame):
         self.handle = _DragHandle(step, panel, self)
         self.switch = QCheckBox(self)
         self.switch.setObjectName("dailyRoutineCheck")
-        # Toggling a step needs no hover explanation; also stop tooltip text
-        # inherited from the row's run-result summary while the pointer is on
-        # the checkbox.
-        self.switch._ok_no_hover_help = True
+        # Toggling a step needs no hover explanation, and an empty tooltip
+        # keeps the row's run-result summary from covering the checkbox.
         self.switch.setToolTip("")
         self.switch.setAccessibleName(_tr("纳入本次日常任务", "Include in this daily routine"))
         self.switch.toggled.connect(self._toggled)
@@ -217,7 +214,6 @@ class DailyPlanRow(QFrame):
         policy = self.title_label.sizePolicy()
         policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
         self.title_label.setSizePolicy(policy)
-        self.title_label.setToolTip(self.title)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.result_label = QLabel("", self)
         self.result_label.setObjectName("dailyStepResult")

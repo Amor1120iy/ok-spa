@@ -412,6 +412,8 @@ class AutoBattleTask(FreshFrameMixin, ForegroundGuard, GameTriggerTask):
         reason = None
         if combat_input.is_prompt_response_active():
             reason = "prompt_response_active"
+        elif not combat_input.can_drive(self):
+            reason = "training_owns_combat"
         elif not self.enabled:
             reason = "disabled"
         elif not self._is_foreground():

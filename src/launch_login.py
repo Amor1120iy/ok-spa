@@ -42,6 +42,8 @@ POLL_INTERVAL = 0.5
 LOGIN_CLICKED = "clicked"
 LOGIN_NOT_SEEN = "not_seen"
 LOGIN_CANCELLED = "cancelled"
+LOGIN_INPUT_FAILED = "input_failed"
+WAIT, CLICK, READY = "wait", "click", "ready"
 
 _missing_template_warned = False
 
@@ -56,6 +58,8 @@ def handle_launch_login(
     leave_timeout=None,
     sleep=time.sleep,
     monotonic=time.monotonic,
+    observe=None,
+    active=None,
 ):
     """Click through the login screen during a start sequence.
 
@@ -69,9 +73,13 @@ def handle_launch_login(
             foreground, as the follow-up task start would do anyway.
         appear_timeout / leave_timeout: override the default timeouts.
         sleep / monotonic: injectable for tests.
+        observe / active: optional strict pre-start evidence and target checks.
+            The observer returns WAIT, CLICK or READY. A missing guard, lost
+            target, failed input or timeout never implies READY.
 
     Returns:
-        One of LOGIN_CLICKED, LOGIN_NOT_SEEN or LOGIN_CANCELLED.
+        Strict mode only succeeds with READY. Normal starts return one of
+        LOGIN_CLICKED, LOGIN_NOT_SEEN or LOGIN_CANCELLED.
         Capture or matching problems simply mean the login screen could not
         be handled and the start goes on as before.
     """
@@ -99,7 +107,13 @@ def handle_launch_login(
     leave_deadline = None
     last_focus_at = None
 
+    attempts = 0
     while True:
+        if observe is not None:
+            if active is None or not active():
+                return LOGIN_CANCELLED
+            if monotonic() >= deadline:
+                return LOGIN_NOT_SEEN
         if _is_cancelled(controller):
             logger.info("launch login: start cancelled while waiting for the login screen")
             return LOGIN_CANCELLED
@@ -107,7 +121,26 @@ def handle_launch_login(
         frame = _capture_frame(get_frame)
         now = monotonic()
 
-        if frame is not None and not _exit_requested(controller):
+        if observe is not None:
+            if not active():
+                return LOGIN_CANCELLED
+            if monotonic() >= deadline:
+                return LOGIN_NOT_SEEN
+            title = frame is not None and _find_login(feature_set, frame, threshold) is not None
+            action = observe(frame, title)
+            if action == READY:
+                if not active():
+                    return LOGIN_CANCELLED
+                return READY if monotonic() < deadline else LOGIN_NOT_SEEN
+            if (action == CLICK and title and attempts < 2
+                    and (last_click_at is None or now - last_click_at >= max(3, cooldown))):
+                if not active() or monotonic() >= deadline:
+                    return LOGIN_CANCELLED
+                if not _click_login(executor, method):
+                    return LOGIN_INPUT_FAILED
+                attempts += 1
+                last_click_at = monotonic()
+        elif frame is not None and not _exit_requested(controller):
             box = _find_login(feature_set, frame, threshold)
             if box is None:
                 if clicked:
@@ -151,6 +184,8 @@ def handle_launch_login(
                 )
                 return LOGIN_CLICKED
         elif now >= deadline:
+            if observe is not None:
+                return LOGIN_NOT_SEEN
             logger.info(
                 f"launch login: no login screen detected within {appear_timeout:.0f}s; "
                 "continuing the start"

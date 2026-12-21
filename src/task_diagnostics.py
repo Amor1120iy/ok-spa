@@ -14,9 +14,16 @@ import time
 from pathlib import Path
 
 from ok import TriggerTask
+from ok.task.exceptions import TaskDisabledException
 
 from src.diagnostic_log import record_diagnostic
 from src.held_inputs import mark_held, mark_released
+from src.task_failure_diagnostics import (
+    _marker_click,
+    _marker_feature,
+    _recently_captured_by_task,
+    capture_task_failure,
+)
 
 
 def _number(value):
@@ -116,17 +123,43 @@ def _wrap_run(original):
 
     @functools.wraps(original)
     def wrapped(self, *args, **kwargs):
+        try:
+            self._okspa_failure_markers = []
+            self._okspa_failure_capture = None
+        except Exception:
+            pass
+
+        def capture_unhandled(exc, site):
+            if isinstance(exc, (TaskDisabledException, KeyboardInterrupt, SystemExit, GeneratorExit)):
+                return
+            if type(exc).__name__ == "CancelledError":
+                return
+            if _recently_captured_by_task(self) is not None:
+                return
+            capture_task_failure(
+                self,
+                code="unhandled_exception",
+                error=f"{type(exc).__name__}: {exc}",
+                reason="未捕获异常",
+                details={"error_type": type(exc).__name__, "failure_site": site},
+            )
+
         if isinstance(self, TriggerTask):
             try:
                 return original(self, *args, **kwargs)
             except BaseException as exc:
+                site = failure_site(exc)
                 record_diagnostic(
                     self,
                     "run_error",
                     error_type=type(exc).__name__,
                     error=str(exc),
-                    failure_site=failure_site(exc),
+                    failure_site=site,
                 )
+                try:
+                    capture_unhandled(exc, site)
+                except Exception:
+                    pass
                 raise
 
         started = time.perf_counter()
@@ -134,14 +167,19 @@ def _wrap_run(original):
         try:
             result = original(self, *args, **kwargs)
         except BaseException as exc:
+            site = failure_site(exc)
             record_diagnostic(
                 self,
                 "run_error",
                 duration_ms=_elapsed_ms(started),
                 error_type=type(exc).__name__,
                 error=str(exc),
-                failure_site=failure_site(exc),
+                failure_site=site,
             )
+            try:
+                capture_unhandled(exc, site)
+            except Exception:
+                pass
             raise
         record_diagnostic(
             self,
@@ -194,6 +232,20 @@ class TaskDiagnosticsMixin:
         record_diagnostic(self, "task_disabled", was_enabled=was_enabled)
         return result
 
+    def capture_failure(self, reason="", *, code="task_failed", error="", annotations=None,
+                        frame=None, details=None, directory=None, now=None):
+        """Save an annotated failure screenshot for an explicit task failure.
+
+        Call this before returning ``False`` from a failed task run.  The
+        helper never raises; a missing frame or an I/O error only skips the
+        diagnostic.  See :func:`src.task_failure_diagnostics.capture_task_failure`.
+        """
+        return capture_task_failure(
+            self, code=code, error=error or reason, reason=reason,
+            annotations=annotations, frame=frame, details=details,
+            directory=directory, now=now,
+        )
+
     def click(self, *args, **kwargs):
         base = super().click
         arguments = _bind_arguments(base, args, kwargs)
@@ -232,6 +284,7 @@ class TaskDiagnosticsMixin:
             result=result,
             duration_ms=_elapsed_ms(started),
         )
+        _marker_click(self, x, y, button=button, target=arguments.get("name"))
         return result
 
     def mouse_down(self, *args, **kwargs):
@@ -470,6 +523,7 @@ class TaskDiagnosticsMixin:
                 top = boxes[0]
             fields["top"] = describe_box(top)
             record_diagnostic(self, "feature", **fields)
+            _marker_feature(self, name, fields.get("top"))
         else:
             record_diagnostic(
                 self,

@@ -1350,8 +1350,8 @@ class TestDailyTasksPage(unittest.TestCase):
                 assert roam.result_label.text() == '✗'
                 assert '失败原因：漫游行令 reward state was not confirmed.' in roam.toolTip()
                 assert roam.result_label.toolTip() == roam.toolTip()
-                # Reorder grips and step checkboxes are silent even while the
-                # row carries a result summary that the blank area still shows.
+                # Reorder grips and step checkboxes stay silent, and no
+                # clickable row ever opens the interactive hover card.
                 from PySide6.QtCore import QCoreApplication, QEvent, QPoint
                 from PySide6.QtGui import QCursor
                 from src.hover_help import install_hover_help
@@ -1370,11 +1370,15 @@ class TestDailyTasksPage(unittest.TestCase):
                         f'{type(control).__name__} opened {hover._target!r}: {hover.text!r}'
                     )
                     assert hover._pending_target is None
-                # The row's result summary still opens over its blank area.
+                # The row keeps its result summary as a native Qt tooltip,
+                # which does not intercept the click, but opens no card.
                 blank = estate.rect().bottomRight() - QPoint(4, 4)
                 QCursor.setPos(estate.mapToGlobal(blank))
                 QCoreApplication.sendEvent(estate, QEvent(QEvent.Type.Enter))
-                assert hover.visible and hover.text.startswith('城市地产收益\n已完成。')
+                QCoreApplication.sendEvent(estate, QEvent(QEvent.Type.ToolTip))
+                app.processEvents()
+                assert not hover.visible and hover._pending_target is None
+                assert estate.toolTip().startswith('城市地产收益\n已完成。')
                 # The marker sits beside the title; the title keeps its name.
                 assert roam.title_label.text() == '城中漫游奖励'
 
