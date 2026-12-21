@@ -777,6 +777,8 @@ def _start_child_session_with_launcher(coordinator: ChildSessionGameLauncher, or
             message = controller.tr('Child session is not ready. Open the Child Session tab and connect.')
             communicate.starting_emulator.emit(True, message, 0)
             return False
+    task_start = getattr(controller, '_active_task', None) is not None
+    existing = client.try_call('window_info') if task_start else None
     try:
         if not coordinator.ensure_game_started(controller=controller):
             return False
@@ -784,7 +786,20 @@ def _start_child_session_with_launcher(coordinator: ChildSessionGameLauncher, or
         log.error('child session game launcher failed', e)
         communicate.starting_emulator.emit(True, f'在子会话中启动游戏失败：{e}', 0)
         return False
-    return original(controller, device, initial_refresh_done)
+    result = original(controller, device, initial_refresh_done)
+    if result is not True or not task_start:
+        return result
+    from src.child_login import confirm_login
+
+    try:
+        error = confirm_login(og.executor, controller, manager, fresh=not (existing and existing.get('exists')))
+    except Exception as exc:
+        log.error('child login confirmation failed', exc)
+        error = '子会话登录检查失败，请检查游戏画面'
+    if error is not None:
+        communicate.starting_emulator.emit(True, error, 0)
+        return False
+    return True
 
 
 _coordinator: ChildSessionGameLauncher | None = None
