@@ -265,17 +265,40 @@ class TestHotelVision(unittest.TestCase):
         self.assertEqual(vision.door_turn(1035, 0)[2], 1275)
         self.assertEqual(vision.door_turn(1035, float("nan"))[2], 1275)
 
-    def test_door_target_prefers_unambiguous_nearest(self):
+    def test_door_target_prefers_nearest_and_breaks_ties_deterministically(self):
         view = StubView(locs={vision.DOOR_SEARCH: (
             OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 60
             OcrWord("精英战斗", 1135, 300, 90, 30),  # centre 1180, offset 280
         )})
         self.assertEqual(vision.door_target(view), (840, 315))
-        ambiguous = StubView(locs={vision.DOOR_SEARCH: (
+        tied = StubView(locs={vision.DOOR_SEARCH: (
             OcrWord("战斗", 830, 300, 80, 30),       # centre 870, offset 30
             OcrWord("战斗", 890, 300, 80, 30),       # centre 930, offset 30
         )})
-        self.assertIsNone(vision.door_target(ambiguous))
+        self.assertEqual(vision.door_target(tied), (870, 315))
+
+    def test_door_target_accepts_common_battle_door_variants(self):
+        labels = (
+            "战斗", "普通战斗", "精英战斗", "战斗·困难", "战斗困难",
+            "困难战斗", "战斗 困难", "无伤战斗", "首领战斗", "首领·战斗",
+        )
+        for label in labels:
+            word = OcrWord(label, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (word,)})
+            self.assertEqual(
+                vision.door_target(view), word.center, label,
+            )
+
+    def test_door_target_chooses_one_of_several_battle_doors(self):
+        battle = OcrWord("战斗", 780, 300, 80, 30)       # centre 820, offset 80
+        boss = OcrWord("首领战斗", 1000, 300, 120, 30)  # centre 1060, offset 160
+        view = StubView(locs={vision.DOOR_SEARCH: (battle, boss)})
+        self.assertEqual(vision.door_target(view), battle.center)
+        # A non-battle side door does not win over a battle door even when it
+        # is closer to the aim point.
+        supply = OcrWord("补给商店", 850, 300, 100, 30)  # centre 900, offset 0
+        view = StubView(locs={vision.DOOR_SEARCH: (supply, battle)})
+        self.assertEqual(vision.door_target(view), battle.center)
 
     def test_room_evidence_reads_hard_and_easy_tiers(self):
         hard = room_view(2, 4, "III")
@@ -527,12 +550,26 @@ class TestHotelVision(unittest.TestCase):
         self.assertLessEqual(abs(target[1] - 348), 6)
 
     def test_door_icon_template_does_not_override_excluded_door_label(self):
+        supply_label = OcrWord("补给商店", x=850, y=360, width=130, height=30)
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (supply_label,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertIsNone(vision.door_target(view))
+
+    def test_door_icon_template_keeps_allowed_battle_door_variants(self):
         hard_label = OcrWord("战斗·困难", x=850, y=360, width=130, height=30)
         view = StubView(
             locs={vision.DOOR_SEARCH: (hard_label,)},
             frame=self._door_template_frame(),
         )
-        self.assertIsNone(vision.door_target(view))
+        self.assertEqual(vision.door_target(view), hard_label.center)
+
+    def test_non_battle_side_doors_are_not_selected(self):
+        for label in ("补给商店", "随机事件", "恢复生命值", "休息"):
+            word = OcrWord(label, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (word,)})
+            self.assertIsNone(vision.door_target(view), label)
 
     def test_elite_battle_door_label_is_still_accepted(self):
         elite = OcrWord("精英战斗", x=960, y=300, width=110, height=30)

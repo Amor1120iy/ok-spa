@@ -98,14 +98,27 @@ _TIER_TEXT = re.compile(r"辉煌岁月层级难度(III|IV|II|V|I)(?![IV])")
 _BARE_TIER = re.compile(r"难度(III|IV|II|V|I)")
 _EASY = "辉煌岁月层级难度I"
 _PROGRESS = re.compile(r"(?:进度)?([1-9][0-9]*)/([1-9][0-9]*)")
-_DOOR_NAMES = ("战斗", "精英战斗")
+# Floating door labels after stripping OCR punctuation and whitespace.  The
+# side doors (shop/event/heal) are intentionally not listed: entering them
+# opens pages this task does not handle yet.
+_DOOR_NAMES = frozenset({
+    "战斗",
+    "普通战斗",
+    "精英战斗",
+    "战斗困难",
+    "困难战斗",
+    "无伤战斗",
+    "战斗无伤",
+    "首领战斗",
+    "战斗首领",
+})
 _DOOR_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "assets" / "hotel"
 _DOOR_TEMPLATE_NAMES = ("door_battle.png", "door_elite.png")
 _DOOR_TEMPLATE_SCALES = (0.85, 1.0, 1.15, 1.3, 1.45, 1.6, 1.75)
 _DOOR_TEMPLATE_THRESHOLD = 0.78
 _DOOR_TEMPLATE_FACTOR = 0.5
 _FOREIGN_DOOR_WORDS = (
-    "困难", "无伤", "首领", "商店", "休息", "恢复", "事件", "纪念品", "重塑",
+    "商店", "休息", "恢复", "治疗", "事件", "纪念品", "重塑",
 )
 
 
@@ -462,6 +475,14 @@ def _door_label_allows(cx: int, cy: int, words) -> bool:
     return True
 
 
+def _door_key(text: str) -> str:
+    """Normalize a door label for matching across OCR punctuation slips."""
+    return "".join(
+        char for char in _clean(text)
+        if "\u4e00" <= char <= "\u9fff"
+    )
+
+
 def _door_targets(view: FrameView) -> list[tuple[int, int]]:
     """Find clearly labelled battle doors, sorted from nearest to screen centre."""
     found: list[tuple[int, int]] = []
@@ -471,7 +492,7 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
         if not search_words:
             search_words = list(words)
         for word in words:
-            if word.text not in _DOOR_NAMES:
+            if _door_key(word.text) not in _DOOR_NAMES:
                 continue
             x, y = word.center
             if not (20 <= word.width <= 130 and 10 <= word.height <= 60):
@@ -490,21 +511,19 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
         if not _door_label_allows(x, y, search_words):
             continue
         found.append((x, y))
-    found.sort(key=lambda point: abs(point[0] - DOOR_AIM_X))
+    found.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
     return found
 
 
 def door_target(view: FrameView) -> tuple[int, int] | None:
-    """Return the unambiguous nearest battle door centre, or ``None``."""
+    """Return the nearest recognized battle door centre, or ``None``.
+
+    When several doors are visible the closest one to the aim point is chosen;
+    an equal-distance tie deterministically prefers the leftmost door.
+    """
     targets = _door_targets(view)
     if not targets:
         return None
-    if len(targets) > 1:
-        # Two doors at nearly the same distance are ambiguous; never pick one
-        # by OCR ordering.
-        if (abs(targets[1][0] - DOOR_AIM_X)
-                - abs(targets[0][0] - DOOR_AIM_X) < 60):
-            return None
     return targets[0]
 
 
