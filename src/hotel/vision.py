@@ -38,6 +38,14 @@ DOOR_AIM_X = DOOR_SCREEN_CENTER_X + DOOR_AIM_OFFSET
 DOOR_ALIGN_PX = 30
 DOOR_FINE_PX = 55
 DOOR_SMALL_PX = 300
+# Camera steering uses proportional relative-mouse counts.  The first live
+# measurements moved the floating badge about 0.09 reference pixels per mouse
+# count; later measurements refine that gain in the engine.  Damping leaves a
+# small margin before the aim point so a close door never overshoots.
+DOOR_TURN_GAIN = 0.09
+DOOR_TURN_DAMPING = 0.85
+DOOR_TURN_MIN_COUNTS = 60
+DOOR_TURN_MAX_COUNTS = 1800
 
 # Page layout on the 1920x1080 reference frame.
 HEADER = (100, 29, 297, 98)
@@ -110,6 +118,7 @@ class HotelAction:
     point: tuple[int, int] | None = None
     key: str | None = None
     tier: str | None = None
+    step: int | None = None
 
 
 @dataclass(frozen=True)
@@ -603,6 +612,25 @@ def door_direction(x: int) -> tuple[str, str]:
             return side + "_fine", "对准战斗门"
         return side + "_small", "对准战斗门"
     return side, "对准战斗门"
+
+
+def door_turn(x: int, gain: float | None = None) -> tuple[str, str, int | None]:
+    """Return ``(command, label, signed mouse counts)`` for a door centre.
+
+    ``door_direction`` keeps the coarse/fine command names.  The engine also
+    passes the signed proportional count to ``turn_view`` so a far door turns
+    quickly while a nearby door cannot bounce across the aim point.
+    """
+    key, label = door_direction(x)
+    if key == "w":
+        return key, label, None
+    offset = x - DOOR_AIM_X
+    use_gain = DOOR_TURN_GAIN if gain is None else float(gain)
+    if not isfinite(use_gain) or use_gain <= 0:
+        use_gain = DOOR_TURN_GAIN
+    counts = int(round(abs(offset) / use_gain * DOOR_TURN_DAMPING))
+    counts = max(DOOR_TURN_MIN_COUNTS, min(DOOR_TURN_MAX_COUNTS, counts))
+    return key, label, -counts if offset < 0 else counts
 
 
 def entry_action(view: FrameView, hit=None) -> HotelAction | None:

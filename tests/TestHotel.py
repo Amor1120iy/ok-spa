@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from pathlib import Path
 
 import cv2
@@ -253,6 +253,18 @@ class TestHotelVision(unittest.TestCase):
         # so a door at 960 is nudged toward the left-biased aim point.
         self.assertEqual(vision.door_direction(960), ("right_small", "对准战斗门"))
 
+    def test_door_turn_scales_mouse_counts_with_offset_and_gain(self):
+        self.assertEqual(vision.door_turn(900), ("w", "靠近战斗门", None))
+        key, label, step = vision.door_turn(1035)
+        self.assertEqual((key, label), ("right_small", "对准战斗门"))
+        self.assertEqual(step, 1275)
+        self.assertEqual(vision.door_turn(1035, 0.15)[2], 765)
+        self.assertEqual(vision.door_turn(750)[2], -1417)
+        self.assertEqual(vision.door_turn(935, 0.8)[2], 60)
+        self.assertEqual(vision.door_turn(1600, 0.03)[2], 1800)
+        self.assertEqual(vision.door_turn(1035, 0)[2], 1275)
+        self.assertEqual(vision.door_turn(1035, float("nan"))[2], 1275)
+
     def test_door_target_prefers_unambiguous_nearest(self):
         view = StubView(locs={vision.DOOR_SEARCH: (
             OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 60
@@ -498,7 +510,7 @@ class TestHotelVision(unittest.TestCase):
         self.assertIsNone(result("选择一扇门"))
 
     def _door_template_frame(self):
-        path = Path(__file__).resolve().parents[1] / "ok_templates" / "36.png"
+        path = Path(__file__).resolve().parent / "images" / "hotel_door_36.png"
         frame = cv2.imread(str(path))
         self.assertIsNotNone(frame)
         self.assertEqual(frame.shape[:2], (1080, 1920))
@@ -580,7 +592,7 @@ def _clicks(session):
 
 
 class TestHotelEngine(unittest.TestCase):
-    def fake_turn(self, task, session, guard, direction, feature="旅馆"):
+    def fake_turn(self, task, session, guard, direction, feature="旅馆", step=None):
         guard()
         session.actions.append(("turn", direction))
 
@@ -864,6 +876,49 @@ class TestHotelEngine(unittest.TestCase):
             [action[1] for action in session.actions if action[0] == "turn"],
             ["right_fine", "right_fine"],
         )
+        self.assertEqual(
+            [action for action in session.actions if action[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+
+    def test_proportional_turn_executes_on_one_frame_and_converges(self):
+        session = FakeSession()
+        calls = {"reader": 0, "first_turn_reads": None}
+        turns = []
+
+        def fake_turn(task, session, guard, direction, feature="旅馆", step=None):
+            guard()
+            if calls["first_turn_reads"] is None:
+                calls["first_turn_reads"] = calls["reader"]
+            turns.append((direction, step))
+            session.actions.append(("turn", direction))
+
+        def reader(frame):
+            calls["reader"] += 1
+            if any(action[0] == "down" for action in session.actions):
+                return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+            moved = sum(step for _, step in turns if step is not None)
+            # Model the live camera: a positive (right) count moves the badge
+            # left by about 0.2 reference pixels per count.
+            return room_view(1, 3, "I", doors=(1050 - round(moved * 0.2),))
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        engine.expected_tier = "I"
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        with patch.object(hotel_engine, "turn_view", side_effect=fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("纪念品选择", result.message)
+        self.assertEqual(calls["first_turn_reads"], 1)
+        self.assertEqual([direction for direction, _ in turns],
+                         ["right_small", "left_small"])
+        self.assertGreater(turns[0][1], 0)
+        self.assertLess(turns[1][1], 0)
+        self.assertLess(abs(turns[1][1]), abs(turns[0][1]))
+        self.assertIsNotNone(engine._door_gain)
+        self.assertAlmostEqual(engine._door_gain, 0.2, places=2)
         self.assertEqual(
             [action for action in session.actions if action[0] in ("down", "up")],
             [("down", "w"), ("up", "w")],
@@ -1530,6 +1585,50 @@ class TestHotelCombatInputOwnership(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "游戏失去焦点"):
             turn_view(task, session, lambda: None, "left", feature="旅馆")
         task._is_foreground.assert_called_once()
+
+    def test_camera_turn_step_overrides_only_valid_signed_counts(self):
+        from src import camera_control
+
+        interaction = Mock()
+        interaction.capture = SimpleNamespace(width=1920, height=1080)
+        task = SimpleNamespace(
+            executor=SimpleNamespace(interaction=interaction),
+            hwnd=None,
+        )
+        session = SimpleNamespace(foreground=lambda: True)
+        guard = Mock()
+        with patch.object(camera_control, "is_background_interaction", return_value=True), \
+                patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                patch.object(camera_control, "is_cursor_sync_interaction",
+                             return_value=False, create=True):
+            camera_control.turn_view(
+                task, session, guard, "right", feature="旅馆", step=537,
+            )
+        self.assertEqual(interaction.move.call_args_list, [call(960, 540), call(1497, 540)])
+        guard.assert_called_once()
+        for direction, step in (
+            ("right", 0), ("right", 2001), ("right", -200), ("left", 200),
+            ("right", True), ("right", "537"),
+        ):
+            interaction.move.reset_mock()
+            with self.subTest(direction=direction, step=step), \
+                    patch.object(camera_control, "is_background_interaction", return_value=True), \
+                    patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                    patch.object(camera_control, "is_cursor_sync_interaction",
+                                 return_value=False, create=True):
+                with self.assertRaisesRegex(RuntimeError, "转向幅度无效"):
+                    camera_control.turn_view(
+                        task, session, guard, direction, feature="旅馆", step=step,
+                    )
+            interaction.move.assert_not_called()
+        interaction.move.reset_mock()
+        with patch.object(camera_control, "is_background_interaction", return_value=True), \
+                patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                patch.object(camera_control, "is_cursor_sync_interaction",
+                             return_value=False, create=True):
+            with self.assertRaisesRegex(RuntimeError, "方向不明"):
+                camera_control.turn_view(task, session, guard, "spin", feature="旅馆")
+        interaction.move.assert_not_called()
 
 
 class TestAutoHotelTask(unittest.TestCase):
