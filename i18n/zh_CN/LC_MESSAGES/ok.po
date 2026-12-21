@@ -1614,3 +1614,39 @@ msgstr "添加条目后显示预计精力。"
 
 msgid "添加条目后显示预计精力。"
 msgstr "Add an entry to see the stamina estimate."
+
+msgid "Task Profiles"
+msgstr "任务方案"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "实验功能。用英文逗号分隔任务名，中断后需人工核对才能跳过。"
+
+msgid "Selected Profile"
+msgstr "选择方案"
+
+msgid "Plan A"
+msgstr "方案 A"
+
+msgid "Plan B"
+msgstr "方案 B"
+
+msgid "Profile Action"
+msgstr "方案操作"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Resume"
+msgstr "继续"
+
+msgid "Confirm and Skip"
+msgstr "确认并跳过"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "可填 estate、daily、training、redvine 或 coffee。卡牌或咖啡只能放在最后。"
+
+msgid "Invalid profile option."
+msgstr "方案选项无效。"

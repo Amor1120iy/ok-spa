@@ -1833,3 +1833,39 @@ msgstr "≈ {span} stamina"
 
 msgid "Add an entry to see the stamina estimate."
 msgstr "Add an entry to see the stamina estimate."
+
+msgid "Task Profiles"
+msgstr "Task Profiles"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+
+msgid "Selected Profile"
+msgstr "Selected Profile"
+
+msgid "Plan A"
+msgstr "Plan A"
+
+msgid "Plan B"
+msgstr "Plan B"
+
+msgid "Profile Action"
+msgstr "Profile Action"
+
+msgid "Off"
+msgstr "Off"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Resume"
+msgstr "Resume"
+
+msgid "Confirm and Skip"
+msgstr "Confirm and Skip"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+
+msgid "Invalid profile option."
+msgstr "Invalid profile option."

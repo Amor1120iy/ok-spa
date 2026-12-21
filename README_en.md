@@ -53,6 +53,7 @@ The main capabilities are listed below. See [Tasks at a Glance](https://yibotvt.
 - **Redvine Card Game** navigates to the entrance and handles plays, discards, shop trades, and settlement. Campaign mode recognizes the continue prompt and the next challenge after a win. Rewards are skipped by default, so no 5 travel passes are spent, and it never selects "Redvine's End".
 - **Auto Redeem Codes**: after a manual start, clicks Settings > Account and then 前往 (Go) on the Redemption Code row, then enters and submits active online codes, four built-in codes, and an optional custom list. It verifies the field text before confirming and reports success only when the game explicitly shows a recognized success message. Rewards arrive through in-game mail. Requires the Simplified Chinese UI and a 16:9 foreground window.
 
+- **Task Profiles** offers two sequences with manual resume, off by default. Check resource settings before running.
 > **Experimental feature note:** Auto Training currently has offline test coverage only and has not been verified in the live game. OCR sign-in and mail claim-all are off by default and have not yet been calibrated on the current live client.
 
 ### Background assistance
