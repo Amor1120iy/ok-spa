@@ -95,7 +95,6 @@ REWARD_CLOSE_HINT = (800, 950, 1120, 1025)
 REWARD_BLANK_POINT = (300, 800)
 CARD_CONFIRM = (1620, 945, 1790, 1025)
 CARD_CONFIRM_GOLD = (1650, 955, 1780, 1020)
-CARD_MIDDLE_POINT = (960, 520)
 SETTLEMENT_TITLE = (835, 29, 1078, 86)
 SETTLEMENT_EXIT = (720, 940, 870, 1035)
 HOME_TRANSITION = (20, 900, 500, 1000)
@@ -846,7 +845,7 @@ def card_confirm_active(frame) -> bool:
 
 
 def card_action(view: FrameView) -> HotelAction | None:
-    """Propose selecting the middle card, or confirming a gold selection."""
+    """Select the middle card with 2, or confirm a gold selection with F."""
     title = view.text(ROOM_TITLE, scale=view.text_scale)
     if title not in _CARD_TITLES:
         return None
@@ -855,7 +854,11 @@ def card_action(view: FrameView) -> HotelAction | None:
         return None
     if card_confirm_active(view.frame):
         return HotelAction("press", f"{title}：确认所选卡牌", key="f")
-    return HotelAction("click", f"{title}：选择中间卡牌", CARD_MIDDLE_POINT)
+    # Clicking the card face can land on a keyword tooltip inside the card and
+    # stall the selection. The game accepts the number keys 1/2/3 for the
+    # three cards; pressing 2 keeps the fixed middle-card policy and never
+    # touches the card contents.
+    return HotelAction("press", f"{title}：按2选择中间卡牌", key="2")
 
 
 def lodging_bonus_action(view: FrameView) -> HotelAction | None:

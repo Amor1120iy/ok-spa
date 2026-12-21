@@ -134,7 +134,7 @@ class HotelEngine:
         self._unstable = 0
         self._known_wait = False
         self._card_page = None
-        self._card_click_at = None
+        self._card_select_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
         self._settlement_pressed_at = None
@@ -240,7 +240,9 @@ class HotelEngine:
                 self._door_turn_sample = (self._door_x, action.step, now)
         if kind == "click":
             if self._pending_card_title is not None:
-                self._card_click_at = now
+                # Kept for a stray click action; card selection normally arrives
+                # as a press of the number key below.
+                self._card_select_at = now
             elif action.label == "打开推荐搭档":
                 self._team_tab_at = now
             elif action.label.startswith("应用推荐搭档"):
@@ -257,7 +259,10 @@ class HotelEngine:
                 self._exit_clicks += 1
         elif kind == "press":
             if self._pending_card_title is not None:
-                self._card_confirm_at = now
+                if action.key == "f":
+                    self._card_confirm_at = now
+                else:
+                    self._card_select_at = now
             elif action.label == "领取本局结算奖励":
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
@@ -393,7 +398,7 @@ class HotelEngine:
 
     def _reset_card(self):
         self._card_page = None
-        self._card_click_at = None
+        self._card_select_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
 
@@ -406,13 +411,13 @@ class HotelEngine:
             return None
         if title != self._card_page:
             self._card_page = title
-            self._card_click_at = None
+            self._card_select_at = None
             self._card_confirm_at = None
-        if action.kind == "click":
-            if self._card_click_at is not None:
-                if now - self._card_click_at >= CARD_SELECT_TIMEOUT_SECONDS:
+        if action.key != "f":
+            if self._card_select_at is not None:
+                if now - self._card_select_at >= CARD_SELECT_TIMEOUT_SECONDS:
                     return HotelAction(
-                        "stop", f"{title}：点击卡牌后确认按钮未点亮，已停止。",
+                        "stop", f"{title}：按数字键选卡后确认按钮未点亮，已停止。",
                     )
                 self._known_wait = True
                 return None

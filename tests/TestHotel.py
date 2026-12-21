@@ -621,11 +621,12 @@ class TestHotelVision(unittest.TestCase):
         self.assertIsNone(vision.special_stop(card_view()))
         self.assertIsNone(vision.special_stop(room_view(1, 3, "I")))
 
-    def test_card_action_selects_middle_then_confirms_gold_button(self):
+    def test_card_action_uses_number_key_then_confirms_gold_button(self):
         unselected = vision.card_action(card_view(selected=False))
         self.assertEqual(
-            (unselected.kind, unselected.point), ("click", (960, 520)),
+            (unselected.kind, unselected.key), ("press", "2"),
         )
+        self.assertEqual(unselected.label, "催化剂选择：按2选择中间卡牌")
         selected = vision.card_action(card_view(selected=True))
         self.assertEqual((selected.kind, selected.key), ("press", "f"))
         self.assertIsNone(vision.card_action(card_view(
@@ -1599,24 +1600,25 @@ class TestHotelEngine(unittest.TestCase):
 
         def reader(frame):
             press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
             clicks = len(_clicks(session))
             if press_f == 0:
                 return room_view(1, 1, "I", prompt=False, start=True)
             if press_f == 1:
-                if clicks < 1:
+                if selects < 1:
                     return card_view("催化剂选择", selected=False)
                 return card_view("催化剂选择", selected=True)
             if press_f == 2:
-                if clicks < 2:
+                if selects < 2:
                     return card_view("礼宾卡选择", selected=False)
                 return card_view("礼宾卡选择", selected=True)
             if press_f == 3:
                 return settlement_prompt_view(1, 1)
-            if clicks == 2:
+            if clicks == 0:
                 return bonus_modal_view()
-            if clicks == 3:
+            if clicks == 1:
                 return reward_popup_view()
-            if clicks == 4:
+            if clicks == 2:
                 return settlement_page_view()
             return home_view()
 
@@ -1630,10 +1632,13 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("已完成希尔伯特旅馆免费流程并退出", result.message)
         self.assertIn("1/1", result.message)
         self.assertEqual([c[1:] for c in _clicks(session)], [
-            (960, 520), (960, 520), (615, 755), (300, 800), (793, 988),
+            (615, 755), (300, 800), (793, 988),
         ])
         self.assertEqual(
             sum(1 for a in session.actions if a == ("press", "f")), 4,
+        )
+        self.assertEqual(
+            sum(1 for a in session.actions if a == ("press", "2")), 2,
         )
         combat.run.assert_called_once()
 
@@ -1691,7 +1696,7 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
-    def test_card_click_without_gold_button_stops_after_single_attempt(self):
+    def test_card_select_without_gold_button_stops_after_single_attempt(self):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="lowest",
@@ -1700,7 +1705,10 @@ class TestHotelEngine(unittest.TestCase):
         result = engine.run()
         self.assertFalse(result.ok)
         self.assertIn("确认按钮未点亮", result.message)
-        self.assertEqual(_clicks(session), [("click", 960, 520)])
+        self.assertEqual(_clicks(session), [])
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "2")],
+        )
 
     def test_card_confirm_does_not_repeat_while_page_persists(self):
         session = FakeSession()
