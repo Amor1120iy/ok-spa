@@ -49,6 +49,8 @@ MAX_EXIT_CLICKS = 3
 HOME_CONFIRM_FRAMES = 2
 TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 TIER_MISMATCH_FRAMES = 3
+DOOR_MEMORY_SECONDS = 1.5
+APPROACH_TIMEOUT_SECONDS = 15.0
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,10 @@ class HotelEngine:
         self._tier_mismatch = None
         self._tier_mismatch_frames = 0
         self._tier_mismatch_room = None
+        self._door_x = None
+        self._door_seen_at = None
+        self._approach_started_at = None
+        self._approach_room = None
 
     # ---- reporting -------------------------------------------------------
     def _info(self, label: str, message: str):
@@ -159,6 +165,7 @@ class HotelEngine:
         if kind == "battle":
             if not action.key:
                 return self._stop("旅馆开战按键缺失，已停止")
+            self._reset_approach()
             self.session.press(action.key)
             result = self._run_combat()
             if result is not None:
@@ -253,10 +260,6 @@ class HotelEngine:
                 ):
                     self._walk_stop_frame = frame
                     return ("start", None)
-                if final and self.last_progress and room == self.last_progress:
-                    pass
-                elif not room_prompt(view, room):
-                    return ("lost", None)
                 if not final:
                     target = door_target(view)
                     # Near the door the floating label disappears before the
@@ -279,6 +282,9 @@ class HotelEngine:
         )
 
     def _perform_walk(self, *, final: bool = False) -> HotelResult | None:
+        if not final and self._approach_started_at is None:
+            self._approach_started_at = self.clock()
+            self._approach_room = self.last_progress
         self.actions += 1
         self._pending = None
         self._walk_stop_frame = None
@@ -298,6 +304,12 @@ class HotelEngine:
         return None
 
     # ---- state -----------------------------------------------------------
+    def _reset_approach(self):
+        self._door_x = None
+        self._door_seen_at = None
+        self._approach_started_at = None
+        self._approach_room = None
+
     def _observe_room(self, room: tuple[int, int]) -> bool:
         """Track room progress; return False on a conflicting counter."""
         previous = self.last_progress
@@ -307,6 +319,8 @@ class HotelEngine:
                 return False
             if room[0] == previous[0]:
                 return True
+        if previous is not None and room[0] != previous[0]:
+            self._reset_approach()
         self.last_progress = room
         if not self.rooms or self.rooms[-1] != room:
             self.rooms.append(room)
@@ -453,18 +467,54 @@ class HotelEngine:
                 if boss is not None:
                     return boss
                 return HotelAction("walk_final", "靠近最终目标", key="w")
-            if not room_prompt(view, room):
+            approaching = (
+                self._approach_started_at is not None
+                and self._approach_room == room
+            )
+            if (approaching
+                    and now - self._approach_started_at >= APPROACH_TIMEOUT_SECONDS):
+                return HotelAction(
+                    "stop",
+                    "接近战斗门后仍未出现开战提示，已停止并保留当前画面。",
+                )
+            if not approaching and not room_prompt(view, room):
                 return None
             target = door_target(view)
-            if target is None:
-                # Use the full-width sweep for a blind search.  The old
-                # 600px "small" step was too narrow in the hotel view and a
-                # search cap cut the rotation off before it could find a door.
-                return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
-            key, label = door_direction(target[0])
-            if key == "w":
-                return HotelAction("walk", label, key="w")
-            return HotelAction("turn", label, key=key)
+            if target is not None:
+                self._door_x = target[0]
+                self._door_seen_at = now
+                key, label = door_direction(target[0])
+                if key == "w":
+                    return HotelAction(
+                        "walk",
+                        "继续靠近战斗门" if approaching else label,
+                        key="w",
+                    )
+                return HotelAction("turn", label, key=key)
+            recent = (
+                self._door_x is not None
+                and self._door_seen_at is not None
+                and now - self._door_seen_at <= DOOR_MEMORY_SECONDS
+            )
+            if recent:
+                key, label = door_direction(self._door_x)
+                if key == "w":
+                    return HotelAction(
+                        "walk",
+                        "继续靠近战斗门" if approaching else label,
+                        key="w",
+                    )
+                return HotelAction("turn", label, key=key)
+            if approaching:
+                # Near the doorway both the floating label and its icon can
+                # fade before the interaction prompt appears.  Keep walking
+                # straight until the prompt, a room change, or the overall
+                # approach timeout above; never turn away from a door we
+                # already committed to.
+                return HotelAction("walk", "继续靠近战斗门", key="w")
+            # Use the full-width sweep for a blind search.  Turns do not
+            # consume the action budget and there is no turn-count cap.
+            return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
 
         if self.register_sent:
             return None

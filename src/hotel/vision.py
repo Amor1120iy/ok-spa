@@ -7,7 +7,9 @@ is not positively recognised returns ``None`` so the engine waits or stops.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from math import isfinite
+from pathlib import Path
 import re
 import unicodedata
 
@@ -83,6 +85,14 @@ _BARE_TIER = re.compile(r"难度(III|IV|II|V|I)")
 _EASY = "辉煌岁月层级难度I"
 _PROGRESS = re.compile(r"(?:进度)?([1-9][0-9]*)/([1-9][0-9]*)")
 _DOOR_NAMES = ("战斗", "精英战斗")
+_DOOR_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "assets" / "hotel"
+_DOOR_TEMPLATE_NAMES = ("door_battle.png", "door_elite.png")
+_DOOR_TEMPLATE_SCALES = (0.85, 1.0, 1.15, 1.3, 1.45, 1.6, 1.75)
+_DOOR_TEMPLATE_THRESHOLD = 0.78
+_DOOR_TEMPLATE_FACTOR = 0.5
+_FOREIGN_DOOR_WORDS = (
+    "困难", "无伤", "首领", "商店", "休息", "恢复", "事件", "纪念品", "重塑",
+)
 
 
 @dataclass(frozen=True)
@@ -359,11 +369,93 @@ def recommended_team_action(view: FrameView) -> HotelAction | None:
     return HotelAction("click", "应用推荐搭档", word.center)
 
 
+@lru_cache(maxsize=4)
+def _load_door_template(name: str):
+    """Load a door icon template without relying on cv2's non-ASCII paths."""
+    try:
+        data = np.fromfile(str(_DOOR_TEMPLATE_DIR / name), dtype=np.uint8)
+    except OSError:
+        return None
+    if data.size == 0:
+        return None
+    image = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+    return image if image is not None and image.size else None
+
+
+def _door_icon_targets(view: FrameView) -> list[tuple[int, int]]:
+    """Find battle-door icons by template matching, for when the label fades."""
+    frame = view.frame
+    if (not isinstance(frame, np.ndarray) or frame.ndim != 3
+            or frame.shape[:2] != (1080, 1920) or float(frame.std()) < 1.0):
+        return []
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    left, top, right, bottom = DOOR_SEARCH
+    factor = _DOOR_TEMPLATE_FACTOR
+    search = cv2.resize(
+        gray[top:bottom, left:right], None, fx=factor, fy=factor,
+        interpolation=cv2.INTER_AREA,
+    )
+    candidates: list[tuple[float, int, int]] = []
+    for name in _DOOR_TEMPLATE_NAMES:
+        template = _load_door_template(name)
+        if template is None:
+            continue
+        for scale in _DOOR_TEMPLATE_SCALES:
+            width = int(round(template.shape[1] * scale * factor))
+            height = int(round(template.shape[0] * scale * factor))
+            if (width < 8 or height < 8
+                    or width >= search.shape[1] or height >= search.shape[0]):
+                continue
+            resized = cv2.resize(template, (width, height), interpolation=cv2.INTER_AREA)
+            response = cv2.matchTemplate(search, resized, cv2.TM_CCOEFF_NORMED)
+            mask = (response >= _DOOR_TEMPLATE_THRESHOLD).astype(np.uint8)
+            count, _labels, _stats, centroids = cv2.connectedComponentsWithStats(
+                mask, connectivity=8,
+            )
+            for index in range(1, count):
+                cx, cy = centroids[index]
+                px = left + int(round((cx + (width - 1) / 2) / factor))
+                py = top + int(round((cy + (height - 1) / 2) / factor))
+                if not (400 <= px <= 1780 and 145 <= py <= 500):
+                    continue
+                row = min(max(int(round(cy)), 0),
+                          response.shape[0] - 1)
+                col = min(max(int(round(cx)), 0),
+                          response.shape[1] - 1)
+                candidates.append((float(response[row, col]), px, py))
+    candidates.sort(reverse=True)
+    found: list[tuple[int, int]] = []
+    for _score, x, y in candidates:
+        if any(abs(x - ux) <= 30 and abs(y - uy) <= 30 for ux, uy in found):
+            continue
+        found.append((x, y))
+    found.sort(key=lambda point: abs(point[0] - 960))
+    return found
+
+
+def _door_label_allows(cx: int, cy: int, words) -> bool:
+    """Reject an icon match when nearby OCR names an excluded door type."""
+    nearby = [
+        word for word in words
+        if abs(word.center[0] - cx) <= 70 and cy - 15 <= word.y <= cy + 90
+    ]
+    if not nearby:
+        return True
+    text = _clean("".join(word.text for word in nearby))
+    if any(marker in text for marker in _FOREIGN_DOOR_WORDS):
+        return False
+    return True
+
+
 def _door_targets(view: FrameView) -> list[tuple[int, int]]:
     """Find clearly labelled battle doors, sorted from nearest to screen centre."""
     found: list[tuple[int, int]] = []
+    search_words: list = []
     for box in (DOOR_SEARCH, DOOR_SEARCH_NARROW):
-        for word in view.locate(box, scale=view.door_scale):
+        words = view.locate(box, scale=view.door_scale)
+        if not search_words:
+            search_words = list(words)
+        for word in words:
             if word.text not in _DOOR_NAMES:
                 continue
             x, y = word.center
@@ -375,6 +467,14 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
                 found.append((x, y))
         if found:
             break
+    for x, y in _door_icon_targets(view):
+        # The label OCR finds the door first when it is readable; the icon
+        # fills the gap after the floating label has faded near the doorway.
+        if any(abs(x - ux) <= 40 for ux, _uy in found):
+            continue
+        if not _door_label_allows(x, y, search_words):
+            continue
+        found.append((x, y))
     found.sort(key=lambda point: abs(point[0] - 960))
     return found
 
