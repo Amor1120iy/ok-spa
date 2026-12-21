@@ -48,6 +48,7 @@ MAX_SETTLEMENT_PRESSES = 3
 MAX_EXIT_CLICKS = 3
 HOME_CONFIRM_FRAMES = 2
 TEAM_SETUP_TIMEOUT_SECONDS = 4.0
+TIER_MISMATCH_FRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,9 @@ class HotelEngine:
         self._team_tab_at = None
         self._team_apply_at = None
         self._team_apply_clicks = 0
+        self._tier_mismatch = None
+        self._tier_mismatch_frames = 0
+        self._tier_mismatch_room = None
 
     # ---- reporting -------------------------------------------------------
     def _info(self, label: str, message: str):
@@ -239,7 +243,7 @@ class HotelEngine:
                 if stop:
                     self._walk_stop_frame = frame
                     return ("stop", stop)
-                room, tier = room_evidence(view)
+                room, _tier = room_evidence(view, expected=self.expected_tier)
                 if room is None:
                     return ("lost", None)
                 if self.last_progress and room != self.last_progress:
@@ -258,7 +262,7 @@ class HotelEngine:
                     # Near the door the floating label disappears before the
                     # interaction prompt does.  That is expected: keep holding
                     # W until the room changes or the walk timeout expires.
-                    if target is not None and abs(target[0] - 960) > 90:
+                    if target is not None and door_direction(target[0])[0] != "w":
                         return ("lost", None)
                 if self.clock() >= end:
                     return None
@@ -402,7 +406,7 @@ class HotelEngine:
         if card is not None:
             return card
 
-        room, tier = room_evidence(view)
+        room, tier = room_evidence(view, expected=self.expected_tier)
         if room is not None:
             # After clicking Exit the settlement animation can still expose a
             # stale room HUD for a frame.  It must not be mistaken for a new
@@ -416,15 +420,32 @@ class HotelEngine:
                     "stop",
                     "当前在房间内，无法核实最高已解锁难度；请从旅馆大厅或登记页启动。",
                 )
+            if self._tier_mismatch_room != room:
+                self._tier_mismatch = None
+                self._tier_mismatch_frames = 0
+                self._tier_mismatch_room = room
             if tier != self.expected_tier:
                 if tier is not None:
+                    if tier == self._tier_mismatch:
+                        self._tier_mismatch_frames += 1
+                    else:
+                        self._tier_mismatch = tier
+                        self._tier_mismatch_frames = 1
+                    if self._tier_mismatch_frames < TIER_MISMATCH_FRAMES:
+                        self._known_wait = True
+                        return None
                     return HotelAction(
                         "stop",
                         f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
                     )
                 # Tier OCR can drop for a frame; only a positively confirmed
-                # target tier authorises door walking.
+                # target tier authorises door walking.  A transient misread is
+                # not enough to stop the run.
+                self._tier_mismatch = None
+                self._tier_mismatch_frames = 0
                 return None
+            self._tier_mismatch = None
+            self._tier_mismatch_frames = 0
             if self._room_start(view):
                 return HotelAction("battle", "开始旅馆简化战斗", key="f")
             if room[0] == room[1]:

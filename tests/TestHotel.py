@@ -236,11 +236,15 @@ class TestHotelVision(unittest.TestCase):
 
     def test_door_direction_tiers(self):
         self.assertEqual(vision.door_direction(960), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(1050), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(1051), ("right_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(990), ("w", "靠近战斗门"))
+        self.assertEqual(vision.door_direction(991), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1015), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1016), ("right_small", "对准战斗门"))
         self.assertEqual(vision.door_direction(1260), ("right_small", "对准战斗门"))
         self.assertEqual(vision.door_direction(1261), ("right", "对准战斗门"))
         self.assertEqual(vision.door_direction(659), ("left", "对准战斗门"))
+        self.assertEqual(vision.door_direction(905), ("left_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(904), ("left_small", "对准战斗门"))
         self.assertEqual(vision.door_direction(700), ("left_small", "对准战斗门"))
 
     def test_door_target_prefers_unambiguous_nearest(self):
@@ -263,6 +267,25 @@ class TestHotelVision(unittest.TestCase):
         partial = room_view(1, 3, "I")
         partial.texts[vision.ROOM_HUD_LINE] = "难度I"
         self.assertEqual(vision.room_evidence(partial), ((1, 3), None))
+
+    def test_room_evidence_votes_across_scales_when_hud_misreads_iii_as_ii(self):
+        class MisreadView(StubView):
+            def words(self, box, *, scale=None):
+                if tuple(box) == vision.ROOM_HUD:
+                    if scale == 3:
+                        return ("进度", "1/12", "150", "辉煌岁月层级 难度II")
+                    if scale == 2:
+                        return ("进度", "1/12", "150", "辉煌岁月层级 难度III")
+                return super().words(box, scale=scale)
+
+            def text(self, box, *, scale=None):
+                if tuple(box) == vision.ROOM_HUD_MID and scale == 2:
+                    return "难度Ⅲ"
+                return super().text(box, scale=scale)
+
+        view = MisreadView()
+        self.assertEqual(vision.room_evidence(view, expected="III"), ((1, 12), "III"))
+        self.assertEqual(vision.room_evidence(view), ((1, 12), "III"))
 
     def test_room_prompt_requires_explicit_text_and_remaining_rooms(self):
         view = room_view(1, 3)
@@ -706,6 +729,53 @@ class TestHotelEngine(unittest.TestCase):
         result = engine.run()
         self.assertIn("与目标难度 I 不符", result.message)
         self.assertEqual(session.actions, [])
+
+    def test_transient_tier_misread_does_not_stop_before_confirmation(self):
+        session = FakeSession()
+        calls = {"n": 0}
+
+        def reader(frame):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return room_view(1, 3, "II", doors=(960,))
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+        )
+        engine.expected_tier = "III"
+        engine.register_sent = True
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(session.actions, [])
+
+    def test_door_alignment_uses_fine_steps_before_walking(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if any(action == ("down", "w") for action in session.actions):
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+            turns = [action for action in session.actions if action[0] == "turn"]
+            if not turns:
+                return room_view(1, 3, "I", doors=(1015,))
+            if len(turns) == 1:
+                return room_view(1, 3, "I", doors=(995,))
+            return room_view(1, 3, "I", doors=(960,))
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [action[1] for action in session.actions if action[0] == "turn"],
+            ["right_fine", "right_fine"],
+        )
+        self.assertEqual(
+            [action for action in session.actions if action[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
 
     def test_conflicting_room_counter_stops(self):
         session = FakeSession()

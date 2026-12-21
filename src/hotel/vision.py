@@ -27,6 +27,9 @@ RECOMMENDED_TAB_BOX = (1680, 760, 1900, 870)
 RECOMMENDED_ACTIONS = (1060, 330, 1370, 780)
 REGISTER_BUTTON_CLICK = (1640, 989)
 TIER_MODES = ("lowest", "highest", "highest_minus_1")
+DOOR_ALIGN_PX = 30
+DOOR_FINE_PX = 55
+DOOR_SMALL_PX = 300
 
 # Page layout on the 1920x1080 reference frame.
 HEADER = (100, 29, 297, 98)
@@ -75,7 +78,8 @@ BATTLE_RESULT = (800, 200, 1120, 370)
 _CARD_TITLES = ("催化剂选择", "礼宾卡选择")
 _STOP_CHOICE_TITLES = ("纪念品选择", "催化剂重塑")
 
-_HARD_TIER = re.compile(r"辉煌岁月层级难度(III|IV|II|V)(?![IV])")
+_TIER_TEXT = re.compile(r"辉煌岁月层级难度(III|IV|II|V|I)(?![IV])")
+_BARE_TIER = re.compile(r"难度(III|IV|II|V|I)")
 _EASY = "辉煌岁月层级难度I"
 _PROGRESS = re.compile(r"(?:进度)?([1-9][0-9]*)/([1-9][0-9]*)")
 _DOOR_NAMES = ("战斗", "精英战斗")
@@ -388,29 +392,86 @@ def door_target(view: FrameView) -> tuple[int, int] | None:
     return targets[0]
 
 
-def room_evidence(view: FrameView) -> tuple[tuple[int, int] | None, str | None]:
-    """Read ``(current/total, difficulty)`` from the in-room HUD."""
+def _tier_from_ocr(text: str, *, allow_bare: bool = False) -> str | None:
+    """Return a complete tier from the HUD, not a truncated or extra glyph.
+
+    The narrow ``ROOM_HUD_MID`` crop contains only ``难度III``; allow that
+    single clean phrase there, but never accept a bare fragment from the wider
+    HUD crops (which can drop the leading words and misread a stray stroke).
+    """
+    cleaned = _clean(text)
+    match = _TIER_TEXT.search(cleaned)
+    if match:
+        return match.group(1)
+    if allow_bare:
+        bare = _BARE_TIER.fullmatch(cleaned)
+        if bare:
+            return bare.group(1)
+    return None
+
+
+def _choose_tier(
+    votes: dict[str, int],
+    non_hud: set[str],
+    expected: str | None,
+) -> str | None:
+    """Pick a tier only from agreeing samples, never a single misread glyph."""
+    if not votes:
+        return None
+    top_count = max(votes.values())
+    if (expected is not None
+            and votes.get(expected, 0) >= 2
+            and votes[expected] >= top_count
+            and (expected != "I" or expected in non_hud)):
+        return expected
+    ranked = sorted(votes.items(), key=lambda item: item[1], reverse=True)
+    best, count = ranked[0]
+    second = ranked[1][1] if len(ranked) > 1 else 0
+    if (count >= 2 and count > second
+            and (best != "I" or best in non_hud)):
+        return best
+    return None
+
+
+def room_evidence(
+    view: FrameView, expected: str | None = None,
+) -> tuple[tuple[int, int] | None, str | None]:
+    """Read ``(current/total, difficulty)`` from the in-room HUD.
+
+    The HUD tier is tiny and OCR regularly turns ``III`` into ``II`` or adds
+    an extra vertical stroke at one crop/scale.  Take agreeing readings from
+    the wide HUD, a second scale and the mid crop; only fall back to the
+    line/tight crops when those samples are inconclusive.  Tier ``I`` still
+    needs one of the non-HUD crops to agree.
+    """
     words = view.words(ROOM_HUD, scale=view.text_scale)
     progress = parse_progress(words)
     if progress is None:
         return None, None
-    wide = "".join(words)
-    match = _HARD_TIER.search(wide)
-    if match:
-        return progress, match.group(1)
-    line = view.text(ROOM_HUD_LINE, scale=view.text_scale)
-    match = _HARD_TIER.search(line)
-    if match:
-        return progress, match.group(1)
-    tight = view.text(ROOM_HUD_TIGHT, scale=view.text_scale)
-    match = _HARD_TIER.fullmatch(tight)
-    if match:
-        return progress, match.group(1)
-    if line == _EASY and (wide.endswith(_EASY) or (
-            wide.endswith(("辉煌岁月层级", "辉煌岁月层级难度"))
-            and view.text(ROOM_HUD_MID, scale=view.text_scale) == _EASY)):
-        return progress, "I"
-    return progress, None
+
+    votes: dict[str, int] = {}
+    non_hud: set[str] = set()
+
+    def add(text: str, *, from_hud: bool, allow_bare: bool = False):
+        tier = _tier_from_ocr(text, allow_bare=allow_bare)
+        if tier is None:
+            return
+        votes[tier] = votes.get(tier, 0) + 1
+        if not from_hud:
+            non_hud.add(tier)
+
+    add("".join(words), from_hud=True)
+    add("".join(view.words(ROOM_HUD, scale=2)), from_hud=True)
+    add(view.text(ROOM_HUD_MID, scale=2), from_hud=False, allow_bare=True)
+    tier = _choose_tier(votes, non_hud, expected)
+    if tier is not None:
+        return progress, tier
+
+    add("".join(view.words(ROOM_HUD, scale=4)), from_hud=True)
+    add(view.text(ROOM_HUD_LINE, scale=view.text_scale), from_hud=False)
+    add(view.text(ROOM_HUD_TIGHT, scale=view.text_scale), from_hud=False)
+    add(view.text(ROOM_HUD_MID, scale=4), from_hud=False, allow_bare=True)
+    return progress, _choose_tier(votes, non_hud, expected)
 
 
 def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
@@ -423,10 +484,12 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
 def door_direction(x: int) -> tuple[str, str]:
     """Return ``(turn command, label)`` for a door centre at ``x``."""
     offset = x - 960
-    if abs(offset) <= 90:
+    if abs(offset) <= DOOR_ALIGN_PX:
         return "w", "靠近战斗门"
     side = "left" if offset < 0 else "right"
-    if abs(offset) <= 300:
+    if abs(offset) <= DOOR_SMALL_PX:
+        if abs(offset) <= DOOR_FINE_PX:
+            return side + "_fine", "对准战斗门"
         return side + "_small", "对准战斗门"
     return side, "对准战斗门"
 
