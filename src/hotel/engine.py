@@ -30,10 +30,10 @@ from src.hotel.vision import (
 ROOM_WALK_SECONDS = 1.6
 WALK_POLL_SECONDS = 0.08
 ACTION_POLL_SECONDS = 0.12
-MAX_SEEK_TURNS = 8
 UNKNOWN_FRAME_LIMIT = 40
 UNSTABLE_FRAME_LIMIT = 20
 MAX_ACTIONS = 240
+SEEK_TURN = "right"
 CARD_SELECT_TIMEOUT_SECONDS = 3.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
 RETRY_SECONDS = 2.5
@@ -93,7 +93,6 @@ class HotelEngine:
         self.last_progress: tuple[int, int] | None = None
         self.rooms: list[tuple[int, int]] = []
         self.actions = 0
-        self.seeks = 0
         self._pending: HotelAction | None = None
         self._walk_stop_frame = None
         self._unknown = 0
@@ -168,8 +167,6 @@ class HotelEngine:
             if not action.key:
                 return self._stop("旅馆转向方向缺失，已停止")
             turn_view(self.task, self.session, self.guard, action.key, feature="旅馆")
-            if action.label == "寻找战斗门":
-                self.seeks += 1
         else:
             return self._stop("旅馆动作无法识别，已停止")
         now = self.clock()
@@ -197,7 +194,10 @@ class HotelEngine:
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
         self._pending_card_title = None
-        self.actions += 1
+        # Searching for a door must not consume the action budget: rooms may
+        # need more than a few full-width sweeps before a door label is seen.
+        if kind != "turn":
+            self.actions += 1
         self._pending = None
         self._info("旅馆阶段", action.label)
         self._log(action.label)
@@ -299,7 +299,6 @@ class HotelEngine:
         self.last_progress = room
         if not self.rooms or self.rooms[-1] != room:
             self.rooms.append(room)
-        self.seeks = 0
         self._info("旅馆房间", f"{room[0]}/{room[1]}")
         self._log(f"已确认房间 {room[0]}/{room[1]}")
         return True
@@ -430,12 +429,10 @@ class HotelEngine:
                 return None
             target = door_target(view)
             if target is None:
-                if self.seeks >= MAX_SEEK_TURNS:
-                    return HotelAction(
-                        "stop",
-                        "转向寻找战斗门超过上限，仍未识别到明确门标，已停止。",
-                    )
-                return HotelAction("turn", "寻找战斗门", key="right_small")
+                # Use the full-width sweep for a blind search.  The old
+                # 600px "small" step was too narrow in the hotel view and a
+                # search cap cut the rotation off before it could find a door.
+                return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
             key, label = door_direction(target[0])
             if key == "w":
                 return HotelAction("walk", label, key="w")
@@ -560,7 +557,7 @@ class HotelEngine:
                 self.register_sent = True
             elif action.label.startswith("选择难度"):
                 self.expected_tier = action.tier
-            if self.actions >= MAX_ACTIONS:
+            if action.kind != "turn" and self.actions >= MAX_ACTIONS:
                 return self._stop("旅馆操作次数达到上限，已停止。", frame)
             result = self._execute(action)
             if result is not None:

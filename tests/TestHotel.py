@@ -666,21 +666,25 @@ class TestHotelEngine(unittest.TestCase):
                 )
                 self.assertIn("未重复点击", result.message)
 
-    def test_unknown_doors_are_searched_a_bounded_number_of_times(self):
+    def test_unknown_doors_keep_turning_without_a_cap_or_action_budget_cost(self):
         session = FakeSession()
 
         def reader(frame):
-            return room_view(1, 3, "I", doors=())
+            turns = sum(1 for action in session.actions if action[0] == "turn")
+            if turns < 12:
+                return room_view(1, 3, "I", doors=())
+            return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
-        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+        with patch.object(hotel_engine, "MAX_ACTIONS", 1), \
+                patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("转向寻找战斗门超过上限", result.message)
+        self.assertIn("纪念品选择", result.message)
         turns = [a for a in session.actions if a[0] == "turn"]
-        self.assertEqual(len(turns), vision_hotel_max_seek_turns())
-        self.assertTrue(all(a == ("turn", "right_small") for a in turns))
-        self.assertEqual(result.actions, vision_hotel_max_seek_turns())
+        self.assertEqual(len(turns), 12)
+        self.assertTrue(all(a == ("turn", "right") for a in turns))
+        self.assertEqual(result.actions, 0)
 
     def test_starting_inside_room_without_known_highest_tier_stops(self):
         session = FakeSession()
@@ -716,7 +720,7 @@ class TestHotelEngine(unittest.TestCase):
             result = engine.run()
         self.assertFalse(result.ok)
         self.assertIn("与已确认进度不符", result.message)
-        self.assertEqual([a for a in session.actions if a[0] == "turn"], [("turn", "right_small")])
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [("turn", "right")])
 
     def test_special_page_stops_before_any_input_and_saves_frame(self):
         session = FakeSession()
@@ -1338,10 +1342,6 @@ class TestAutoHotelTask(unittest.TestCase):
             with self.assertRaises(TaskDisabledException):
                 task.run()
         session_cls.return_value.close.assert_called_once()
-
-
-def vision_hotel_max_seek_turns():
-    return hotel_engine.MAX_SEEK_TURNS
 
 
 if __name__ == "__main__":
