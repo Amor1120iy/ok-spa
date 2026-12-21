@@ -495,7 +495,18 @@ class TestHotelVision(unittest.TestCase):
 
     def _door_template_frame(self):
         path = Path(__file__).resolve().parents[1] / "ok_templates" / "36.png"
-        frame = cv2.imread(str(path))
+        if path.is_file():
+            frame = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+        else:
+            # ok_templates is gitignored. Exercise the same matching and OCR
+            # veto on clean checkouts without shipping a private full frame.
+            icon_path = path.parents[1] / "assets" / "hotel" / "door_battle.png"
+            icon = cv2.imdecode(np.fromfile(icon_path, np.uint8), cv2.IMREAD_COLOR)
+            self.assertIsNotNone(icon)
+            frame = np.full((1080, 1920, 3), 32, dtype=np.uint8)
+            height, width = icon.shape[:2]
+            x, y = 916 - width // 2, 348 - height // 2
+            frame[y:y + height, x:x + width] = icon
         self.assertIsNotNone(frame)
         self.assertEqual(frame.shape[:2], (1080, 1920))
         return frame
