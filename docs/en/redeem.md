@@ -24,7 +24,7 @@ SP777, mycode2026; ANOTHERCODE
 ## Before starting
 
 - Set the game to **Simplified Chinese** and keep the game window visible in a 16:9 aspect ratio.
-- Start **Auto Redeem Codes** manually from the task list. The task first presses `Esc` to return to a recognized screen, then clicks **Settings > Account > Redemption Code** in order. It can also continue from the main menu or an already open redemption screen.
+- Start **Auto Redeem Codes** manually from the task list. The task first presses `Esc` to return to a recognized screen, then clicks **Settings > Account** and finally clicks **前往** (Go) on the right side of the **兑换码** (Redemption Code) row. It can also continue from the main menu or an already open redemption screen.
 - The task uses real foreground keyboard and mouse input and moves the pointer. **Do not use the keyboard or mouse while it is running.** Other enabled tasks are paused by the framework for the duration and resume afterwards.
 
 ## What it does

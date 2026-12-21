@@ -29,6 +29,11 @@ REDEEM_ENTRY_TEMPLATE = "兑换码入口"
 MATCH_THRESHOLD = 0.8
 OCR_THRESHOLD = 0.5
 
+# Inside the matched 1920x1080 兑换码入口 row template (1824x85 at 50,858), the
+# right-side 前往 action label spans x=1557..1601, y=29..50. The blank middle
+# of the row is not clickable, so aim at the center of that action instead.
+REDEEM_ACTION_POINT = (1579 / 1824, 40 / 85)
+
 # Calibrated on the annotated 1920x1080 redemption dialog.
 INPUT_POINT = (0.5, 0.486)
 DIALOG_REGION = (0.24, 0.32, 0.76, 0.70)
@@ -127,6 +132,21 @@ class AutoRedeemCodeTask(ForegroundGuard, MyBaseTask):
         if not self._input_allowed():
             return False
         self.click_relative(*self._box_center(box, frame), after_sleep=0.45)
+        return True
+
+    @staticmethod
+    def _redeem_entry_point(box, frame):
+        """Relative point on the right-side 前往 action within a matched row."""
+        height, width = frame.shape[:2]
+        return (
+            (float(box.x) + float(box.width) * REDEEM_ACTION_POINT[0]) / float(width),
+            (float(box.y) + float(box.height) * REDEEM_ACTION_POINT[1]) / float(height),
+        )
+
+    def _click_redeem_entry(self, box, frame):
+        if not self._input_allowed():
+            return False
+        self.click_relative(*self._redeem_entry_point(box, frame), after_sleep=0.45)
         return True
 
     def _press_escape(self):
@@ -261,7 +281,7 @@ class AutoRedeemCodeTask(ForegroundGuard, MyBaseTask):
             if state == "redeem":
                 if redeem_clicks >= 2:
                     break
-                if not self._click_box(box, frame):
+                if not self._click_redeem_entry(box, frame):
                     return False
                 redeem_clicks += 1
                 state, frame, box, _ = self._wait_state({"dialog"}, 3.0)

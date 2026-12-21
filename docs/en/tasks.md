@@ -18,7 +18,7 @@ One-time tasks never start just because the app is open. Daily steps are started
 | [City Estate Income](estate.md) | Game main screen | Reads the forecast, balance, and cooldown of ordinary income. Previews by default; claiming is optional |
 | [Coffee Workshop](coffee.md) | Open world, main menu, or already inside the Coffee Workshop service screen | Navigates to the entrance and presses F to enter (or starts directly when already inside), serves customers, prepares drinks, and handles minigames in Daily, Fast, or Peak mode |
 | [Redvine Card Game](cardgame.md) | Open world, main menu, or already inside the Redvine Card Game screen | Navigates to the entrance (or starts directly and resumes progress when already inside), reads your hand, plays cards, discards, handles in-game shop trades, and settles. Reward claiming is off by default; enabling Claim Rewards costs 5 travel passes per claim |
-| [Auto Redeem Codes](redeem.md) | Any game screen; start it manually | Presses Esc back to a recognized screen, then follows Settings > Account > Redemption Code. Enters and submits each active online code, four built-in codes, and any custom codes, verifying the field text before confirming. See [Auto Redeem Codes details](redeem.md) |
+| [Auto Redeem Codes](redeem.md) | Any game screen; start it manually | Presses Esc back to a recognized screen, then follows Settings > Account and clicks 前往 (Go) on the Redemption Code row. Enters and submits each active online code, four built-in codes, and any custom codes, verifying the field text before confirming. See [Auto Redeem Codes details](redeem.md) |
 
 ## Combat Assistance {#combat-assistance}
 
@@ -55,11 +55,13 @@ In addition to combat assistance, the following tasks check the screen repeatedl
 
 Screen recognition in these tasks keeps the original templates and thresholds. A direct match is used unchanged when it succeeds. Only a failed direct match falls back to grayscale contour matching, which is more tolerant of darker, brighter, or slightly resized renders. The fallback does not edit template images or accept low-scoring results.
 
-### Auto Login
+### Auto Login {#auto-login}
 
 When the login title screen is visible, clicks `CLICK TO START` at the bottom to enter the game. It only handles that start click and does not replace account login, CAPTCHA, server selection, or game updates.
 
 The login screen is checked every second and the default click cooldown is 1 second; if the login screen is still visible after the first click, the next check clicks it again. A saved default 10-second cooldown is migrated to 1 second once on upgrade; you can still change it manually afterward. It clicks only when the game window is in the foreground, so keep the window displayed normally and in front.
+
+Besides the trigger task, **the game start sequence itself also handles the login screen**: whether the game was launched by ok-spa or is already connected and still showing the login title screen when a task is started, ok-spa recognizes and clicks `CLICK TO START` before the onetime task begins, then waits for the login screen to disappear. One-time tasks (including ok-spa started with a task by OK-Manager or another external launcher) therefore do not depend on the Auto Login trigger task being enabled. The start wait uses the `Match Threshold` and `Click Cooldown (s)` settings of the Auto Login task. For an already connected game this only happens when a task is explicitly started; opening ok-spa or toggling the run switch does not move focus because of it. A launch waits up to about 45 seconds for the login screen and continues the normal start if it does not appear.
 
 ### Auto Advance Story
 

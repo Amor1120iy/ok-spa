@@ -1208,6 +1208,30 @@ def _is_taskless_controller_start(controller):
             and getattr(controller, '_active_task', None) is None)
 
 
+def _handle_launch_login(controller, executor, wait_for_appear):
+    """Click through the game login screen before a task is started.
+
+    Returns True when the start was cancelled and must stop.
+    """
+    from src.launch_login import LOGIN_CANCELLED, handle_launch_login
+    from src.run_bar_phase import set_starting_phase
+    set_starting_phase('正在处理游戏登录界面')
+    try:
+        result = handle_launch_login(
+            executor,
+            controller=controller,
+            wait_for_appear=wait_for_appear,
+            allow_focus=not _is_taskless_controller_start(controller),
+        )
+    except Exception as e:
+        # A login helper failure must never prevent the game/task from starting.
+        logger.error(f'launch login unexpected error: {e}', e)
+        return False
+    finally:
+        set_starting_phase('')
+    return result == LOGIN_CANCELLED
+
+
 def install_game_launch(controller):
     """Route the app's normal Windows start action through the official launcher."""
     original_start_device = controller.start_device
@@ -1233,6 +1257,11 @@ def install_game_launch(controller):
             # forward. Only an explicitly requested task may change focus.
             if not taskless_start and is_game_running():
                 restore_game_window()
+                # The connected game may still be showing the login screen.
+                # Handle it before the onetime task takes over the executor
+                # (which would starve the Auto Login trigger task).
+                if _handle_launch_login(controller, getattr(og, 'executor', None), wait_for_appear=False):
+                    return False
             return original_start_device(initial_refresh_done=initial_refresh_done)
         with _cancellation_scope(controller):
             try:
@@ -1269,6 +1298,11 @@ def install_game_launch(controller):
             if not controller._wait_until_device_ready():
                 return False
             controller.resize_to_requested_size()
+            # The game may stop at the login screen ("CLICK TO START"). Handle
+            # it here, while the start sequence is still waiting and before a
+            # onetime task is enabled and starves the Auto Login trigger.
+            if _handle_launch_login(controller, getattr(og, 'executor', None), wait_for_appear=True):
+                return False
             communicate.starting_emulator.emit(True, None, 0)
             return True
 

@@ -234,14 +234,33 @@ class TestAutoRedeemCodeTask(unittest.TestCase):
         self.assertNotIn("online_source", report)
         task.log_warning.assert_called_once()
 
-    def test_goto_dialog_clicks_known_entry_and_waits_for_dialog(self):
+    def test_goto_dialog_clicks_right_redeem_action_and_waits_for_dialog(self):
         task = make_task()
-        entry = box("兑换码入口", 860, 500, 200, 50)
+        entry = box("兑换码入口", 50, 858, 1824, 85)
         task._observe_ui = Mock(return_value=("redeem", frame(), entry, []))
         task._wait_state = Mock(return_value=("dialog", frame(), None, []))
         self.assertTrue(task._goto_dialog())
-        task.click_relative.assert_called_once_with(960 / 1920, 525 / 1080, after_sleep=0.45)
+        task.click_relative.assert_called_once_with(1629 / 1920, 898 / 1080, after_sleep=0.45)
+        self.assertGreater(task.click_relative.call_args.args[0], 0.8)
         task.send_key.assert_not_called()
+
+    def test_redeem_entry_point_follows_matched_row_on_scaled_frame(self):
+        task = make_task()
+        entry = box("兑换码入口", 60, 1029.6, 2188.8, 102)
+        scaled_frame = np.zeros((1296, 2304, 3), dtype=np.uint8)
+        x, y = task._redeem_entry_point(entry, scaled_frame)
+        self.assertAlmostEqual(x, 1954.8 / 2304)
+        self.assertAlmostEqual(y, 1077.6 / 1296)
+
+    def test_redeem_entry_click_obeys_input_guard(self):
+        task = make_task()
+        entry = box("兑换码入口", 50, 858, 1824, 85)
+        task._observe_ui = Mock(return_value=("redeem", frame(), entry, []))
+        task._input_guard_check = Mock(
+            return_value=SimpleNamespace(ok=False, code="blocked", detail="not now")
+        )
+        self.assertFalse(task._goto_dialog())
+        task.click_relative.assert_not_called()
 
     def test_run_processes_every_code_and_reports_results(self):
         task = make_task()
