@@ -250,6 +250,24 @@ class ConfigAndStateTests(RunnerTestBase):
 
 
 class CampaignSafetyTests(RunnerTestBase):
+    def test_unreadable_balance_skips_without_claiming(self):
+        self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
+        self.assertEqual(self.new_runner(rewards=True, mode="single").run(), "single_done")
+        self.assertEqual(self.s.clicks, [(706.0, 989.0, 0.0)])
+        self.assertIsNone(CardGameRunner._stamina([L("20/300", 1600, 80), L("2/300", 1600, 80)]))
+
+    def test_stuck_continue_retries_only_once(self):
+        self.s.set_page([L("点击空白处继续", *FIX["继续"])])
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            self.new_runner().run()
+        self.assertEqual(len(self.s.clicks), 2)
+
+    def test_settlement_is_not_repeated(self):
+        self.s.set_page([L("红藤尽头"), L("结算", *FIX["结算"])])
+        with self.assertRaisesRegex(CardGameExit, "过场未确认"):
+            self.new_runner().run()
+        self.assertEqual(len(self.s.clicks), 1)
+
     def test_rewards_false_skips_claim_and_single_ends_after_skip(self):
         self.s.set_page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
         r = self.new_runner(rewards=False, mode="single")
@@ -262,7 +280,7 @@ class CampaignSafetyTests(RunnerTestBase):
 
     def test_rewards_true_claims_once_then_single_returns_after_settlement(self):
         after_claim = page([L("重新挑战", 700, 900), L("退出", 900, 900)])
-        reward_page = page([L("领取奖励", 840, 760), L("跳过", 706, 989)])
+        reward_page = page([L("领取奖励", 840, 760), L("跳过", 706, 989), L("5/300", 1600, 80)])
         reward_page["on_click"] = click_transition(after_claim, expected=(840.0, 760.0))
         self.s.set_page(reward_page)
         r = self.new_runner(rewards=True, mode="single")

@@ -288,6 +288,7 @@ class CardGameRunner:
         # so an adaptive wait does not pay for the same frame twice.
         self._next_lines = None
         self._last_lines = []
+        self._unconfirmed = None
         self._click_count = 0
         self._transient_failures = 0
         self.st = self._load_state()
@@ -667,22 +668,37 @@ class CardGameRunner:
 
     def _campaign_click(self, x, y, wait=4):
         before = self._last_lines
+        control = self._control_at(before, x, y)
+        label = control[3] if control else None
+        attempts = 1
+        if self._unconfirmed:
+            px, py, old_label, count = self._unconfirmed
+            if abs(px - x) <= 30 and abs(py - y) <= 30:
+                # Only retry navigation after the outer loop independently
+                # identifies the same control. Never repeat a spending action.
+                safe = label in ("挑战", "开始竞秘", "点击空白处继续", "点击任意处继续")
+                if not safe or label != old_label or count >= 2:
+                    raise _Stop("过场未确认，停止重复点击")
+                attempts += count
+        self._unconfirmed = (x, y, label, attempts)
         self._click(x, y, 0.0)
         # Keep the original timeout budget.  On a normal transition two
         # consecutive frames without the old control return much sooner;
         # loading pages, slow transitions and unreadable labels still get the
         # full conservative wait.
-        self._wait_control_gone(before, x, y, wait * 0.55)
+        if self._wait_control_gone(before, x, y, wait * 0.55):
+            self._unconfirmed = None
 
     @staticmethod
     def _stamina(ls):
+        readings = set()
         for item in ls:
             if item.get("cx", 0) < 1480 or item.get("cy", 9999) > 130:
                 continue
             match = re.search(r"(?<!\d)(\d{1,3})[/／]300(?!\d)", str(item.get("t", "")).replace(" ", ""))
             if match and int(match[1]) <= 300:
-                return int(match[1])
-        return None
+                readings.add(int(match[1]))
+        return readings.pop() if len(readings) == 1 else None
 
     def _switch_character(self):
         """Advance past every 3/3 character; return switched/all_cleared."""
@@ -733,7 +749,7 @@ class CardGameRunner:
             if lost:
                 state["last"] = "loss"
             energy = self._stamina(ls)
-            if self.rewards and not state["tried"] and (energy is None or energy >= 5):
+            if self.rewards and not state["tried"] and energy is not None and energy >= 5:
                 state["tried"] = True
                 self._log("尝试领取奖励，行程", energy)
                 self._campaign_click(reward["cx"], reward["cy"], 5)
