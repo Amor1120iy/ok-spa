@@ -594,7 +594,12 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
     """Require the room counter and the explicit next-room prompt on one frame."""
     if not progress or progress[0] >= progress[1]:
         return False
-    return view.text(ROOM_PROMPT, scale=view.text_scale) == "选择一扇门进入下一房间"
+    text = _clean(view.text(ROOM_PROMPT, scale=view.text_scale))
+    # Nearby shop signs can be merged into this OCR line while the camera
+    # turns.  Keep the distinctive phrase instead of requiring the whole line
+    # to equal the exact prompt; one-character OCR slips such as 房闸 must not
+    # turn a cleared room into an unknown frame either.
+    return "选择一扇门进入下一房" in text
 
 
 def door_direction(x: int) -> tuple[str, str]:

@@ -312,6 +312,10 @@ class TestHotelVision(unittest.TestCase):
         self.assertFalse(vision.room_prompt(view, None))
         view.texts[vision.ROOM_PROMPT] = "选择一扇门"
         self.assertFalse(vision.room_prompt(view, (1, 3)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房闸商店"
+        self.assertTrue(vision.room_prompt(view, (1, 3)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房间 商店"
+        self.assertTrue(vision.room_prompt(view, (1, 3)))
 
     def test_registration_selects_lowest_and_confirms_when_ready(self):
         view = registration_view(selected="II")
