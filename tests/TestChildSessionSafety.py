@@ -29,6 +29,37 @@ def _snapshot(**overrides):
 
 
 class TestSafetyDecision(unittest.TestCase):
+    def test_probe_matches_framework_for_game_dialog_overlay_and_unrelated_window(self):
+        from ok.child_session.agent_input import Input
+
+        window = types.SimpleNamespace(hwnd=10, game_windows=lambda: {10, 30})
+        processes = {10: 123, 20: 123, 30: 456, 40: 456}
+        gui = types.SimpleNamespace(
+            IsWindow=lambda _: True, IsWindowVisible=lambda _: True, IsIconic=lambda _: False,
+            GetClientRect=lambda _: (0, 0, 1920, 1080), GetWindowText=lambda _: '',
+            GetClassName=lambda _: '', GetAncestor=lambda h, _: h,
+        )
+        proc = types.SimpleNamespace(GetWindowThreadProcessId=lambda h: (1, processes[h]))
+        with (patch.dict(sys.modules, win32gui=gui, win32process=proc),
+              patch.object(safety, '_process_session', return_value=2),
+              patch.object(safety, '_current_session', return_value=2),
+              patch.object(safety, '_is_elevated', return_value=False),
+              patch.object(safety, 'pressed_virtual_keys', return_value=[])):
+            # Only exercise the framework predicate, never construct OS input controllers.
+            agent_input = Input.__new__(Input)
+            agent_input.window = window
+            for hwnd, allowed in ((10, True), (20, True), (30, True), (40, False), (0, False)):
+                with self.subTest(hwnd=hwnd):
+                    gui.GetForegroundWindow = lambda: hwnd
+                    probe = safety.read_probe(window)
+                    self.assertEqual(agent_input._is_game(hwnd, window.hwnd), allowed)
+                    self.assertEqual(probe['foreground_is_game'], allowed)
+                    self.assertEqual(safety.decide_input('click', probe).allowed, allowed)
+            # Unknown owner IDs are never evidence that two windows belong together.
+            gui.GetForegroundWindow = lambda: 40
+            processes[10] = processes[40] = 0
+            self.assertFalse(safety.read_probe(window)['foreground_is_game'])
+
     def test_allows_click_on_visible_foreground_window(self):
         decision = safety.decide_input("click", _snapshot())
         self.assertTrue(decision.allowed)
