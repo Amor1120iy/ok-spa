@@ -1664,3 +1664,27 @@ msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确�
 
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "领奖次数上限必须是 0 至 99 的整数。"
+
+msgid "Training Goal Mode"
+msgstr "培养目标模式"
+
+msgid "Training Goals"
+msgstr "培养目标"
+
+msgid "Training Inventory Snapshot"
+msgstr "培养材料库存快照"
+
+msgid "Training Weekly Remaining"
+msgstr "周本剩余次数"
+
+msgid "Estimate ordinary runs from material gaps. Auto uses single claims in goal mode. Weekly runs are preview only. Recheck the inventory before each run. The queue enforces the reserve, receipt verification and pending charges."
+msgstr "按材料缺口估算普通历练场数。目标模式下自动倍率按单倍领取，周本仅供预览。每次运行前请核对库存。队列执行预留精力、回执和待核记录检查。"
+
+msgid "Enter one material=amount per line. Append @dungeon to pin a dungeon. Use at most 12 distinct materials. Blank lines and lines starting with # are ignored."
+msgstr "每行填写「材料=数量」，可追加 @副本 指定副本。最多填写 12 种不同材料，忽略空行和以 # 开头的行。"
+
+msgid "Enter one material=amount per line, including zero counts. A blank snapshot in standalone training only scans the open bag. Review counts manually before running. Daily training needs a snapshot."
+msgstr "逐行填写「材料=数量」，没有的材料填 0。独立历练留空时只读当前背包页，核对后手动填入再执行。日常任务必须先填写库存。"
+
+msgid "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
+msgstr "两个周本本周的剩余次数（0–3）。没核对周本页面就留空：留空时培养目标不规划任何周本。"

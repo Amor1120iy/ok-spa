@@ -24,7 +24,7 @@ from src.daily_plan import (
 from src.daily_plan_panel import DailyPlanPanel, DailyOverviewRow, Separator, _tr
 from src.daily_training_panel import DailyTrainingOptions
 from src.task_icons import task_icon
-from src import training_options, training_queue
+from src import training_goals, training_inventory, training_options, training_queue
 from src.ui_polish import _confirm_dialog, config_has_changes
 
 
@@ -62,6 +62,7 @@ def _default_display_config() -> dict:
     })
     config.update(training_options.TRAINING_DEFAULTS)
     config.update(training_queue.TRAINING_QUEUE_DEFAULTS)
+    config.update(training_goals.TRAINING_GOAL_DEFAULTS)
     for category in training_options.SUPPORTED_CATEGORIES:
         config[category] = training_options.CHOOSE
     return config
@@ -317,6 +318,12 @@ class DailyTasksPage(CustomTab):
         if (config.get("Read Only (No Claim)", True)
                 or not config.get("Run Auto Training", False)):
             return False
+        if training_goals.enabled(config):
+            try:
+                return not training_goals.configured_plan(config).runnable
+            except (training_goals.GoalError, training_goals.CatalogueError,
+                    training_inventory.InventoryError):
+                return True
         if training_queue.enabled(config):
             try:
                 return not training_queue.read(config)
@@ -450,7 +457,10 @@ class DailyTasksPage(CustomTab):
             run_tip = _tr("只读预览只核对城市地产，不领取奖励，也不执行历练。",
                           "Read-only preview checks City Estate only; no rewards or training.")
         elif self._training_selection_missing(task):
-            if self._plan is not None and training_queue.enabled(self._plan.config):
+            if self._plan is not None and training_goals.enabled(self._plan.config):
+                run_tip = _tr("培养目标没有可执行的普通历练计划，请检查目标、库存与掉落表。",
+                              "No runnable goal plan. Check goals, inventory and drop data.")
+            elif self._plan is not None and training_queue.enabled(self._plan.config):
                 run_tip = _tr(
                     "已启用历练队列，但队列为空或条目无效。请打开「编辑队列…」添加有效条目。",
                     "The training queue is on but empty or invalid. Open Edit queue and "

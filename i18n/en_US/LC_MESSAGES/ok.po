@@ -1883,3 +1883,27 @@ msgstr "Maximum claims per run (0–99). Zero disables claims. Review uncertain 
 
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "Reward Claim Limit must be an integer from 0 to 99."
+
+msgid "Training Goal Mode"
+msgstr "Training Goal Mode"
+
+msgid "Training Goals"
+msgstr "Training Goals"
+
+msgid "Training Inventory Snapshot"
+msgstr "Training Inventory Snapshot"
+
+msgid "Training Weekly Remaining"
+msgstr "Training Weekly Remaining"
+
+msgid "Estimate ordinary runs from material gaps. Auto uses single claims in goal mode. Weekly runs are preview only. Recheck the inventory before each run. The queue enforces the reserve, receipt verification and pending charges."
+msgstr "Estimate ordinary runs from material gaps. Auto uses single claims in goal mode. Weekly runs are preview only. Recheck the inventory before each run. The queue enforces the reserve, receipt verification and pending charges."
+
+msgid "Enter one material=amount per line. Append @dungeon to pin a dungeon. Use at most 12 distinct materials. Blank lines and lines starting with # are ignored."
+msgstr "Enter one material=amount per line. Append @dungeon to pin a dungeon. Use at most 12 distinct materials. Blank lines and lines starting with # are ignored."
+
+msgid "Enter one material=amount per line, including zero counts. A blank snapshot in standalone training only scans the open bag. Review counts manually before running. Daily training needs a snapshot."
+msgstr "Enter one material=amount per line, including zero counts. A blank snapshot in standalone training only scans the open bag. Review counts manually before running. Daily training needs a snapshot."
+
+msgid "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
+msgstr "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
