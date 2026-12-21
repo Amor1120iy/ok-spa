@@ -237,27 +237,31 @@ class TestHotelVision(unittest.TestCase):
         self.assertIsNone(vision.target_tier("other", "IV"))
 
     def test_door_direction_tiers(self):
-        self.assertEqual(vision.door_direction(960), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(990), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(991), ("right_fine", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1015), ("right_fine", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1016), ("right_small", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1260), ("right_small", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1261), ("right", "对准战斗门"))
-        self.assertEqual(vision.door_direction(659), ("left", "对准战斗门"))
-        self.assertEqual(vision.door_direction(905), ("left_fine", "对准战斗门"))
-        self.assertEqual(vision.door_direction(904), ("left_small", "对准战斗门"))
-        self.assertEqual(vision.door_direction(700), ("left_small", "对准战斗门"))
+        self.assertEqual(vision.DOOR_AIM_X, 900)
+        self.assertEqual(vision.door_direction(900), ("w", "靠近战斗门"))
+        self.assertEqual(vision.door_direction(930), ("w", "靠近战斗门"))
+        self.assertEqual(vision.door_direction(931), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(955), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(956), ("right_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1200), ("right_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1201), ("right", "对准战斗门"))
+        self.assertEqual(vision.door_direction(599), ("left", "对准战斗门"))
+        self.assertEqual(vision.door_direction(845), ("left_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(844), ("left_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(640), ("left_small", "对准战斗门"))
+        # The old screen-centre aim now intentionally sits left of the badge,
+        # so a door at 960 is nudged toward the left-biased aim point.
+        self.assertEqual(vision.door_direction(960), ("right_small", "对准战斗门"))
 
     def test_door_target_prefers_unambiguous_nearest(self):
         view = StubView(locs={vision.DOOR_SEARCH: (
-            OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 120
-            OcrWord("精英战斗", 1135, 300, 90, 30),  # centre 1180, offset 220
+            OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 60
+            OcrWord("精英战斗", 1135, 300, 90, 30),  # centre 1180, offset 280
         )})
         self.assertEqual(vision.door_target(view), (840, 315))
         ambiguous = StubView(locs={vision.DOOR_SEARCH: (
-            OcrWord("战斗", 860, 300, 80, 30),       # centre 900, offset 60
-            OcrWord("战斗", 970, 300, 80, 30),       # centre 1010, offset 50
+            OcrWord("战斗", 830, 300, 80, 30),       # centre 870, offset 30
+            OcrWord("战斗", 890, 300, 80, 30),       # centre 930, offset 30
         )})
         self.assertIsNone(vision.door_target(ambiguous))
 
@@ -608,13 +612,13 @@ class TestHotelEngine(unittest.TestCase):
             ups = sum(1 for a in session.actions if a == ("up", "w"))
             turns = sum(1 for a in session.actions if a[0] == "turn")
             if downs == 0:
-                return room_view(1, 3, "I", doors=(940,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             if downs == 1:
                 if ups == 0:
-                    return room_view(2, 3, "I", doors=(1250,))
+                    return room_view(2, 3, "I", doors=(1190,))
                 if turns == 0:
-                    return room_view(2, 3, "I", doors=(1250,))
-                return room_view(2, 3, "I", doors=(960,))
+                    return room_view(2, 3, "I", doors=(1190,))
+                return room_view(2, 3, "I", doors=(vision.DOOR_AIM_X,))
             return room_view(3, 3, "I", prompt=False, start=True)
 
         combat = Mock()
@@ -801,7 +805,7 @@ class TestHotelEngine(unittest.TestCase):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="highest",
-            reader=lambda frame: room_view(1, 3, "III", doors=(960,)),
+            reader=lambda frame: room_view(1, 3, "III", doors=(vision.DOOR_AIM_X,)),
         )
         result = engine.run()
         self.assertFalse(result.ok)
@@ -812,7 +816,7 @@ class TestHotelEngine(unittest.TestCase):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="lowest",
-            reader=lambda frame: room_view(1, 3, "II", doors=(960,)),
+            reader=lambda frame: room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,)),
         )
         result = engine.run()
         self.assertIn("与目标难度 I 不符", result.message)
@@ -825,7 +829,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             calls["n"] += 1
             if calls["n"] <= 2:
-                return room_view(1, 3, "II", doors=(960,))
+                return room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,))
             return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(
@@ -846,10 +850,10 @@ class TestHotelEngine(unittest.TestCase):
                 return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
             turns = [action for action in session.actions if action[0] == "turn"]
             if not turns:
-                return room_view(1, 3, "I", doors=(1015,))
+                return room_view(1, 3, "I", doors=(955,))
             if len(turns) == 1:
-                return room_view(1, 3, "I", doors=(995,))
-            return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(935,))
+            return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
@@ -920,7 +924,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             counter["n"] += 1
             if counter["n"] <= 2:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             return StubView(texts={})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
@@ -939,7 +943,7 @@ class TestHotelEngine(unittest.TestCase):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             ups = sum(1 for a in session.actions if a == ("up", "w"))
             if downs == 0:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             if downs > ups:
                 if held_since["at"] is None:
                     held_since["at"] = session.time
@@ -971,7 +975,7 @@ class TestHotelEngine(unittest.TestCase):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             ups = sum(1 for a in session.actions if a == ("up", "w"))
             if downs == 0:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             if downs > ups:
                 if held_since["at"] is None:
                     held_since["at"] = session.time
@@ -1000,7 +1004,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             if downs == 0:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             if downs == 1:
                 return room_view(1, 3, "I", doors=(), prompt=False)
             if second_hold_since["at"] is None:
@@ -1038,7 +1042,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             if downs == 0:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             return room_view(1, 3, "I", doors=(), prompt=False)
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
@@ -1058,7 +1062,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             counter["n"] += 1
             if counter["n"] <= 2:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
@@ -1240,7 +1244,7 @@ class TestHotelEngine(unittest.TestCase):
                 return settlement_page_view()
             if noise["left"] > 0:
                 noise["left"] -= 1
-                return room_view(2, 1, "I", doors=(960,))
+                return room_view(2, 1, "I", doors=(vision.DOOR_AIM_X,))
             return home_view()
 
         engine = HotelEngine(

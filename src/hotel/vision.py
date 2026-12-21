@@ -29,6 +29,12 @@ RECOMMENDED_TAB_BOX = (1680, 760, 1900, 870)
 RECOMMENDED_ACTIONS = (1060, 330, 1370, 780)
 REGISTER_BUTTON_CLICK = (1640, 989)
 TIER_MODES = ("lowest", "highest", "highest_minus_1")
+# The floating door badge sits slightly to the right of the actual entrance.
+# Align the badge left of the screen centre so that holding W carries the
+# character into the doorway rather than stopping at its left edge.
+DOOR_SCREEN_CENTER_X = 960
+DOOR_AIM_OFFSET = -60
+DOOR_AIM_X = DOOR_SCREEN_CENTER_X + DOOR_AIM_OFFSET
 DOOR_ALIGN_PX = 30
 DOOR_FINE_PX = 55
 DOOR_SMALL_PX = 300
@@ -429,7 +435,7 @@ def _door_icon_targets(view: FrameView) -> list[tuple[int, int]]:
         if any(abs(x - ux) <= 30 and abs(y - uy) <= 30 for ux, uy in found):
             continue
         found.append((x, y))
-    found.sort(key=lambda point: abs(point[0] - 960))
+    found.sort(key=lambda point: abs(point[0] - DOOR_AIM_X))
     return found
 
 
@@ -475,7 +481,7 @@ def _door_targets(view: FrameView) -> list[tuple[int, int]]:
         if not _door_label_allows(x, y, search_words):
             continue
         found.append((x, y))
-    found.sort(key=lambda point: abs(point[0] - 960))
+    found.sort(key=lambda point: abs(point[0] - DOOR_AIM_X))
     return found
 
 
@@ -487,7 +493,8 @@ def door_target(view: FrameView) -> tuple[int, int] | None:
     if len(targets) > 1:
         # Two doors at nearly the same distance are ambiguous; never pick one
         # by OCR ordering.
-        if abs(targets[1][0] - 960) - abs(targets[0][0] - 960) < 60:
+        if (abs(targets[1][0] - DOOR_AIM_X)
+                - abs(targets[0][0] - DOOR_AIM_X) < 60):
             return None
     return targets[0]
 
@@ -582,8 +589,12 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
 
 
 def door_direction(x: int) -> tuple[str, str]:
-    """Return ``(turn command, label)`` for a door centre at ``x``."""
-    offset = x - 960
+    """Return ``(turn command, label)`` for a door centre at ``x``.
+
+    The aim point is left of the screen centre so walking forward enters the
+    doorway instead of hugging its left side.
+    """
+    offset = x - DOOR_AIM_X
     if abs(offset) <= DOOR_ALIGN_PX:
         return "w", "靠近战斗门"
     side = "left" if offset < 0 else "right"
