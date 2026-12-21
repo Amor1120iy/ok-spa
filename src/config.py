@@ -125,6 +125,7 @@ config = {
     'custom_tabs': [
         ['src.daily_tasks_page', 'DailyTasksPage'],
         ['src.run_stats_page', 'RunStatsPage'],
+        ['src.accounts_page', 'AccountsPage'],
         ['src.keybindings_page', 'KeybindingsPage'],
     ],
     'onetime_tasks': [
