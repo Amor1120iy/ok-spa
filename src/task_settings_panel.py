@@ -319,6 +319,39 @@ TASK_SETTINGS: dict[str, dict] = {
         "note_zh": "识别到需要化解的战斗提示后，在该区域内自动点击。",
         "note_en": "Automatically clicks inside the search region when a combat prompt requiring a resolve action appears.",
     },
+    "TaskProfileTask": {
+        "summary_zh": "实验功能。按顺序运行已有任务，沿用各任务的领奖和消耗设置。",
+        "summary_en": "Experimental. Runs tasks in order with their current reward and spending settings.",
+        "fields": (
+            _field(
+                "Selected Profile", "选择方案", "Active plan", kind="enum",
+                tip_zh="选择要执行或恢复的方案。",
+                tip_en="The plan to start or resume.",
+                options=(("A", "方案 A", "Plan A"), ("B", "方案 B", "Plan B")),
+            ),
+            _field(
+                "Plan A", "方案 A 顺序", "Plan A sequence", kind="text",
+                tip_zh="用英文逗号分隔方案 A 的任务名，如 estate,daily。",
+                tip_en="Comma-separated task names for plan A, for example estate,daily.",
+            ),
+            _field(
+                "Plan B", "方案 B 顺序", "Plan B sequence", kind="text",
+                tip_zh="用英文逗号分隔方案 B 的任务名，如 training,redvine。",
+                tip_en="Comma-separated task names for plan B, for example training,redvine.",
+            ),
+            _field(
+                "Profile Action", "方案操作", "Run action", kind="enum",
+                tip_zh="确认并跳过仅用于已手动核对结果的中断步骤。",
+                tip_en="Confirm and skip only after manually checking the interrupted step.",
+                options=(
+                    ("Off", "关闭", "Off"), ("Start", "开始", "Start"), ("Resume", "继续", "Resume"),
+                    ("Confirm and Skip", "确认并跳过", "Confirm and skip"),
+                ),
+            ),
+        ),
+        "note_zh": "支持 estate、daily、training，redvine 或 coffee 只能放在最后。",
+        "note_en": "Use estate, daily or training, optionally ending with redvine or coffee.",
+    },
     "AutoSkipStoryTask": {
         "summary_zh": "自动推进剧情对话；开启「跳过剧情」后改为跳过已遇到的剧情。",
         "summary_en": "Advances story dialogue automatically; enable “Skip story” to skip scenes you encounter instead.",
