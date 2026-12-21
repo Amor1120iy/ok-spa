@@ -88,6 +88,13 @@ _LOCK_BUTTON_OPTIONS = (
     ("right", "右键", "Right"),
 )
 
+_CLAIM_LIMIT = _field(
+    "Reward Claim Limit", "单次领奖上限", "Claims per run", kind="int",
+    minimum=0, maximum=99, step=1, decimals=0,
+    tip_zh="每次任务最多领奖的次数，设为 0 时不领奖。",
+    tip_en="Maximum reward claims per run, with zero disabling claims.",
+)
+
 _COFFEE_MODE_OPTIONS = (
     ("Daily", "日常模式", "Daily"),
     ("Fast", "快速模式", "Fast"),
@@ -147,9 +154,10 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="自动领取红藤卡牌奖励。",
                 tip_en="Automatically claims Redvine card rewards.",
             ),
+            _CLAIM_LIMIT,
         ),
-        "note_zh": "每领取一次奖励消耗 5 行程。",
-        "note_en": "Each reward claim consumes 5 travel passes.",
+        "note_zh": "开启领奖且上限大于零时，每次消耗 5 行程。",
+        "note_en": "Enable claiming and set a positive limit to spend 5 travel passes per claim.",
     },
     "AutoCoffeeTask": {
         "summary_zh": "自动经营咖啡工坊，按所选模式完成营业、结算并领取奖励。",
@@ -160,9 +168,10 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="咖啡工坊的经营模式。",
                 tip_en="Coffee Workshop operating mode.",
             ),
+            _CLAIM_LIMIT,
         ),
-        "note_zh": "启动后会实际营业、结算并领取奖励，但不会购买或补充体力。",
-        "note_en": "Starting the task really runs the shop, settles sales, and claims rewards. It never buys or restores stamina.",
+        "note_zh": "启动后会实际营业，领奖次数上限为零时停在领奖前。",
+        "note_en": "Running the shop consumes service opportunities. A zero claim limit stops before collecting rewards.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",
