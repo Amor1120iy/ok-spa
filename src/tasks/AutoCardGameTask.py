@@ -121,9 +121,18 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             message = f"Card Game run finished ({status})."
         if budget.limit:
             message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
+        self.record_settled(budget.confirmed, "activity_reward")
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(
             self, "task_outcome", outcome=str(status), result=True, rewards=rewards,
         )
         return True
+
+    def run_scope(self):
+        """Statistics group the card campaign as one scope."""
+
+        return "campaign"
+
+    def run_mode(self):
+        return "campaign"

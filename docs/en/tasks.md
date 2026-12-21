@@ -88,3 +88,11 @@ Once you enter the clue collection screen, recognizes the clue icons currently v
 - **Adjust the pace between clue clicks.** `Clue Click Interval (s)` (default 1 second) sets how long the task waits after clicking one clue before it may click the next clue. `Click Cooldown (s)` remains the shared minimum cooldown for all automatic clicks, and both apply. The interval only paces clue-to-clue clicks; the final "End Observation" click still follows only the shared click cooldown.
 
 See each task page for its detailed flow, stop conditions, and recovery steps.
+
+## Run stats {#run-stats}
+
+The sidebar **Run Stats** page only reads the local log `reports/run_stats/runs.json`. It never starts a task, never claims a reward, never spends anything and never changes game state. Each one-time task run (Auto Training, Hilbert Hotel, Coffee Workshop, Redvine Card Game and similar) appends one summary: task name, scope (the training `Category/Dungeon`, the hotel target difficulty, the Coffee Workshop mode, the card game `campaign`), start and end time, result, how many reward claims were settled, and the known consumption and income. A run that stops or fails keeps the part it already finished and is recorded as stopped or failed; each poll of a trigger task is not recorded.
+
+The page groups rows by task and scope and totals the run count, completed/failed/stopped counts, average duration, settled claims, consumption and income. A value the run could not observe (for example, a run that never read the exact stamina spent) shows as —, and a total turns unknown as soon as any of its rows is unknown, so nothing is estimated or extrapolated.
+
+**Export CSV** writes the individual rows to `reports/run_stats/runs-<time>.csv`. The export contains only the fields above: no account, UID, recognised text, personal paths or screenshots. Recording is best-effort: an unwritable folder, a corrupt file or a failed write never affects the task itself and never touches Auto Training's pending-charge ledger, and a damaged `runs.json` is kept as `runs.corrupt-<time>.json` beside it before recording starts over.
