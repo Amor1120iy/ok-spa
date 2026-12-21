@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -435,6 +436,58 @@ class TestPendingReviewUi(unittest.TestCase):
             dialog._on_archive(record["id"], "ignored")
         confirm.assert_not_called()
         self.assertEqual(len(ledger.snapshot().pending), 1)
+
+    def test_trigger_polling_does_not_lock_archive(self):
+        from src.pending_review_ui import PendingReviewDialog, _executor_running
+
+        trigger = SimpleNamespace(running=True)
+        for current in (trigger, None):
+            executor = SimpleNamespace(current_task=current, trigger_tasks=[trigger],
+                                       onetime_tasks=[])
+            with self.subTest(current=current), patch("ok.og.executor", executor):
+                self.assertFalse(_executor_running())
+        executor = SimpleNamespace(current_task=trigger, trigger_tasks=[trigger],
+                                   onetime_tasks=[])
+        with patch("ok.og.executor", executor):
+            ledger = PendingChargeLedger()
+            record = self.make_pending(ledger)
+            dialog = PendingReviewDialog(ledger=ledger)
+            self.addCleanup(dialog.deleteLater)
+            button = dialog.archive_buttons[record["id"]]
+            self.assertTrue(button.isEnabled())
+            with patch("src.pending_review_ui._confirm_dialog", return_value=True):
+                dialog._on_archive(record["id"], "游戏内已核对")
+            self.assertEqual(ledger.snapshot().pending, ())
+
+    def test_one_time_and_mcp_tasks_still_lock_archive(self):
+        from src.pending_review_ui import _executor_running
+
+        trigger = SimpleNamespace(running=True)
+        onetime = SimpleNamespace(running=True)
+        for executor in (
+            SimpleNamespace(current_task=trigger, trigger_tasks=[trigger],
+                            onetime_tasks=[onetime]),
+            SimpleNamespace(current_task=SimpleNamespace(running=True),
+                            trigger_tasks=[trigger], onetime_tasks=[]),
+        ):
+            with self.subTest(executor=executor), patch("ok.og.executor", executor):
+                self.assertTrue(_executor_running())
+
+    def test_missing_or_broken_executor_state_fails_closed(self):
+        from src.pending_review_ui import _executor_running
+
+        with patch("ok.og.executor", None):
+            self.assertFalse(_executor_running())
+        with patch("ok.og.executor", SimpleNamespace()):
+            self.assertFalse(_executor_running())
+
+        class BrokenExecutor:
+            @property
+            def trigger_tasks(self):
+                raise RuntimeError("executor state unavailable")
+
+        with patch("ok.og.executor", BrokenExecutor()):
+            self.assertTrue(_executor_running())
 
     def test_dialog_shows_corrupt_ledger_without_archive_buttons(self):
         from PySide6.QtWidgets import QLabel

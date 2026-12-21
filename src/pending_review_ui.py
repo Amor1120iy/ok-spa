@@ -176,20 +176,28 @@ def archived_lines(record: dict) -> list[str]:
 
 
 def _executor_running() -> bool:
-    """Return True when a task may be running; unknown state counts as busy."""
+    """Return True when a task may be changing the ledger; unknown is busy.
+
+    Trigger tasks are armed pollers: the executor sets ``task.running`` for
+    every short poll, even when the poll does nothing. Treating those leases
+    as a running task keeps the archive buttons disabled almost permanently.
+    Ledger writers are one-time tasks (or MCP runs whose task is not in
+    ``trigger_tasks``), so ignore only trigger-task polling leases.
+    """
     try:
         from ok import og
 
         executor = getattr(og, "executor", None)
         if executor is None:
             return False
+        triggers = tuple(getattr(executor, "trigger_tasks", None) or ())
         current = getattr(executor, "current_task", None)
-        if current is not None and getattr(current, "running", False):
+        if (current is not None and getattr(current, "running", False)
+                and not any(current is task for task in triggers)):
             return True
-        for attribute in ("onetime_tasks", "trigger_tasks"):
-            for task in getattr(executor, attribute, None) or []:
-                if getattr(task, "running", False):
-                    return True
+        for task in getattr(executor, "onetime_tasks", None) or ():
+            if getattr(task, "running", False):
+                return True
         return False
     except Exception:
         return True
