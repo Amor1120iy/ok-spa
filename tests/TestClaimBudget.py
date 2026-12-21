@@ -62,6 +62,32 @@ class TestClaimBudget(unittest.TestCase):
         session.click.assert_called_once_with(1205, 990)
         self.assertFalse(self.ledger.snapshot().blocked)
 
+    def test_coffee_refill_and_claim_timeout_report_record_without_settling(self):
+        from src.coffee.engine import CoffeeEngine, CoffeeExit, _RunState
+
+        for label in ("refill", "claim3"):
+            with self.subTest(label=label):
+                session = Mock()
+                engine = CoffeeEngine(session)
+                ledger = PendingChargeLedger(self.path.parent / (label + ".json"))
+                budget = engine.claim_budget = ClaimBudget("Coffee", 2, CoffeeExit, ledger)
+                budget.dispatch(Mock(), kind="coffee")
+                engine._save = Mock()
+                engine._screen = Mock()
+                engine._match = lambda _, key: float(key == label)
+                state = _RunState(peak=False, fast=True, stage="claim", claim_at=0)
+                with self.assertRaises(CoffeeExit) as caught:
+                    handler = engine._handle_refill if label == "refill" else engine._handle_reward
+                    handler(state, lambda: 6)
+                self.assertIn(f"待核记录 {budget.pending}", str(caught.exception))
+                self.assertIn("已点取消" if label == "refill" else "没有反应", str(caught.exception))
+                self.assertTrue(ledger.snapshot().blocked)
+                self.assertEqual(ledger.pending_records()[0]["id"], budget.pending)
+                if label == "refill":
+                    session.click.assert_called_once_with(788, 763)
+                else:
+                    session.click.assert_not_called()
+
     def test_crash_between_input_and_mark_blocks_restart(self):
         click = Mock()
         with patch.object(self.ledger, "mark_dispatched", side_effect=OSError("disk full")):

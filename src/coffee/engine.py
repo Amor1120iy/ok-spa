@@ -235,6 +235,11 @@ class CoffeeEngine:
                 if outcome is not None:
                     return outcome
 
+    def _stop_claim(self, reason):
+        if self.claim_budget and self.claim_budget.pending:
+            reason = f"{reason.rstrip('。')}。请核对待核记录 {self.claim_budget.pending}"
+        raise CoffeeExit(reason)
+
     def _handle_refill(self, state: _RunState, clock):
         """Dismiss the stamina-refill dialog, or fall through when it is gone."""
         s = self.session
@@ -252,7 +257,7 @@ class CoffeeEngine:
         summary = f"峰值营业完成 {state.finished} 局，" if state.peak else ""
         if state.fast or state.peak:
             summary += f"共领奖 {state.claims} 次"
-        raise CoffeeExit("体力不足（弹出空闲行程补充，已点取消），已停止。" + summary)
+        self._stop_claim("体力不足（弹出空闲行程补充，已点取消），已停止。" + summary)
 
     def _handle_peak(self, state: _RunState, clock):
         """Handle every Peak-mode screen that is not the shared refill dialog."""
@@ -556,9 +561,7 @@ class CoffeeEngine:
         if state.stage == "claim" and self._match(a, "claim3") > 0.75:
             if clock() - state.claim_at > 5:
                 self._save(a, "state")
-                raise CoffeeExit(
-                    f"领取奖励没有反应，可能体力不足，已停止。共领奖 {state.claims} 次"
-                )
+                self._stop_claim(f"领取奖励没有反应，可能体力不足，已停止。共领奖 {state.claims} 次")
             return _CONTINUE
         if state.stage == "claim" and self._receipt(a):
             s.sleep(0.45)

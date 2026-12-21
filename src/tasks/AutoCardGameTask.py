@@ -4,7 +4,6 @@ from __future__ import annotations
 from ok import Logger
 
 from src.claim_budget import ClaimBudget, valid_limit
-from src.ui_text import tr
 from src.activity_nav import NavigationError, ensure_ready
 from src.cardgame.adapter import CardSession
 from src.cardgame.runner import CardGameExit, CardGameRunner
@@ -121,10 +120,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
         else:
             message = f"Card Game run finished ({status})."
         if budget.limit:
-            message += tr(
-                f"  已核实领奖 {budget.confirmed}/{budget.limit} 次。",
-                f"  Verified claims: {budget.confirmed}/{budget.limit}.",
-            )
+            message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(
