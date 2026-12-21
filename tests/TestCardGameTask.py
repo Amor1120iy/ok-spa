@@ -14,6 +14,7 @@ from ok.task.exceptions import FinishedException, TaskDisabledException
 
 from src.cardgame.adapter import CardSession, clean_ocr_text, reference_frame
 from src.cardgame.runner import CardGameExit
+from src.pending_charges import PendingChargeLedger
 from src.tasks.AutoCardGameTask import AutoCardGameTask
 
 
@@ -199,6 +200,7 @@ class TestAutoCardGameTask(unittest.TestCase):
         task.config["Reward Claim Limit"] = 1
         with patch("src.tasks.AutoCardGameTask.CardSession"), \
                 patch("src.tasks.AutoCardGameTask.ensure_ready"), \
+                patch("src.claim_budget.default_ledger", return_value=PendingChargeLedger()), \
                 patch("src.tasks.AutoCardGameTask.CardGameRunner") as runner_cls:
             runner_cls.return_value.run.return_value = "single_done"
             self.assertTrue(task.run())
