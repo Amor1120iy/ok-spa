@@ -1927,6 +1927,32 @@ msgstr ""
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "Reward Claim Limit must be an integer from 0 to 99."
 
+
+
+msgid "Daily Assistance"
+msgstr "Daily Assistance"
+
+msgid "Assistance Mode"
+msgstr "Assistance Mode"
+
+msgid "Monthly Card"
+msgstr "Monthly Card"
+
+msgid "Estate Dispatch"
+msgstr "Estate Dispatch"
+
+msgid "Activity Rewards"
+msgstr "Activity Rewards"
+
+msgid "Off"
+msgstr "Off"
+
+msgid "Unknown assistance mode."
+msgstr "Unknown assistance mode."
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+
 msgid "Partner Gift Plan"
 msgstr "Partner Gift Plan"
 
@@ -2083,3 +2109,31 @@ msgstr "Enter one material=amount per line, including zero counts. A blank snaps
 
 msgid "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
 msgstr "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
+
+msgid "Start the activity claim from the world."
+msgstr "Start the activity claim from the world."
+
+msgid "Activity claim result was not confirmed."
+msgstr "Activity claim result was not confirmed."
+
+msgid "Activity check completed."
+msgstr "Activity check completed."
+
+msgid "No free action was confirmed; skipped."
+msgstr "No free action was confirmed; skipped."
+
+msgid "The page changed; skipped."
+msgstr "The page changed; skipped."
+
+msgid "Monthly card receipt confirmed."
+msgstr "Monthly card receipt confirmed."
+
+msgid "Dispatch success confirmed."
+msgstr "Dispatch success confirmed."
+
+msgid "Action result was not confirmed; verify it manually and do not click again."
+msgstr "Action result was not confirmed; verify it manually and do not click again."
+
+msgid "Select a daily assistance mode."
+msgstr "Select a daily assistance mode."
+

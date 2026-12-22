@@ -137,6 +137,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'AutoCollectCluesTask', 'AutoDodgeTask', 'AutoEstateTask',
                 'AutoHotelTask', 'AutoLoginTask', 'AutoRedeemCodeTask',
                 'AutoResolveTask', 'AutoSkipStoryTask',
+                'DailyAssistanceTask',
             }
             for name, schema in TASK_SETTINGS.items():
                 assert schema['summary_zh'] and schema['summary_en']

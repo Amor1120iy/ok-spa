@@ -1689,6 +1689,32 @@ msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确�
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "领奖次数上限必须是 0 至 99 的整数。"
 
+
+
+msgid "Daily Assistance"
+msgstr "日常补领"
+
+msgid "Assistance Mode"
+msgstr "补领模式"
+
+msgid "Monthly Card"
+msgstr "小月卡"
+
+msgid "Estate Dispatch"
+msgstr "地产派遣"
+
+msgid "Activity Rewards"
+msgstr "活跃度奖励"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Unknown assistance mode."
+msgstr "未知补领模式。"
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
+
 msgid "Partner Gift Plan"
 msgstr "同谋赠礼计划"
 
@@ -1828,3 +1854,31 @@ msgstr "逐行填写「材料=数量」，没有的材料填 0。独立历练留
 
 msgid "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
 msgstr "两个周本本周的剩余次数（0–3）。没核对周本页面就留空：留空时培养目标不规划任何周本。"
+
+msgid "Start the activity claim from the world."
+msgstr "请从大世界启动活跃度补领。"
+
+msgid "Activity claim result was not confirmed."
+msgstr "未确认活跃度补领结果。"
+
+msgid "Activity check completed."
+msgstr "活跃度检查完成。"
+
+msgid "No free action was confirmed; skipped."
+msgstr "未确认可用的免费操作，已跳过。"
+
+msgid "The page changed; skipped."
+msgstr "页面发生变化，已跳过。"
+
+msgid "Monthly card receipt confirmed."
+msgstr "已确认月卡奖励回执。"
+
+msgid "Dispatch success confirmed."
+msgstr "已确认派遣成功。"
+
+msgid "Action result was not confirmed; verify it manually and do not click again."
+msgstr "操作结果未确认，请人工核对，不重复点击。"
+
+msgid "Select a daily assistance mode."
+msgstr "请选择日常补领模式。"
+
