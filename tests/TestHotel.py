@@ -888,6 +888,33 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("stop", session.saved)
         combat.run.assert_called_once()
 
+    def test_open_world_start_presses_escape_before_entering_city_menu(self):
+        session = FakeSession()
+        open_world = StubView()
+        city_menu = StubView(texts={
+            vision.MENU_EVENTS: "城中大事", vision.MENU_ROAM: "城中动向",
+        })
+        failed = StubView(texts={vision.FAILURE_TITLE: "战斗失败"})
+        views = [open_world, open_world, city_menu, city_menu, failed]
+
+        def reader(frame):
+            return views.pop(0) if views else failed
+
+        def hit_factory(frame):
+            return lambda key, *args, **kwargs: key in (
+                "menu_anchor", "hud_h", "hud_tab",
+            )
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=hit_factory,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(session.actions[:2], [
+            ("press", "esc"), ("click", 449, 482),
+        ])
+        self.assertIn("战斗失败", result.message)
+
     def test_room_start_accepts_later_room_short_hint_but_still_requires_f(self):
         self.assertTrue(HotelEngine._room_start(room_view(
             2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
@@ -2307,6 +2334,7 @@ class TestAutoHotelTask(unittest.TestCase):
             self.assertIsNotNone(task.validate_config("Team", value))
 
     def test_run_maps_difficulty_and_reports_stopped_result(self):
+        from src.activity_nav import make_hit
         from src.hotel.engine import HotelResult
 
         task = self.make_task()
@@ -2320,7 +2348,7 @@ class TestAutoHotelTask(unittest.TestCase):
         session_cls.assert_called_once_with(task)
         engine_cls.assert_called_once_with(
             session_cls.return_value, mode="highest_minus_1", offset=2,
-            level="", team=0,
+            level="", team=0, hit_factory=make_hit,
         )
         session_cls.return_value.close.assert_called_once()
         task.info_set.assert_called_once_with("Task Result", "已到战斗入口，已停止。")
@@ -2331,6 +2359,7 @@ class TestAutoHotelTask(unittest.TestCase):
         self.assertEqual(diagnostic.call_args.kwargs["rooms"], [(1, 3)])
 
     def test_run_maps_level_fixed_difficulty_and_recommended_team(self):
+        from src.activity_nav import make_hit
         from src.hotel.engine import HotelResult
         from src.hotel.vision import HOTEL_LEVELS
 
@@ -2348,7 +2377,7 @@ class TestAutoHotelTask(unittest.TestCase):
             self.assertFalse(task.run())
         engine_cls.assert_called_once_with(
             session_cls.return_value, mode="III", offset=1,
-            level=HOTEL_LEVELS[1], team=2,
+            level=HOTEL_LEVELS[1], team=2, hit_factory=make_hit,
         )
 
     def test_invalid_level_or_team_stops_before_constructing_session(self):

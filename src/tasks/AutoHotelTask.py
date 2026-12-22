@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ok import Logger
 
+from src.activity_nav import make_hit
 from src.diagnostic_log import record_diagnostic
 from src.hotel.adapter import HotelSession
 from src.hotel.engine import HotelEngine
@@ -49,8 +50,9 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
         self.name = "Hilbert Hotel"
         self.description = (
             "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, "
-            "16:9 at 1920x1080 reference): enter from the in-game main menu with "
-            "城中大事 visible, choose the requested difficulty, register, find "
+            "16:9 at 1920x1080 reference): enter from the open world (pressing Esc "
+            "to open the main menu when needed) or from the in-game main menu "
+            "with 城中大事 visible, choose the requested difficulty, register, find "
             "battle doors, walk through rooms, fight simplified battles, confirm "
             "the middle post-battle card, decline the stamina-for-reward offer, close "
             "reward popups, and exit from the settlement summary. Stops and saves "
@@ -152,6 +154,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
         try:
             result = HotelEngine(
                 session, mode=mode, offset=offset, level=level, team=team,
+                hit_factory=make_hit,
             ).run()
         except Exception as exc:
             if is_task_cancel(exc):
