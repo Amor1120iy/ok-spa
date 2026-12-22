@@ -451,6 +451,25 @@ class HotelEngine:
                     # the next action can pick a door without overshooting.
                     if room_prompt(view, room):
                         return ("lost", None)
+                elif (
+                    not final
+                    and self._approach_started_at is not None
+                    and not self._approach_supply
+                ):
+                    # The chosen battle door can drift left of the aim point
+                    # while walking.  Stop holding W as soon as that happens so
+                    # the next action can turn back onto it.  A target to the
+                    # right of the aim point may be another battle door left
+                    # over after the chosen badge faded; never chase it.
+                    target = self._visible_battle_target(
+                        view, room, self.clock(),
+                    )
+                    if (
+                        target is not None
+                        and target[0]
+                        < vision.DOOR_AIM_X - vision.DOOR_ALIGN_PX
+                    ):
+                        return ("lost", None)
                 elif not final and (
                     self._approach_started_at is None or self._approach_supply
                 ):
@@ -1038,16 +1057,25 @@ class HotelEngine:
             if approaching and not self._approach_supply:
                 # A battle door has been chosen and approached.  Do not turn
                 # after another door while walking: a drifting badge used to
-                # make the camera oscillate.  If this chosen door's badge
-                # disappears, allow only a couple of blind forward holds; then
-                # back up diagonally with S+A / S+D until the icon is visible
-                # again.  Pure S tends to catch on the doorway.
+                # make the camera oscillate.  If the chosen icon drifts left
+                # of the aim point, however, stop walking and turn back onto
+                # it: the chosen door is always the leftmost battle door, so
+                # a left-offset target cannot be another door to its right.
+                # A right-offset target is ignored because it may be another
+                # battle door left over after the chosen badge faded.
                 battle_target = self._visible_battle_target(view, room, now)
-                if battle_target is not None:
-                    self._door_x = battle_target[0]
+                if (
+                    battle_target is not None
+                    and battle_target[0] <= vision.DOOR_AIM_X
+                ):
+                    x = battle_target[0]
+                    self._learn_door_gain(x, now)
+                    self._door_x = x
                     self._door_seen_at = now
                     self._approach_blind_walks = 0
                     self._approach_backing = False
+                    if x < vision.DOOR_AIM_X - vision.DOOR_ALIGN_PX:
+                        return self._door_action(x, approaching=True)
                     return HotelAction("walk", "继续靠近战斗门", key="w")
                 if self._approach_backing:
                     return HotelAction(

@@ -2343,6 +2343,110 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
+    def test_approaching_battle_door_turns_left_when_icon_drifts_left(self):
+        session = FakeSession()
+        hold_start = {}
+        turns = []
+
+        def fake_turn(task, session, guard, direction, feature="旅馆", step=None):
+            guard()
+            session.actions.append(("turn", direction))
+            turns.append((direction, step))
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if downs > ups:
+                hold_start.setdefault(downs, session.time)
+                if downs == 1:
+                    if session.time - hold_start[1] >= 1.0:
+                        return room_view(
+                            1, 3, "I", prompt=False, doors=(700,),
+                        )
+                    return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+                return room_view(1, 3, "I", prompt=False, start=True)
+            if turns:
+                if downs >= 2:
+                    return room_view(1, 3, "I", prompt=False, start=True)
+                return room_view(
+                    1, 3, "I", prompt=False, doors=(vision.DOOR_AIM_X,),
+                )
+            return room_view(1, 3, "I", prompt=False, doors=(700,))
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(len(turns), 1)
+        self.assertTrue(turns[0][0].startswith("left"), turns)
+        self.assertIsNotNone(turns[0][1])
+        self.assertLess(turns[0][1], 0)
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w"),
+             ("press", "f")],
+        )
+        self.assertNotIn(("down", "s"), session.actions)
+        combat.run.assert_called_once()
+
+    def test_approaching_left_offset_battle_door_returns_alignment_turn(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(1, 3, "III", prompt=False),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        view = room_view(
+            1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X - 120,),
+        )
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(action.kind, "turn")
+        self.assertTrue(action.key.startswith("left"))
+        self.assertIsNotNone(action.step)
+        self.assertLess(action.step, 0)
+        self.assertEqual(engine._door_x, vision.DOOR_AIM_X - 120)
+
+    def test_approaching_right_offset_battle_door_keeps_walking(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(1, 3, "III", prompt=False),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        view = room_view(
+            1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X + 100,),
+        )
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+
     def test_approach_times_out_and_saves_frame_without_the_start_prompt(self):
         session = FakeSession()
 
