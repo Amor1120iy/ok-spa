@@ -468,6 +468,22 @@ class HotelEngine:
                     return ("stop", stop)
                 if vision.reshape_page(view):
                     return ("lost", None)
+                # In the cleared final room the central F prompt can appear
+                # while W is still held.  Check it before HUD OCR and stop
+                # immediately: waiting for another stable main-loop frame
+                # lets the player's momentum carry them past the reward or
+                # checkout point before F is pressed.
+                if (
+                    final
+                    and self._final_cleared_room is not None
+                    and self._final_cleared_room == self.last_progress
+                ):
+                    prompt = vision.settlement_action(
+                        view, self._final_stage or "reward",
+                    )
+                    if prompt is not None:
+                        self._walk_stop_frame = frame
+                        return ("settlement", prompt)
                 room, _tier = room_evidence(view, include_tier=False)
                 if room is None:
                     return ("lost", None)
@@ -476,18 +492,11 @@ class HotelEngine:
                 final_cleared = (
                     final and self._final_cleared_room == room
                 )
-                if self._room_start(view) or (final and (
-                    (
-                        final_cleared
-                        and vision.settlement_action(
-                            view, self._final_stage or "reward",
-                        ) is not None
-                    )
-                    or (
-                        not final_cleared
-                        and vision.final_boss_action(view) is not None
-                    )
-                )):
+                if self._room_start(view) or (
+                    final
+                    and not final_cleared
+                    and vision.final_boss_action(view) is not None
+                ):
                     self._walk_stop_frame = frame
                     return ("start", None)
                 if back:
@@ -607,10 +616,36 @@ class HotelEngine:
             if kind == "start":
                 self.session.sleep(ACTION_POLL_SECONDS)
                 return None
+            if kind == "settlement":
+                return self._press_settlement_from_walk(value)
             if kind == "room":
                 self._observe_room(value)
         self.session.sleep(ACTION_POLL_SECONDS)
         return None
+
+    def _press_settlement_from_walk(
+        self, action: HotelAction,
+    ) -> HotelResult | None:
+        """Press F immediately after spotting a final-room prompt mid-walk."""
+        stage = self._final_stage or "reward"
+        if self._settlement_presses >= MAX_SETTLEMENT_PRESSES:
+            return self._stop(
+                self._final_press_failure_message(stage),
+                self._walk_stop_frame,
+            )
+        now = self.clock()
+        if (
+            self._settlement_pressed_at is not None
+            and now - self._settlement_pressed_at < RETRY_SECONDS
+        ):
+            self._known_wait = True
+            self.session.sleep(ACTION_POLL_SECONDS)
+            return None
+        self._log(
+            f"奔跑途中识别到「{self._final_target_name(stage)}」交互提示，"
+            "立即松开前进并按 F"
+        )
+        return self._execute(action)
 
     def _perform_back_walk(self, back_key: str | None = None) -> HotelResult | None:
         side = (

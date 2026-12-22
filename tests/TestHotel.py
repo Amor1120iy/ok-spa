@@ -3427,6 +3427,45 @@ class TestHotelEngine(unittest.TestCase):
             [("press", "f")] * 3,
         )
 
+    def test_final_walk_presses_f_as_soon_as_prompt_appears(self):
+        views = iter([
+            final_target_view("reward", x=960),
+            final_target_view("reward", x=960, interaction="领取奖励"),
+        ])
+        session, engine = self._cleared_final_engine(lambda frame: next(views))
+
+        result = engine._perform_walk(final=True)
+
+        self.assertIsNone(result)
+        self.assertEqual(
+            session.actions,
+            [("down", "w"), ("up", "w"), ("press", "f")],
+        )
+        self.assertEqual(engine._settlement_presses, 1)
+        self.assertAlmostEqual(
+            engine._settlement_pressed_at,
+            2 * hotel_engine.WALK_POLL_SECONDS,
+        )
+
+    def test_final_walk_accepts_prompt_when_room_hud_is_unreadable(self):
+        prompt = final_target_view("exit", x=960, interaction="退房离店")
+        prompt.wordmap.clear()
+        session, engine = self._cleared_final_engine(lambda frame: prompt)
+        engine._set_final_stage("exit")
+
+        result = engine._perform_walk(final=True)
+
+        self.assertIsNone(result)
+        self.assertEqual(
+            session.actions,
+            [("down", "w"), ("up", "w"), ("press", "f")],
+        )
+        self.assertEqual(engine._settlement_presses, 1)
+        self.assertAlmostEqual(
+            engine._settlement_pressed_at,
+            hotel_engine.WALK_POLL_SECONDS,
+        )
+
     def test_exit_click_retries_are_bounded(self):
         session = FakeSession()
         engine = HotelEngine(
