@@ -5,7 +5,11 @@ is a temporary JSON file and the screen reader is a scripted fake.
 """
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -372,6 +376,44 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(decision.action, STOP)
         self.assertIn("上限", decision.reason)
         self.assertEqual(MAX_STEPS, 24)
+
+
+class AccountsPageTest(unittest.TestCase):
+    def test_page_builds_offscreen_without_a_real_accounts_file(self):
+        # AccountsPage is a custom tab created when the main window starts; it
+        # used to reference a content widget its base class never provides.
+        # Run Qt in a child process: ok-script's theme singleton cannot be
+        # rebuilt in-process after the QApplication is destroyed.
+        script = textwrap.dedent("""\
+            import tempfile
+            from pathlib import Path
+            from unittest.mock import patch
+            from PySide6.QtWidgets import QApplication
+            from src import accounts
+            from src.accounts_page import AccountsPage
+
+            app = QApplication([])
+            book = accounts.AccountBook(Path(tempfile.mkdtemp()) / "accounts.json")
+            with patch.object(accounts, "AccountBook", return_value=book):
+                page = AccountsPage()
+            try:
+                assert page.table.columnCount() == 5, page.table.columnCount()
+                assert page.table.rowCount() == 0, page.table.rowCount()
+                assert page.save_button.parent() is page.content
+                assert page.status_label.parent() is page.content
+                assert page.status_label.text() == "", page.status_label.text()
+            finally:
+                page.deleteLater()
+                app.processEvents()
+        """)
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

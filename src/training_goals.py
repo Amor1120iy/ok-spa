@@ -240,8 +240,8 @@ def configure(task):
     # The goal and snapshot text are plain multi-line values; the generic
     # editor must not turn them into single-line drops.
     task.config_type[TRAINING_GOAL_MODE] = {}
-    task.config_type[TRAINING_GOALS] = {"type": "text", "rows": 6}
-    task.config_type[TRAINING_INVENTORY] = {"type": "text", "rows": 6}
+    task.config_type[TRAINING_GOALS] = {"type": "text_edit"}
+    task.config_type[TRAINING_INVENTORY] = {"type": "text_edit"}
     task.config_type[TRAINING_WEEKLY_REMAINING] = {}
     task.config_description[TRAINING_GOAL_MODE] = GOAL_MODE_HELP
     task.config_description[TRAINING_GOALS] = GOALS_HELP
