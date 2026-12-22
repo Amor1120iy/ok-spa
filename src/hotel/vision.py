@@ -537,10 +537,10 @@ def _door_key(text: str) -> str:
     )
 
 
-def _door_targets(
-    view: FrameView, *, allow_supply: bool = True,
-) -> list[tuple[int, int]]:
-    """Find a battle door, optionally falling back to a supply shop."""
+def _door_groups(
+    view: FrameView,
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]], bool]:
+    """Return the battle-door and supply-shop targets seen in this frame."""
     battle: list[tuple[int, int]] = []
     supply: list[tuple[int, int]] = []
     search_words: list = []
@@ -552,7 +552,7 @@ def _door_targets(
             key = _door_key(word.text)
             if key in _DOOR_NAMES:
                 target_list = battle
-            elif allow_supply and key in _SUPPLY_DOOR_NAMES:
+            elif key in _SUPPLY_DOOR_NAMES:
                 target_list = supply
             else:
                 continue
@@ -568,7 +568,12 @@ def _door_targets(
                 target_list.append((x, y))
         if battle:
             break
-    if not battle:
+    labeled = bool(battle)
+    # The supply-shop NPC has an overhead icon that can resemble the battle
+    # badge in a template match.  Once a shop sign is readable, do not let a
+    # template-only icon become a battle door: a real battle door will either
+    # show its own label or be re-checked after the shop leaves the view.
+    if not battle and not supply:
         for x, y in _door_icon_targets(view):
             # The label OCR finds the door first when it is readable; the icon
             # fills the gap after the floating label has faded near the doorway.
@@ -577,6 +582,48 @@ def _door_targets(
             if not _door_label_allows(x, y, search_words):
                 continue
             battle.append((x, y))
+    battle.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
+    supply.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
+    return battle, supply, labeled
+
+
+def door_choices(
+    view: FrameView,
+) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
+    """Return the nearest battle and supply targets separately.
+
+    The engine uses the supply target to decide whether to scan the room
+    before taking the shop fallback.  Battle doors always take precedence.
+    """
+    battle, supply, _labeled = _door_groups(view)
+    return (
+        battle[0] if battle else None,
+        supply[0] if supply else None,
+    )
+
+
+def door_choice_details(
+    view: FrameView,
+) -> tuple[tuple[int, int] | None, tuple[int, int] | None, bool]:
+    """Return battle and supply targets plus whether a label found the door.
+
+    The third value is ``False`` when the battle target came only from a
+    template match.  Callers can then ignore a template-only icon while a
+    recently seen shop label is merely flickering out for a frame.
+    """
+    battle, supply, labeled = _door_groups(view)
+    return (
+        battle[0] if battle else None,
+        supply[0] if supply else None,
+        labeled,
+    )
+
+
+def _door_targets(
+    view: FrameView, *, allow_supply: bool = True,
+) -> list[tuple[int, int]]:
+    """Find a battle door, optionally falling back to a supply shop."""
+    battle, supply, _labeled = _door_groups(view)
     found = battle if battle else (supply if allow_supply else [])
     found.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
     return found
@@ -594,10 +641,12 @@ def door_target(
     Callers that are already walking through a chosen battle doorway pass
     ``allow_supply=False`` so a nearby shop sign cannot pull the walk back.
     """
-    targets = _door_targets(view, allow_supply=allow_supply)
-    if not targets:
-        return None
-    return targets[0]
+    battle, supply = door_choices(view)
+    if battle is not None:
+        return battle
+    if allow_supply:
+        return supply
+    return None
 
 
 def shop_exit_action(view: FrameView) -> HotelAction | None:

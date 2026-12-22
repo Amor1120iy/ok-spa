@@ -60,6 +60,17 @@ TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 LEVEL_SWITCH_TIMEOUT_SECONDS = 6.0
 TIER_MISMATCH_FRAMES = 3
 DOOR_MEMORY_SECONDS = 1.5
+# A visible supply shop is not an immediate target.  Sweep the room first so
+# a battle door on the other side of the camera is not skipped in favour of
+# the shop NPC's overhead icon.
+SHOP_SCAN_SECONDS = 4.0
+# OCR can lose a shop label for a frame while the camera turns.  Remember a
+# recently seen shop in the same room so the NPC's overhead icon cannot win a
+# template-only battle match during that flicker.
+SHOP_LABEL_MEMORY_SECONDS = 2.0
+# After leaving a shop the same room is searched for a battle door only; do
+# not walk back into that shop in a loop.
+SHOP_RETURN_SEARCH_TIMEOUT_SECONDS = 20.0
 # Walking up to the hourglass can overshoot the interaction range, and both
 # the floating door label and the F prompt can be outside the current view.
 # Keep a bounded window for turn-scanning back onto the prompt.
@@ -168,6 +179,11 @@ class HotelEngine:
         self._approach_started_at = None
         self._approach_room = None
         self._approach_supply = False
+        self._shop_scan_started_at = None
+        self._shop_visited_room = None
+        self._shop_visited_at = None
+        self._shop_seen_room = None
+        self._shop_seen_at = None
         self._hourglass_room = None
         self._hourglass_since = None
         self._door_gain = None
@@ -288,6 +304,9 @@ class HotelEngine:
             elif action.label == "离开商店（不购买）":
                 self._shop_exit_at = now
                 self._shop_exits += 1
+                self._shop_visited_room = self.last_progress
+                self._shop_visited_at = now
+                self._shop_scan_started_at = None
         self._pending_card_title = None
         # Searching for a door must not consume the action budget: rooms may
         # need more than a few full-width sweeps before a door label is seen.
@@ -393,6 +412,9 @@ class HotelEngine:
         self._approach_started_at = None
         self._approach_room = None
         self._approach_supply = False
+        self._shop_scan_started_at = None
+        self._shop_seen_room = None
+        self._shop_seen_at = None
         self._hourglass_room = None
         self._hourglass_since = None
         self._door_turn_sample = None
@@ -408,6 +430,8 @@ class HotelEngine:
                 return True
         if previous is not None and room[0] != previous[0]:
             self._reset_approach()
+            self._shop_visited_room = None
+            self._shop_visited_at = None
         if previous is None:
             # The first confirmed room proves registration completed.  Keep
             # the pre-room click retry timeout from firing after a fight or
@@ -661,6 +685,7 @@ class HotelEngine:
                     self._approach_started_at = None
                     self._approach_room = None
                     self._approach_supply = False
+                    self._shop_scan_started_at = None
                     self._door_x = None
                     self._door_seen_at = None
                     self._door_turn_sample = None
@@ -681,18 +706,63 @@ class HotelEngine:
                 )
             if not approaching and not room_prompt(view, room):
                 return None
-            battle_target = door_target(view, allow_supply=False)
+            battle_target, supply_target, battle_labeled = (
+                vision.door_choice_details(view)
+            )
+            if supply_target is not None:
+                self._shop_seen_room = room
+                self._shop_seen_at = now
+            if (
+                battle_target is not None
+                and not battle_labeled
+                and self._shop_seen_room == room
+                and self._shop_seen_at is not None
+                and now - self._shop_seen_at <= SHOP_LABEL_MEMORY_SECONDS
+            ):
+                # The shop label dropped for a frame and the NPC icon matched
+                # the battle template.  Keep scanning instead of chasing it.
+                battle_target = None
             if battle_target is not None:
                 target = battle_target
                 self._approach_supply = False
+                self._shop_scan_started_at = None
+            elif (
+                not approaching
+                and self._shop_visited_room == room
+                and self._shop_visited_at is not None
+                and now - self._shop_visited_at
+                >= SHOP_RETURN_SEARCH_TIMEOUT_SECONDS
+            ):
+                return HotelAction(
+                    "stop",
+                    "离开补给商店后仍未找到战斗门，已停止并保留当前画面。",
+                )
             elif approaching and not self._approach_supply:
                 # A supply shop beside the doorway must not pull the player
                 # back after a battle door has already been chosen.
                 target = None
+            elif self._approach_supply:
+                # The room scan already finished and the shop was chosen.
+                # Keep walking toward it until its page opens or a battle
+                # door becomes visible.
+                target = supply_target
+            elif supply_target is None:
+                target = None
+            elif self._shop_visited_room == room:
+                # This room's shop was already left with Esc.  Searching for
+                # a battle door must not walk straight back into it.
+                target = None
             else:
-                target = door_target(view)
-                if target is not None:
+                # Seeing a supply shop must not send the player straight at
+                # the NPC icon.  Keep sweeping first; the shop is only the
+                # fallback when no battle door can be found.
+                if self._shop_scan_started_at is None:
+                    self._shop_scan_started_at = now
+                if now - self._shop_scan_started_at >= SHOP_SCAN_SECONDS:
+                    target = supply_target
                     self._approach_supply = True
+                else:
+                    target = None
             if target is not None:
                 x = target[0]
                 self._learn_door_gain(x, now)
@@ -723,6 +793,14 @@ class HotelEngine:
                 return HotelAction("walk", "继续靠近战斗门", key="w")
             # Use the full-width sweep for a blind search.  Turns do not
             # consume the action budget and there is no turn-count cap.
+            if self._shop_visited_room == room:
+                return HotelAction(
+                    "turn", "离开商店后继续寻找战斗门", key=SEEK_TURN,
+                )
+            if supply_target is not None and not self._approach_supply:
+                return HotelAction(
+                    "turn", "先寻找战斗门（暂不进入补给商店）", key=SEEK_TURN,
+                )
             return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
 
         if self.register_sent:
