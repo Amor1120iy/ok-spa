@@ -81,6 +81,17 @@ SHOP_RETURN_SEARCH_TIMEOUT_SECONDS = 20.0
 # Keep a bounded window for turn-scanning back onto the prompt.
 APPROACH_TIMEOUT_SECONDS = 30.0
 HOURGLASS_SEARCH_TIMEOUT_SECONDS = 30.0
+# A room can open with the hourglass hint already visible while the player is
+# still a short walk outside its interaction range.  Move toward it first,
+# then alternate a short turn and another walk so the search can still find
+# an hourglass that started off-centre.  Both phases stay inside the bounded
+# hourglass timeout above.
+HOURGLASS_WALK_SECONDS = 2.0
+# The tiny HUD difficulty can disappear from OCR for a moment while the camera
+# turns.  Once the room counter and expected tier are known, keep acting for a
+# bounded grace period instead of treating the empty OCR result as an unknown
+# frame and stopping with a generic message.
+TIER_OCR_GRACE_SECONDS = 10.0
 TURN_POLL_SECONDS = 0.08
 DOOR_GAIN_MIN = 0.03
 DOOR_GAIN_MAX = 0.8
@@ -197,6 +208,9 @@ class HotelEngine:
         self._shop_seen_at = None
         self._hourglass_room = None
         self._hourglass_since = None
+        self._hourglass_walk_attempts = 0
+        self._hourglass_turns_done = 0
+        self._tier_missing_since = None
         self._door_gain = None
         self._door_turn_sample = None
 
@@ -261,6 +275,8 @@ class HotelEngine:
                 self.task, self.session, self.guard, action.key,
                 feature="旅馆", step=action.step,
             )
+            if action.label == "转向对准沙漏":
+                self._hourglass_turns_done += 1
         else:
             return self._stop("旅馆动作无法识别，已停止")
         now = self.clock()
@@ -341,7 +357,9 @@ class HotelEngine:
             return None
         return self._stop(outcome.message, outcome.frame)
 
-    def _hold_walk(self, seconds: float, *, final: bool = False):
+    def _hold_walk(
+        self, seconds: float, *, final: bool = False, hourglass: bool = False,
+    ):
         """Hold W while polling frames; return ('lost'|'room'|'stop', value)."""
         session = self.session
         session.key_down("w")
@@ -370,7 +388,13 @@ class HotelEngine:
                 ):
                     self._walk_stop_frame = frame
                     return ("start", None)
-                if not final:
+                if hourglass:
+                    # Reaching the hourglass returns to the normal door-choice
+                    # prompt.  Stop moving as soon as that prompt is back so
+                    # the next action can pick a door without overshooting.
+                    if room_prompt(view, room):
+                        return ("lost", None)
+                elif not final:
                     target = door_target(
                         view, allow_supply=self._approach_supply,
                     )
@@ -394,7 +418,31 @@ class HotelEngine:
             and "选择一扇门" not in hint
         )
 
-    def _perform_walk(self, *, final: bool = False) -> HotelResult | None:
+    def _perform_hourglass_walk(self) -> HotelResult | None:
+        self.actions += 1
+        self._pending = None
+        self._walk_stop_frame = None
+        self._hourglass_walk_attempts += 1
+        self._info("旅馆阶段", "靠近沙漏")
+        self._log("按住前进靠近沙漏并监听开战提示")
+        outcome = self._hold_walk(HOURGLASS_WALK_SECONDS, hourglass=True)
+        if outcome is not None:
+            kind, value = outcome
+            if kind == "stop":
+                return self._stop(value, self._walk_stop_frame)
+            if kind == "start":
+                self.session.sleep(ACTION_POLL_SECONDS)
+                return None
+            if kind == "room":
+                self._observe_room(value)
+        self.session.sleep(ACTION_POLL_SECONDS)
+        return None
+
+    def _perform_walk(
+        self, *, final: bool = False, hourglass: bool = False,
+    ) -> HotelResult | None:
+        if hourglass:
+            return self._perform_hourglass_walk()
         if not final and self._approach_started_at is None:
             self._approach_started_at = self.clock()
             self._approach_room = self.last_progress
@@ -428,6 +476,9 @@ class HotelEngine:
         self._shop_seen_at = None
         self._hourglass_room = None
         self._hourglass_since = None
+        self._hourglass_walk_attempts = 0
+        self._hourglass_turns_done = 0
+        self._tier_missing_since = None
         self._door_turn_sample = None
 
     def _observe_room(self, room: tuple[int, int]) -> bool:
@@ -693,8 +744,26 @@ class HotelEngine:
                 self._tier_mismatch = None
                 self._tier_mismatch_frames = 0
                 self._tier_mismatch_room = room
-            if tier != self.expected_tier:
-                if tier is not None:
+            if tier is None:
+                # The room counter is still positive evidence that we are in
+                # the same confirmed room.  Difficulty OCR can drop out while
+                # the camera turns; do not turn that into an unknown frame
+                # that blocks the hourglass approach.  Stop only after the
+                # bounded grace period if the tier remains unreadable.
+                if self._tier_missing_since is None:
+                    self._tier_missing_since = now
+                if now - self._tier_missing_since >= TIER_OCR_GRACE_SECONDS:
+                    return HotelAction(
+                        "stop",
+                        "当前房间进度已确认，但连续多帧无法从左上角确认难度"
+                        f"（目标难度 {self.expected_tier}），已停止并保留当前画面。",
+                    )
+                self._known_wait = True
+                self._tier_mismatch = None
+                self._tier_mismatch_frames = 0
+            else:
+                self._tier_missing_since = None
+                if tier != self.expected_tier:
                     if tier == self._tier_mismatch:
                         self._tier_mismatch_frames += 1
                     else:
@@ -707,14 +776,8 @@ class HotelEngine:
                         "stop",
                         f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
                     )
-                # Tier OCR can drop for a frame; only a positively confirmed
-                # target tier authorises door walking.  A transient misread is
-                # not enough to stop the run.
                 self._tier_mismatch = None
                 self._tier_mismatch_frames = 0
-                return None
-            self._tier_mismatch = None
-            self._tier_mismatch_frames = 0
             if self._room_start(view):
                 return HotelAction("battle", "开始旅馆简化战斗", key="f")
             if room[0] == room[1]:
@@ -736,6 +799,8 @@ class HotelEngine:
                 if self._hourglass_room != room:
                     self._hourglass_room = room
                     self._hourglass_since = now
+                    self._hourglass_walk_attempts = 0
+                    self._hourglass_turns_done = 0
                     self._approach_started_at = None
                     self._approach_room = None
                     self._approach_supply = False
@@ -749,9 +814,12 @@ class HotelEngine:
                 ):
                     return HotelAction(
                         "stop",
-                        "进入房间后一直未找到沙漏的开启战斗提示，已停止并保留当前画面。",
+                        "靠近沙漏后仍未出现开战提示，已停止并保留当前画面。",
                     )
-                return HotelAction("turn", "转向寻找沙漏", key=SEEK_TURN)
+                if (self._hourglass_walk_attempts == 0
+                        or self._hourglass_turns_done >= self._hourglass_walk_attempts):
+                    return HotelAction("walk_hourglass", "靠近沙漏", key="w")
+                return HotelAction("turn", "转向对准沙漏", key=SEEK_TURN)
             if (approaching
                     and now - self._approach_started_at >= APPROACH_TIMEOUT_SECONDS):
                 return HotelAction(
@@ -997,7 +1065,7 @@ class HotelEngine:
             self._unknown = 0
             if action.kind == "stop":
                 return self._stop(action.label, frame)
-            if action.kind in ("walk", "walk_final"):
+            if action.kind in ("walk", "walk_final", "walk_hourglass"):
                 if not _same_action(self._pending, action):
                     self._pending = action
                     self._unstable += 1
@@ -1006,7 +1074,10 @@ class HotelEngine:
                     self.session.sleep(ACTION_POLL_SECONDS)
                     continue
                 self._unstable = 0
-                result = self._perform_walk(final=action.kind == "walk_final")
+                result = self._perform_walk(
+                    final=action.kind == "walk_final",
+                    hourglass=action.kind == "walk_hourglass",
+                )
                 if result is not None:
                     return result
                 continue
@@ -1023,9 +1094,11 @@ class HotelEngine:
             # target before the click so a duplicate frame cannot click again.
             if action.label.startswith("登记入住"):
                 self.expected_tier = action.tier
+                self._tier_missing_since = None
                 self.register_sent = True
             elif action.label.startswith("选择难度"):
                 self.expected_tier = action.tier
+                self._tier_missing_since = None
             elif action.label == "返回旅馆大厅":
                 self._level_back_at = self.clock()
             if action.kind != "turn" and self.actions >= MAX_ACTIONS:
