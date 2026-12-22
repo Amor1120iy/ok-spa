@@ -1618,6 +1618,157 @@ msgstr "Add an entry to see the stamina estimate."
 msgid "Hilbert Hotel"
 msgstr "希尔伯特旅馆"
 
+msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
+msgstr "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
+
+msgid "Difficulty"
+msgstr "目标难度"
+
+msgid "Lowest"
+msgstr "最低已解锁难度"
+
+msgid "Highest"
+msgstr "最高已解锁难度"
+
+msgid "One Below Highest"
+msgstr "最高难度低一档"
+
+msgid "Tier Offset"
+msgstr "距最高难度档数"
+
+msgid "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+msgstr "请求的难度档位：最低已解锁难度＝首个已解锁档位；最高已解锁难度＝当前最高已解锁档位；最高难度低一档＝最高已解锁档位下调「距最高难度档数」档。"
+
+msgid "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
+msgstr "「目标难度」选择「最高难度低一档」时，相对最高已解锁难度下调的档数（1–4）。其他模式忽略此项。"
+
+msgid "Difficulty must be Lowest, Highest, or One Below Highest."
+msgstr "目标难度必须是「最低已解锁难度」「最高已解锁难度」或「最高难度低一档」。"
+
+msgid "Tier Offset must be an integer from 1 to 4."
+msgstr "距最高难度档数必须是 1–4 的整数。"
+
+msgid "Child Session Game Resolution"
+msgstr "子会话游戏分辨率"
+
+msgid "Keep Game Resolution"
+msgstr "保持游戏自身分辨率"
+
+msgid "在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
+msgstr "在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
+
+msgid "Reward Claim Limit"
+msgstr "领奖次数上限"
+
+msgid "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings."
+msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确定时请在任务设置中核对待核记录。"
+
+msgid "Reward Claim Limit must be an integer from 0 to 99."
+msgstr "领奖次数上限必须是 0 至 99 的整数。"
+
+msgid "Task Profiles"
+msgstr "任务方案"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "实验功能。用英文逗号分隔任务名，中断后需人工核对才能跳过。"
+
+msgid "Selected Profile"
+msgstr "选择方案"
+
+msgid "Plan A"
+msgstr "方案 A"
+
+msgid "Plan B"
+msgstr "方案 B"
+
+msgid "Profile Action"
+msgstr "方案操作"
+
+msgid "Daily Assistance"
+msgstr "日常补领"
+
+msgid "Assistance Mode"
+msgstr "补领模式"
+
+msgid "Monthly Card"
+msgstr "小月卡"
+
+msgid "Estate Dispatch"
+msgstr "地产派遣"
+
+msgid "Activity Rewards"
+msgstr "活跃度奖励"
+
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Resume"
+msgstr "继续"
+
+msgid "Confirm and Skip"
+msgstr "确认并跳过"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "可填 estate、daily、training、redvine 或 coffee。卡牌或咖啡只能放在最后。"
+
+msgid "Invalid profile option."
+msgstr "方案选项无效。"
+
+msgid "Use supported task names only, without duplicates."
+msgstr "请使用已支持的任务名，且不要重复。"
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "咖啡或红藤卡牌只能放在方案末尾。"
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "无法读取方案进度，请人工核对。"
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "方案进度已损坏，请人工核对。"
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "方案进度与当前方案不一致，请人工核对。"
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "任务顺序或设置已变化，请恢复原方案。"
+
+msgid "The plan is already complete."
+msgstr "方案已完成。"
+
+msgid "There is no saved progress to resume."
+msgstr "没有可恢复的进度。"
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "请先核对上一步的结果，再选择「确认并跳过」。"
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "已跳过需要人工核对的项目，未执行新任务。"
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "存在方案进度时请选择继续，不能重放已完成步骤。"
+
+msgid "Choose Start or Resume."
+msgstr "请选择「开始」或「继续」。"
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "请先核对扣费记录、连接和大世界画面，再重试。"
+
+msgid "The plan is complete."
+msgstr "方案已完成。"
+
+msgid "Choose a profile and an action first."
+msgstr "请先选择方案和操作。"
+
+msgid "A"
+msgstr "方案 A"
+
+msgid "B"
+msgstr "方案 B"
+
 msgid ""
 "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
 "1920x1080 reference): enter from the open world (pressing Esc to open the "
@@ -1635,85 +1786,12 @@ msgstr ""
 "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从大世界（必要时先按 Esc "
 "打开主菜单）或显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。开启「中途继续当前对局」后，在房间内或战斗中启动时会读取左上角 HUD 的当前关卡、难度与进度并继续这一局，不再重复登记。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
 
-msgid "Difficulty"
-msgstr "目标难度"
-
-msgid "Lowest"
-msgstr "最低已解锁难度"
-
-msgid "Highest"
-msgstr "最高已解锁难度"
-
-msgid "One Below Highest"
-msgstr "最高难度低一档"
-
-msgid "Tier Offset"
-msgstr "距最高难度档数"
-
-msgid ""
-"Requested difficulty tier: Lowest = first unlocked tier; Highest = highest "
-"unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
-msgstr ""
-"请求的难度档位：最低已解锁难度＝首个已解锁档位；最高已解锁难度＝当前最高已解锁档位；最高难度低一档＝最高已解锁档位下调「距最高难度档数」档。"
-
-msgid ""
-"How many tiers below the highest unlocked tier to choose when Difficulty is "
-"One Below Highest (1-4). Ignored for other modes."
-msgstr "「目标难度」选择「最高难度低一档」时，相对最高已解锁难度下调的档数（1–4）。其他模式忽略此项。"
-
-msgid "Difficulty must be Lowest, Highest, or One Below Highest."
-msgstr "目标难度必须是「最低已解锁难度」「最高已解锁难度」或「最高难度低一档」。"
-
-msgid "Tier Offset must be an integer from 1 to 4."
-msgstr "距最高难度档数必须是 1–4 的整数。"
-
-msgid "Child Session Game Resolution"
-msgstr "子会话游戏分辨率"
-
-msgid "Keep Game Resolution"
-msgstr "保持游戏自身分辨率"
-
-msgid ""
-"在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
-msgstr ""
-"在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
-
-msgid "Reward Claim Limit"
-msgstr "领奖次数上限"
-
-msgid ""
-"Maximum claims per run (0–99). Zero disables claims. Review uncertain claims"
-" in task settings."
-msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确定时请在任务设置中核对待核记录。"
-
-msgid "Reward Claim Limit must be an integer from 0 to 99."
-msgstr "领奖次数上限必须是 0 至 99 的整数。"
-
-
-
-msgid "Daily Assistance"
-msgstr "日常补领"
-
-msgid "Assistance Mode"
-msgstr "补领模式"
-
-msgid "Monthly Card"
-msgstr "小月卡"
-
-msgid "Estate Dispatch"
-msgstr "地产派遣"
-
-msgid "Activity Rewards"
-msgstr "活跃度奖励"
-
-msgid "Off"
-msgstr "关闭"
-
 msgid "Unknown assistance mode."
 msgstr "未知补领模式。"
 
 msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
+
 
 msgid "Partner Gift Plan"
 msgstr "同谋赠礼计划"
