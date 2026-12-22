@@ -45,32 +45,32 @@ class AssistanceRunner(DailyRewardsRunner):
         image = self._capture()
         if mode == ROAM:
             if not self.reader.world(gray(image)):
-                raise RewardsError("请从大世界启动活跃度补领")
+                raise RewardsError("Start the activity claim from the world.")
             report = self.run()
             if report.outcome != "completed" or not report.returned_home:
-                raise RewardsError(report.reason or "未确认活跃度补领结果")
-            return "活跃度检查完成"
+                raise RewardsError(report.reason or "Activity claim result was not confirmed.")
+            return "Activity check completed."
 
         def read(frame):
             return self.reader.words(frame, 0, 0, 1280, 720, threshold=.90)
 
         first = target(mode, read(image))
         if first is None:
-            raise RewardsError("未确认可用的免费操作，已跳过")
+            raise RewardsError("No free action was confirmed; skipped.")
         self._wait(.35)
         second = target(mode, read(self._capture()))
         if not second or first[0] != second[0] or max(abs(first[i] - second[i]) for i in (1, 2)) > 6:
-            raise RewardsError("页面发生变化，已跳过")
+            raise RewardsError("The page changed; skipped.")
         self._click(*second[1:])
         for _ in range(6):
             self._wait(.5)
             self._check()
             result = self._capture()
             if mode == MONTHLY and self.reader.scene(result) == "got":
-                return "已确认月卡奖励回执"
+                return "Monthly card receipt confirmed."
             if mode == DISPATCH and any(word == "派遣成功" for word, _, _ in read(result)):
-                return "已确认派遣成功"
-        raise RewardsError("操作结果未确认，请人工核对，不重复点击")
+                return "Dispatch success confirmed."
+        raise RewardsError("Action result was not confirmed; verify it manually and do not click again.")
 
 
 class DailyAssistanceTask(ForegroundGuard, MyBaseTask):
@@ -89,7 +89,7 @@ class DailyAssistanceTask(ForegroundGuard, MyBaseTask):
     def run(self):
         mode = self.config.get("Assistance Mode", "Off")
         if mode == "Off" or self.validate_config("Assistance Mode", mode):
-            self.info_set("Task Result", "请选择日常补领模式")
+            self.info_set("Task Result", "Select a daily assistance mode.")
             return False
         try:
             message = AssistanceRunner(TaskRewardsSession(self), sections=("roam",)).assist(mode)

@@ -56,7 +56,9 @@ class TestDailyAssistance(unittest.TestCase):
 
     def test_unknown_outcome_never_repeats(self):
         self.reader.words.return_value = self.dispatch
-        with self.assertRaisesRegex(RewardsError, "未确认"):
+        with self.assertRaisesRegex(
+                RewardsError,
+                "Action result was not confirmed; verify it manually and do not click again\."):
             self.runner.assist(DISPATCH)
         self.session.click.assert_called_once()
 

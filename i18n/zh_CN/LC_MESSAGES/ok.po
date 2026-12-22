@@ -1830,3 +1830,30 @@ msgid ""
 "Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
 "or Manual."
 msgstr "推荐队伍必须是「第一组可用推荐」「推荐队伍 1」「推荐队伍 2」「推荐队伍 3」或「手动编队」。"
+
+msgid "Start the activity claim from the world."
+msgstr "请从大世界启动活跃度补领。"
+
+msgid "Activity claim result was not confirmed."
+msgstr "未确认活跃度补领结果。"
+
+msgid "Activity check completed."
+msgstr "活跃度检查完成。"
+
+msgid "No free action was confirmed; skipped."
+msgstr "未确认可用的免费操作，已跳过。"
+
+msgid "The page changed; skipped."
+msgstr "页面发生变化，已跳过。"
+
+msgid "Monthly card receipt confirmed."
+msgstr "已确认月卡奖励回执。"
+
+msgid "Dispatch success confirmed."
+msgstr "已确认派遣成功。"
+
+msgid "Action result was not confirmed; verify it manually and do not click again."
+msgstr "操作结果未确认，请人工核对，不重复点击。"
+
+msgid "Select a daily assistance mode."
+msgstr "请选择日常补领模式。"
