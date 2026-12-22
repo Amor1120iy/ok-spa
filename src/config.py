@@ -125,6 +125,7 @@ config = {
     'custom_tabs': [
         ['src.daily_tasks_page', 'DailyTasksPage'],
         ['src.run_stats_page', 'RunStatsPage'],
+        ['src.accounts_page', 'AccountsPage'],
         ['src.keybindings_page', 'KeybindingsPage'],
     ],
     'onetime_tasks': [
@@ -135,6 +136,7 @@ config = {
         ['src.tasks.AutoCardGameTask', 'AutoCardGameTask'],
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
         ['src.tasks.AutoHotelTask', 'AutoHotelTask'],
+        ['src.tasks.DailyAssistanceTask', 'DailyAssistanceTask'],
     ],
     'trigger_tasks': [
         ['src.tasks.AutoLoginTask', 'AutoLoginTask'],  # 触发任务：识别到登录界面时点击屏幕进入游戏
