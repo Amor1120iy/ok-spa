@@ -46,6 +46,8 @@ SEEK_TURN = "right"
 CARD_SELECT_RETRY_SECONDS = 1.0
 CARD_SELECT_TIMEOUT_SECONDS = 30.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
+RESHAPE_CONFIRM_RETRY_SECONDS = 2.0
+MAX_RESHAPE_CONFIRMS = 3
 RETRY_SECONDS = 2.5
 REGISTER_RETRY_SECONDS = 3.0
 REGISTER_TRANSITION_TIMEOUT_SECONDS = 25.0
@@ -178,6 +180,8 @@ class HotelEngine:
         self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
+        self._reshape_pressed_at = None
+        self._reshape_presses = 0
         self._settlement_pressed_at = None
         self._bonus_clicked_at = None
         self._bonus_clicks = 0
@@ -253,6 +257,9 @@ class HotelEngine:
         kind = action.kind
         if kind == "stop":
             return self._stop(action.label)
+        if action.label != vision.RESHAPE_CONFIRM_LABEL:
+            self._reshape_pressed_at = None
+            self._reshape_presses = 0
         if kind in ("battle", "combat"):
             self._reset_approach()
             if kind == "battle":
@@ -331,6 +338,9 @@ class HotelEngine:
                     if self._card_select_started_at is None:
                         self._card_select_started_at = now
                     self._card_select_at = now
+            elif action.label == vision.RESHAPE_CONFIRM_LABEL:
+                self._reshape_pressed_at = now
+                self._reshape_presses += 1
             elif action.label == "领取本局结算奖励":
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
@@ -384,6 +394,8 @@ class HotelEngine:
                 if stop:
                     self._walk_stop_frame = frame
                     return ("stop", stop)
+                if vision.reshape_page(view):
+                    return ("lost", None)
                 room, _tier = room_evidence(view, include_tier=False)
                 if room is None:
                     return ("lost", None)
@@ -522,6 +534,20 @@ class HotelEngine:
         self._card_confirm_at = None
         self._pending_card_title = None
 
+    def _reshape_step(self, view: FrameView, now: float) -> HotelAction | None:
+        action = vision.reshape_action(view)
+        if action is None:
+            return None
+        if (self._reshape_pressed_at is not None
+                and now - self._reshape_pressed_at < RESHAPE_CONFIRM_RETRY_SECONDS):
+            self._known_wait = True
+            return None
+        if self._reshape_presses >= MAX_RESHAPE_CONFIRMS:
+            return HotelAction(
+                "stop", "催化剂重塑：按F确认后页面仍未切换，已停止。",
+            )
+        return action
+
     def _card_step(self, view: FrameView, now: float) -> HotelAction | None:
         action = vision.card_action(view)
         title = view.text(vision.ROOM_TITLE, scale=view.text_scale)
@@ -611,6 +637,14 @@ class HotelEngine:
         card = self._card_step(view, now)
         if card is not None:
             return card
+
+        reshape = self._reshape_step(view, now)
+        if reshape is not None:
+            return reshape
+        if vision.reshape_page(view):
+            # The reshape title is readable but its confirm button is not.
+            # Keep this modal page from falling through to lobby shortcuts.
+            return None
 
         shop = vision.shop_exit_action(view)
         if shop is not None:

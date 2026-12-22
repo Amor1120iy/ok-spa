@@ -643,9 +643,20 @@ class TestHotelVision(unittest.TestCase):
             vision.HotelAction("press", "离开商店（不购买）", key="esc"),
         )
         self.assertIsNone(vision.shop_exit_action(room_view(1, 3, "I")))
-        self.assertIn("催化剂重塑", vision.special_stop(StubView(texts={
+        reshape = StubView(texts={
+            vision.ROOM_TITLE: "催化剂重塑",
+            vision.CARD_CONFIRM: "确认",
+        })
+        self.assertIsNone(vision.special_stop(reshape))
+        self.assertTrue(vision.reshape_page(reshape))
+        reshape_action = vision.reshape_action(reshape)
+        self.assertEqual((reshape_action.kind, reshape_action.key), ("press", "f"))
+        self.assertEqual(reshape_action.label, "催化剂重塑：按F确认")
+        self.assertIsNone(vision.reshape_action(StubView(texts={
             vision.ROOM_TITLE: "催化剂重塑",
         })))
+        self.assertFalse(vision.reshape_page(card_view()))
+        self.assertIsNone(vision.reshape_action(card_view()))
         self.assertIsNone(vision.special_stop(bonus_modal_view()))
         self.assertIsNone(vision.special_stop(card_view()))
         self.assertIsNone(vision.special_stop(room_view(1, 3, "I")))
@@ -1081,7 +1092,7 @@ class TestHotelEngine(unittest.TestCase):
                 )})
             if clicks == 2:
                 return registration_view(selected="I")
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(
             session, mode="lowest", reader=reader,
@@ -1089,7 +1100,7 @@ class TestHotelEngine(unittest.TestCase):
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [click[1:] for click in _clicks(session)],
             [
@@ -1257,7 +1268,7 @@ class TestHotelEngine(unittest.TestCase):
                 return StubView(locs={vision.RECOMMENDED_ACTIONS: (first, second)})
             if clicks == 2:
                 return registration_view(selected="I")
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(
             session, mode="lowest", team=2, reader=reader,
@@ -1265,7 +1276,7 @@ class TestHotelEngine(unittest.TestCase):
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [click[1:] for click in _clicks(session)],
             [
@@ -1298,7 +1309,7 @@ class TestHotelEngine(unittest.TestCase):
                 )
             if clicks == 2:
                 return registration_view(level=target, selected="I")
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(
             session, mode="lowest", level=target, reader=reader,
@@ -1306,7 +1317,7 @@ class TestHotelEngine(unittest.TestCase):
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [click[1:] for click in _clicks(session)],
             [
@@ -1340,14 +1351,14 @@ class TestHotelEngine(unittest.TestCase):
             turns = sum(1 for action in session.actions if action[0] == "turn")
             if turns < 12:
                 return room_view(1, 3, "I", doors=())
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         with patch.object(hotel_engine, "MAX_ACTIONS", 1), \
                 patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         turns = [a for a in session.actions if a[0] == "turn"]
         self.assertEqual(len(turns), 12)
         self.assertTrue(all(a == ("turn", "right") for a in turns))
@@ -1379,7 +1390,7 @@ class TestHotelEngine(unittest.TestCase):
 
         def reader(frame):
             if any(action[0] == "turn" for action in session.actions):
-                return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
             view = room_view(3, 12, "III", doors=())
             view.texts[vision.ROOM_PROMPT] = "选锋商店扇门进入下一房间"
             return view
@@ -1391,7 +1402,7 @@ class TestHotelEngine(unittest.TestCase):
         with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [action for action in session.actions if action[0] == "turn"],
             [("turn", "right")],
@@ -1601,7 +1612,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             calls["reader"] += 1
             if any(action[0] == "down" for action in session.actions):
-                return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
             moved = sum(step for _, step in turns if step is not None)
             # Model the live camera: a positive (right) count moves the badge
             # left by about 0.2 reference pixels per count.
@@ -1615,7 +1626,7 @@ class TestHotelEngine(unittest.TestCase):
         with patch.object(hotel_engine, "turn_view", side_effect=fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(calls["first_turn_reads"], 1)
         self.assertEqual([direction for direction, _ in turns],
                          ["right_small", "left_small"])
@@ -1648,11 +1659,11 @@ class TestHotelEngine(unittest.TestCase):
         session = FakeSession()
         engine = HotelEngine(
             session,
-            reader=lambda frame: StubView(texts={vision.ROOM_TITLE: "催化剂重塑"}),
+            reader=lambda frame: StubView(texts={vision.MODAL_TITLE: "客房寻珍"}),
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(session.actions, [])
         self.assertEqual(session.saved, ["stop"])
 
@@ -1712,13 +1723,13 @@ class TestHotelEngine(unittest.TestCase):
                 # The player is close enough that the floating door label is
                 # gone, while the room prompt is still present.
                 return room_view(1, 3, "I", doors=())
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(result.rooms, ((1, 3), (2, 3)))
         self.assertEqual(
             [a for a in session.actions if a[0] in ("down", "up")],
@@ -2233,7 +2244,7 @@ class TestHotelEngine(unittest.TestCase):
                 return StubView(texts={
                     vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
                 })
-            return StubView(texts={vision.ROOM_TITLE: "催化剂重塑"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         engine.register_sent = True
@@ -2241,7 +2252,7 @@ class TestHotelEngine(unittest.TestCase):
         engine.last_progress = (1, 3)
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("催化剂重塑", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"],
             [("press", "esc")],
@@ -2453,6 +2464,74 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("确认后选卡页面未切换", result.message)
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+
+    def test_catalyst_reshape_is_confirmed_with_f_and_continues(self):
+        session = FakeSession()
+
+        def reader(frame):
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            return card_view("催化剂重塑", selected=False)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+        self.assertEqual(session.actions.count(("press", "2")), 0)
+        self.assertEqual(_clicks(session), [])
+
+    def test_catalyst_reshape_retries_f_until_page_changes(self):
+        session = FakeSession()
+
+        def reader(frame):
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms >= 3:
+                return home_view()
+            return card_view("催化剂重塑", selected=False)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 3)
+        self.assertGreater(
+            session.time, hotel_engine.RESHAPE_CONFIRM_RETRY_SECONDS * 2,
+        )
+
+    def test_catalyst_reshape_stops_after_bounded_f_retries(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: card_view("催化剂重塑", selected=False),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("催化剂重塑：按F确认后页面仍未切换", result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 3)
+        self.assertEqual(session.actions.count(("press", "2")), 0)
+
+    def test_walk_releases_w_for_reshape_page_before_confirming(self):
+        session = FakeSession()
+        counter = {"n": 0}
+
+        def reader(frame):
+            counter["n"] += 1
+            if counter["n"] <= 2:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if not any(action == ("press", "f") for action in session.actions):
+                return card_view("催化剂重塑", selected=False)
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("press", "f")],
         )
 
     def test_bonus_click_retries_are_bounded(self):
