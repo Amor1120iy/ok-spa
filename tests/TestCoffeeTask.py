@@ -209,6 +209,26 @@ class TestAutoCoffeeTask(unittest.TestCase):
         task.log_warning.assert_called_once_with("体力不足，已停止", notify=True)
         task.log_info.assert_not_called()
 
+    def test_exit_after_dispatch_includes_pending_record_id(self):
+        for exc in (CoffeeExit("游戏失去焦点或任务已暂停，已停止"),
+                    RuntimeError("secret detail")):
+            with self.subTest(exc=type(exc).__name__):
+                task = self.make_task()
+                task.config["Reward Claim Limit"] = 1
+                with patch("src.tasks.AutoCoffeeTask.CoffeeSession"), \
+                        patch("src.tasks.AutoCoffeeTask.ensure_ready"), \
+                        patch("src.tasks.AutoCoffeeTask.ClaimBudget") as budget_cls, \
+                        patch("src.tasks.AutoCoffeeTask.CoffeeEngine") as engine_cls:
+                    budget = budget_cls.return_value
+                    budget.pending = "charge-0001"
+                    budget.with_pending.side_effect = (
+                        lambda message: f"{message}。请核对待核记录 charge-0001")
+                    engine_cls.return_value.run.side_effect = exc
+                    self.assertFalse(task.run())
+                message = task.info_set.call_args.args[1]
+                self.assertIn("请核对待核记录 charge-0001", message)
+                task.log_warning.assert_called_once_with(message, notify=True)
+
     def test_unexpected_exception_is_logged_without_leaking_detail(self):
         task = self.make_task()
         with patch("src.tasks.AutoCoffeeTask.CoffeeSession"), \

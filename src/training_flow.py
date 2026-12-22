@@ -5,6 +5,10 @@ Xicheng-Z/ok-sp's ``daily_flow.modules.training_*`` modules.
 Every action is gated by a freshly recognised frame: the selected category,
 dungeon title, price, difficulty row, reward radio and receipt page are all
 verified before the next click.  Unknown or conflicting screens stop input.
+
+The flow is synchronous business page recognition called by a runner inside
+one ok-script one-time task; it is not a task scheduler.  See
+``docs/development.md#training-queue-boundary`` for the verified boundary.
 """
 from __future__ import annotations
 
@@ -26,13 +30,16 @@ from src.combat_input import combat_input, send_lock_click
 from src.daily_rewards import RewardsError
 from src.foreground_click import click_training_point
 from src.frame_geometry import (
+    attach_geometry,
+    geometry_of,
     FrameGeometryError,
     client_area,
     resize_reference,
 )
-from src.input_guard import is_background_interaction, is_child_session_interaction
+from src.input_guard import is_background_interaction, is_foreground_interaction
 from src.held_inputs import register_pause_listener
 from src import keybindings
+from src.task_control import task_stopped
 from src.training_combat import AttackHold, CombatPolicy, combat_state
 from src.training_reader import TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS
 
@@ -147,10 +154,11 @@ def normalize_frame(frame):
                 "请将游戏客户区设为 16:9（历练按 1920×1080 标定），已停止"
             ) from None
         raise RuntimeError("未捕获到游戏画面，已停止") from None
+    geometry = geometry_of(client)
     frame = resize_reference(client, interpolation=cv2.INTER_LINEAR)
     if frame.ndim == 2:
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-    return np.ascontiguousarray(frame[:, :, :3])
+    return attach_geometry(np.ascontiguousarray(frame[:, :, :3]), geometry)
 
 
 def _ratio(text):
@@ -656,21 +664,34 @@ class TrainingFlow:
             raise RuntimeError("未捕获到游戏画面，已停止")
         self._raw_shape = getattr(raw, "shape", None)
         frame = normalize_frame(raw)
+        self._frame_geometry = geometry_of(frame)
+        setter = getattr(self.session, "set_frame_geometry", None)
+        if callable(setter):
+            setter(self._frame_geometry)
         self.last_frame = frame
         return frame
 
     def _click(self, point):
         interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
-        if is_background_interaction(interaction):
-            # F2 opens the panel through PostMessage, but its category tabs
-            # ignore window-message clicks even though the game plays a click
-            # sound.  Use a real pointer click only on the recognised training
-            # target; the helper restores the cursor and rechecks stop/focus.
+        if is_foreground_interaction(interaction) or is_background_interaction(interaction):
+            # The default Pynput/PyDirect backends send the real click through
+            # ok-script's task.click -> interaction.click; the helper adds the
+            # stop/user-input/focus/occlusion checks and refuses non-foreground
+            # backends.  The experimental PostMessage backend cannot switch
+            # training category tabs (window messages are ignored there), so
+            # click_training_point refuses it instead of sending raw Win32
+            # mouse events behind the framework's back.
             self.guard()
-            click_training_point(self.task, point, self._raw_shape)
+            geometry = getattr(self, "_frame_geometry", None)
+            if geometry is None:
+                click_training_point(self.task, point, self._raw_shape)
+            else:
+                click_training_point(self.task, point, self._raw_shape, geometry=geometry)
             return
         # TaskRewardsSession.click uses the old 1280x720 calibration and scales
         # by relative coordinates, so convert from the 1920x1080 reference.
+        # ChildSession runs inside the child session; test doubles have no
+        # executor interaction and keep this path as well.
         self.session.click(point[0] * 1280 / 1920, point[1] * 720 / 1080)
 
     def _press(self, key):
@@ -1059,7 +1080,8 @@ class TrainingFlow:
                 self.guard()
                 if action == "parry":
                     send_lock_click(
-                        "right", hold_seconds=.045, interaction=interaction
+                        "right", hold_seconds=.045, interaction=interaction,
+                        stopped=lambda: task_stopped(self.task),
                     )
                 elif action == "dodge":
                     self._hold_key(keybindings.key_for("dodge"), .05)

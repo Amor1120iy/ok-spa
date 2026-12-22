@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
+from pathlib import Path
 
+import cv2
 import numpy as np
 
 from src.hotel import engine as hotel_engine
@@ -79,7 +81,7 @@ def registration_frame(
 
 def registration_view(
     available=("I", "II", "III"), selected="II", mode_frame=None, *,
-    button="登记入住", team_empty=False,
+    button="登记入住", team_empty=False, level=vision.LAYER,
 ):
     wordmap = {}
     for tier, center in zip(vision.TIERS, vision.DIFFICULTY_CENTERS):
@@ -90,7 +92,7 @@ def registration_view(
         wordmap[vision.RECOMMENDED_TAB_BOX] = ("推荐搭档",)
     texts = {
         vision.HEADER: vision.HOTEL,
-        vision.REGISTER_TITLE: vision.LAYER,
+        vision.REGISTER_TITLE: level,
         vision.REGISTER_DIFFICULTY: "难度" + selected,
         vision.REGISTER_BUTTON: button,
     }
@@ -104,20 +106,21 @@ def registration_view(
 
 def room_view(
     current=1, total=3, tier="I", *, doors=(), prompt=True, start=False,
-    boss_hint=False,
+    start_hint=None, boss_hint=False, level=vision.LAYER,
 ):
+    hud_level = f"{level}难度"
     if tier == "I":
-        hud_words = ("进度", f"{current}/{total}", vision._EASY)
-        texts = {vision.ROOM_HUD_LINE: vision._EASY}
+        hud_words = ("进度", f"{current}/{total}", hud_level + "I")
+        texts = {vision.ROOM_HUD_LINE: hud_level + "I"}
     else:
-        hud_words = (f"辉煌岁月层级难度{tier}", "进度", f"{current}/{total}")
+        hud_words = (hud_level + tier, "进度", f"{current}/{total}")
         texts = {}
     if prompt:
         texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房间"
     if start:
         texts[vision.INTERACTION] = "开启战斗"
         texts[vision.INTERACTION_KEY] = "F"
-        texts[vision.ROOM_START_HINT] = "与目标交互后开启战斗"
+        texts[vision.ROOM_START_HINT] = start_hint or "与目标交互后开启战斗"
     elif boss_hint:
         texts[vision.ROOM_START_HINT] = "与目标交互后开启战斗"
     locs = {}
@@ -220,6 +223,7 @@ class TestHotelVision(unittest.TestCase):
     def test_parse_progress_requires_counter_and_label(self):
         self.assertEqual(vision.parse_progress(("辉煌岁月层级", "进度", "2/5")), (2, 5))
         self.assertEqual(vision.parse_progress(("辉煌岁月层级", "进度2/5")), (2, 5))
+        self.assertEqual(vision.parse_progress(("窃语与秘辛层级", "进度", "2/5")), (2, 5))
         self.assertIsNone(vision.parse_progress(("进度", "2/5")))
         self.assertIsNone(vision.parse_progress(("辉煌岁月层级", "2/5")))
         self.assertIsNone(vision.parse_progress(("辉煌岁月层级", "1/3", "2/3")))
@@ -230,30 +234,87 @@ class TestHotelVision(unittest.TestCase):
         self.assertEqual(vision.target_tier("highest", "IV"), "IV")
         self.assertEqual(vision.target_tier("highest_minus_1", "IV", 1), "III")
         self.assertEqual(vision.target_tier("highest_minus_1", "I", 1), "I")
+        self.assertEqual(vision.target_tier("III", None), "III")
+        self.assertEqual(vision.target_tier("V", "II"), "V")
+        self.assertIsNone(vision.target_tier("current", "IV"))
         self.assertIsNone(vision.target_tier("highest", None))
         self.assertIsNone(vision.target_tier("highest_minus_1", "IV", 0))
         self.assertIsNone(vision.target_tier("other", "IV"))
 
     def test_door_direction_tiers(self):
-        self.assertEqual(vision.door_direction(960), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(1050), ("w", "靠近战斗门"))
-        self.assertEqual(vision.door_direction(1051), ("right_small", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1260), ("right_small", "对准战斗门"))
-        self.assertEqual(vision.door_direction(1261), ("right", "对准战斗门"))
-        self.assertEqual(vision.door_direction(659), ("left", "对准战斗门"))
-        self.assertEqual(vision.door_direction(700), ("left_small", "对准战斗门"))
+        self.assertEqual(vision.DOOR_AIM_X, 900)
+        self.assertEqual(vision.door_direction(900), ("w", "靠近战斗门"))
+        self.assertEqual(vision.door_direction(930), ("w", "靠近战斗门"))
+        self.assertEqual(vision.door_direction(931), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(955), ("right_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(956), ("right_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1200), ("right_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(1201), ("right", "对准战斗门"))
+        self.assertEqual(vision.door_direction(599), ("left", "对准战斗门"))
+        self.assertEqual(vision.door_direction(845), ("left_fine", "对准战斗门"))
+        self.assertEqual(vision.door_direction(844), ("left_small", "对准战斗门"))
+        self.assertEqual(vision.door_direction(640), ("left_small", "对准战斗门"))
+        # The old screen-centre aim now intentionally sits left of the badge,
+        # so a door at 960 is nudged toward the left-biased aim point.
+        self.assertEqual(vision.door_direction(960), ("right_small", "对准战斗门"))
 
-    def test_door_target_prefers_unambiguous_nearest(self):
+    def test_door_turn_scales_mouse_counts_with_offset_and_gain(self):
+        self.assertEqual(vision.door_turn(900), ("w", "靠近战斗门", None))
+        key, label, step = vision.door_turn(1035)
+        self.assertEqual((key, label), ("right_small", "对准战斗门"))
+        self.assertEqual(step, 1275)
+        self.assertEqual(vision.door_turn(1035, 0.15)[2], 765)
+        self.assertEqual(vision.door_turn(750)[2], -1417)
+        self.assertEqual(vision.door_turn(935, 0.8)[2], 60)
+        self.assertEqual(vision.door_turn(1600, 0.03)[2], 1800)
+        self.assertEqual(vision.door_turn(1035, 0)[2], 1275)
+        self.assertEqual(vision.door_turn(1035, float("nan"))[2], 1275)
+
+    def test_door_target_prefers_leftmost_battle_door_deterministically(self):
         view = StubView(locs={vision.DOOR_SEARCH: (
-            OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 120
-            OcrWord("精英战斗", 1135, 300, 90, 30),  # centre 1180, offset 220
+            OcrWord("战斗", 800, 300, 80, 30),       # centre 840, offset 60
+            OcrWord("精英战斗", 1135, 300, 90, 30),  # centre 1180, offset 280
         )})
         self.assertEqual(vision.door_target(view), (840, 315))
-        ambiguous = StubView(locs={vision.DOOR_SEARCH: (
-            OcrWord("战斗", 860, 300, 80, 30),       # centre 900, offset 60
-            OcrWord("战斗", 970, 300, 80, 30),       # centre 1010, offset 50
+        # The right-hand door is exactly at the aim point, but the leftmost
+        # battle door still wins.  Re-ranking by distance each frame made the
+        # engine alternate between two doors while the camera turned.
+        right_on_aim = StubView(locs={vision.DOOR_SEARCH: (
+            OcrWord("战斗", 660, 300, 80, 30),        # centre 700, offset -200
+            OcrWord("精英战斗", 860, 300, 80, 30),    # centre 900, offset 0
         )})
-        self.assertIsNone(vision.door_target(ambiguous))
+        self.assertEqual(vision.door_target(right_on_aim), (700, 315))
+        tied = StubView(locs={vision.DOOR_SEARCH: (
+            OcrWord("战斗", 830, 300, 80, 30),       # centre 870, offset 30
+            OcrWord("战斗", 890, 300, 80, 30),       # centre 930, offset 30
+        )})
+        self.assertEqual(vision.door_target(tied), (870, 315))
+
+    def test_door_target_accepts_common_battle_door_variants(self):
+        labels = (
+            "战斗", "普通战斗", "精英战斗", "战斗·困难", "战斗困难",
+            "困难战斗", "战斗 困难", "无伤战斗", "首领战斗", "首领·战斗",
+        )
+        for label in labels:
+            word = OcrWord(label, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (word,)})
+            self.assertEqual(
+                vision.door_target(view), word.center, label,
+            )
+
+    def test_door_target_chooses_one_of_several_battle_doors(self):
+        battle = OcrWord("战斗", 780, 300, 80, 30)       # centre 820, offset 80
+        boss = OcrWord("首领战斗", 1000, 300, 120, 30)  # centre 1060, offset 160
+        view = StubView(locs={vision.DOOR_SEARCH: (battle, boss)})
+        self.assertEqual(vision.door_target(view), battle.center)
+        right_near_aim = OcrWord("精英战斗", 860, 300, 80, 30)  # centre 900
+        view = StubView(locs={vision.DOOR_SEARCH: (right_near_aim, battle)})
+        self.assertEqual(vision.door_target(view), battle.center)
+        # A non-battle side door does not win over a battle door even when it
+        # is closer to the aim point.
+        supply = OcrWord("补给商店", 850, 300, 100, 30)  # centre 900, offset 0
+        view = StubView(locs={vision.DOOR_SEARCH: (supply, battle)})
+        self.assertEqual(vision.door_target(view), battle.center)
 
     def test_room_evidence_reads_hard_and_easy_tiers(self):
         hard = room_view(2, 4, "III")
@@ -264,6 +325,25 @@ class TestHotelVision(unittest.TestCase):
         partial.texts[vision.ROOM_HUD_LINE] = "难度I"
         self.assertEqual(vision.room_evidence(partial), ((1, 3), None))
 
+    def test_room_evidence_votes_across_scales_when_hud_misreads_iii_as_ii(self):
+        class MisreadView(StubView):
+            def words(self, box, *, scale=None):
+                if tuple(box) == vision.ROOM_HUD:
+                    if scale == 3:
+                        return ("进度", "1/12", "150", "辉煌岁月层级 难度II")
+                    if scale == 2:
+                        return ("进度", "1/12", "150", "辉煌岁月层级 难度III")
+                return super().words(box, scale=scale)
+
+            def text(self, box, *, scale=None):
+                if tuple(box) == vision.ROOM_HUD_MID and scale == 2:
+                    return "难度Ⅲ"
+                return super().text(box, scale=scale)
+
+        view = MisreadView()
+        self.assertEqual(vision.room_evidence(view, expected="III"), ((1, 12), "III"))
+        self.assertEqual(vision.room_evidence(view), ((1, 12), "III"))
+
     def test_room_prompt_requires_explicit_text_and_remaining_rooms(self):
         view = room_view(1, 3)
         self.assertTrue(vision.room_prompt(view, (1, 3)))
@@ -271,6 +351,53 @@ class TestHotelVision(unittest.TestCase):
         self.assertFalse(vision.room_prompt(view, None))
         view.texts[vision.ROOM_PROMPT] = "选择一扇门"
         self.assertFalse(vision.room_prompt(view, (1, 3)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房闸商店"
+        self.assertTrue(vision.room_prompt(view, (1, 3)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房间 商店"
+        self.assertTrue(vision.room_prompt(view, (1, 3)))
+        # Real failure frame (2026-12-22 10:28): the supply-shop label was
+        # merged into the prompt and replaced its first half.
+        view.texts[vision.ROOM_PROMPT] = "选锋商店扇门进入下一房间"
+        self.assertTrue(vision.room_prompt(view, (3, 12)))
+        view.texts[vision.ROOM_PROMPT] = "选锋商店进入下一房间"
+        self.assertTrue(vision.room_prompt(view, (3, 12)))
+        # Real failure frames (2026-12-22 12:28): while the camera swept right,
+        # the shop sign/icon covered the middle of the prompt.  OCR kept the
+        # opening "选择一扇门" and trailing "房间" but garbled the middle.
+        for garbled in (
+            "选择一扇门进笑辛店房间",
+            "选择一扇门进笑辛点房间",
+            "选择一扇门进关下点房间",
+            "选择一扇门进欠牵点房间",
+        ):
+            view.texts[vision.ROOM_PROMPT] = garbled
+            self.assertTrue(vision.room_prompt(view, (9, 12)), garbled)
+        view.texts[vision.ROOM_PROMPT] = "选择商店"
+        self.assertFalse(vision.room_prompt(view, (3, 12)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入商店"
+        self.assertFalse(vision.room_prompt(view, (3, 12)))
+
+    def test_covered_room_prompt_keeps_scanning_instead_of_stopping(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(9, 12, "III", prompt=False),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.expected_tier = "III"
+        engine._tier_verified = True
+        engine.last_progress = (9, 12)
+        engine.rooms = [(9, 12)]
+        view = room_view(9, 12, "III", prompt=False)
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进笑辛店房间"
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("turn", "寻找战斗门", "right"),
+        )
 
     def test_registration_selects_lowest_and_confirms_when_ready(self):
         view = registration_view(selected="II")
@@ -363,6 +490,137 @@ class TestHotelVision(unittest.TestCase):
         )})
         self.assertIsNone(vision.recommended_team_action(missing))
 
+    def test_registration_current_and_fixed_difficulty_modes(self):
+        action = vision.registration_action(
+            registration_view(selected="II"), mode="current",
+        )
+        self.assertEqual(
+            (action.kind, action.label, action.tier),
+            ("click", "登记入住难度II", "II"),
+        )
+        action = vision.registration_action(
+            registration_view(selected="I"), mode="III",
+        )
+        self.assertEqual(
+            (action.kind, action.label, action.point, action.tier),
+            (
+                "click", "选择难度 III",
+                (vision.DIFFICULTY_CENTERS[2], vision.DIFFICULTY_Y), "III",
+            ),
+        )
+        locked = vision.registration_action(
+            registration_view(selected="I"), mode="IV",
+        )
+        self.assertEqual(locked.kind, "stop")
+        self.assertIn("尚未解锁", locked.label)
+
+    def test_registration_selects_other_level_and_checks_expected_level(self):
+        target = vision.HOTEL_LEVELS[1]
+        view = registration_view(level=target, selected="II")
+        self.assertEqual(vision.registration_level(view), target)
+        action = vision.registration_action(view, mode="current", level=target)
+        self.assertEqual(
+            (action.kind, action.label), ("click", "登记入住难度II"),
+        )
+        self.assertIsNone(vision.registration_action(
+            view, mode="current", level=vision.LAYER,
+        ))
+        self.assertEqual(
+            vision.registration_action(view, mode="current").label,
+            "登记入住难度II",
+        )
+
+    def test_recommended_team_picks_configured_row_and_stops_when_missing(self):
+        first = OcrWord("应用", x=1210, y=330, width=48, height=24)
+        second = OcrWord("应用", x=1210, y=550, width=48, height=24)
+        third = OcrWord("应用", x=1210, y=700, width=48, height=24)
+        view = StubView(locs={vision.RECOMMENDED_ACTIONS: (
+            first,
+            OcrWord("缺少主控", x=1180, y=400, width=120, height=24),
+            second,
+            third,
+        )})
+        self.assertEqual(vision.recommended_team_action(view).point, first.center)
+        self.assertEqual(vision.recommended_team_action(view, team=2).point, second.center)
+        self.assertEqual(vision.recommended_team_action(view, team=3).point, third.center)
+        missing = StubView(locs={vision.RECOMMENDED_ACTIONS: (first, second)})
+        action = vision.recommended_team_action(missing, team=3)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("推荐队伍 3", action.label)
+        self.assertIsNone(vision.recommended_team_action(missing, team=4))
+
+    def test_manual_team_stops_when_party_is_empty(self):
+        empty = registration_view(
+            selected="I", button="配置阵容", team_empty=True,
+        )
+        action = vision.registration_action(empty, mode="lowest", team=4)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("手动编队", action.label)
+        ready = registration_view(selected="I")
+        self.assertEqual(
+            vision.registration_action(ready, mode="lowest", team=4).label,
+            "登记入住难度I",
+        )
+
+    def test_entry_action_selects_configured_lobby_level(self):
+        target = vision.HOTEL_LEVELS[1]
+        word = OcrWord(target, x=1300, y=880, width=160, height=40)
+        lobby = StubView(
+            texts={
+                vision.HEADER: vision.HOTEL,
+                vision.WEEKLY_REWARD: "每周报酬",
+                vision.HOTEL_LAYER_ENTRY: vision.LAYER,
+            },
+            locs={vision.LEVEL_ENTRY_BOX: (
+                OcrWord(vision.LAYER, x=1030, y=880, width=160, height=40),
+                word,
+            )},
+        )
+        self.assertEqual(
+            vision.entry_action(lobby),
+            vision.HotelAction("click", "选择辉煌岁月层级", (1235, 981)),
+        )
+        action = vision.entry_action(lobby, level=target)
+        self.assertEqual(
+            (action.kind, action.label, action.point),
+            ("click", f"选择{target}", word.center),
+        )
+        self.assertIsNone(vision.entry_action(
+            lobby, level=vision.HOTEL_LEVELS[2],
+        ))
+        ambiguous = StubView(
+            texts={
+                vision.HEADER: vision.HOTEL,
+                vision.WEEKLY_REWARD: "每周报酬",
+                vision.HOTEL_LAYER_ENTRY: "无法识别",
+            },
+            locs={vision.LEVEL_ENTRY_BOX: (
+                OcrWord(vision.LAYER, x=1030, y=880, width=160, height=40),
+                word,
+            )},
+        )
+        self.assertIsNone(vision.entry_action(ambiguous))
+        self.assertEqual(
+            vision.entry_action(ambiguous, level=target).point, word.center,
+        )
+        self.assertIsNone(vision.entry_action(
+            registration_view(level=target, selected="I"), level=target,
+        ))
+
+    def test_room_evidence_reads_other_level_hud(self):
+        view = room_view(2, 5, "II", level=vision.HOTEL_LEVELS[1])
+        self.assertEqual(vision.room_evidence(view), ((2, 5), "II"))
+        self.assertEqual(vision.room_level(view), vision.HOTEL_LEVELS[1])
+        for level in vision.HOTEL_LEVELS:
+            self.assertEqual(
+                vision.room_level(room_view(1, 12, "III", level=level)),
+                level,
+            )
+        missing = room_view(1, 12, "I")
+        missing.wordmap[vision.ROOM_HUD] = ("进度", "1/12", "难度I")
+        missing.texts.pop(vision.ROOM_HUD_LINE, None)
+        self.assertIsNone(vision.room_level(missing))
+
     def test_entry_actions(self):
         interaction = StubView(texts={
             vision.INTERACTION: vision.HOTEL, vision.INTERACTION_KEY: "F",
@@ -408,26 +666,62 @@ class TestHotelVision(unittest.TestCase):
         self.assertIn("住宿中止", vision.special_stop(StubView(texts={
             vision.SUMMARY_TITLE: "住宿中止",
         })))
-        self.assertIn("纪念品选择", vision.special_stop(StubView(texts={
+        self.assertIsNone(vision.special_stop(StubView(texts={
             vision.ROOM_TITLE: "纪念品选择",
         })))
-        self.assertIn("商店", vision.special_stop(StubView(texts={
+        shop = StubView(texts={
             vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
-        })))
-        self.assertIn("催化剂重塑", vision.special_stop(StubView(texts={
+        })
+        self.assertIsNone(vision.special_stop(shop))
+        self.assertEqual(
+            vision.shop_exit_action(shop),
+            vision.HotelAction("press", "离开商店（不购买）", key="esc"),
+        )
+        self.assertIsNone(vision.shop_exit_action(room_view(1, 3, "I")))
+        reshape = StubView(texts={
+            vision.ROOM_TITLE: "催化剂重塑",
+            vision.CARD_CONFIRM: "确认",
+        })
+        self.assertIsNone(vision.special_stop(reshape))
+        self.assertTrue(vision.reshape_page(reshape))
+        reshape_action = vision.reshape_action(reshape)
+        self.assertEqual((reshape_action.kind, reshape_action.key), ("press", "f"))
+        self.assertEqual(reshape_action.label, "催化剂重塑：按F确认")
+        self.assertIsNone(vision.reshape_action(StubView(texts={
             vision.ROOM_TITLE: "催化剂重塑",
         })))
+        self.assertFalse(vision.reshape_page(card_view()))
+        self.assertIsNone(vision.reshape_action(card_view()))
         self.assertIsNone(vision.special_stop(bonus_modal_view()))
         self.assertIsNone(vision.special_stop(card_view()))
         self.assertIsNone(vision.special_stop(room_view(1, 3, "I")))
 
-    def test_card_action_selects_middle_then_confirms_gold_button(self):
+    def test_card_action_uses_number_key_then_confirms_gold_button(self):
         unselected = vision.card_action(card_view(selected=False))
         self.assertEqual(
-            (unselected.kind, unselected.point), ("click", (960, 520)),
+            (unselected.kind, unselected.key), ("press", "2"),
         )
+        self.assertEqual(unselected.label, "催化剂选择：按2选择中间卡牌")
         selected = vision.card_action(card_view(selected=True))
         self.assertEqual((selected.kind, selected.key), ("press", "f"))
+        souvenir_unselected = vision.card_action(card_view(
+            "纪念品选择", selected=False,
+        ))
+        self.assertEqual(
+            (souvenir_unselected.kind, souvenir_unselected.key), ("press", "2"),
+        )
+        self.assertEqual(
+            souvenir_unselected.label, "纪念品选择：按2选择中间卡牌",
+        )
+        souvenir_selected = vision.card_action(card_view(
+            "纪念品选择", selected=True,
+        ))
+        self.assertEqual(
+            (souvenir_selected.kind, souvenir_selected.key), ("press", "f"),
+        )
+        self.assertEqual(
+            souvenir_selected.label, "纪念品选择：确认所选卡牌",
+        )
         self.assertIsNone(vision.card_action(card_view(
             title="催化剂重塑", selected=False,
         )))
@@ -467,6 +761,124 @@ class TestHotelVision(unittest.TestCase):
         self.assertEqual(result("战斗失败"), "defeat")
         self.assertEqual(result("住宿中止"), "aborted")
         self.assertIsNone(result("选择一扇门"))
+
+    def _door_template_frame(self):
+        path = Path(__file__).resolve().parent / "images" / "hotel_door_36.png"
+        frame = cv2.imread(str(path))
+        self.assertIsNotNone(frame)
+        self.assertEqual(frame.shape[:2], (1080, 1920))
+        return frame
+
+    def _top_door_template_frame(self):
+        path = Path(__file__).resolve().parent / "images" / "hotel_door_41_top.png"
+        crop = cv2.imread(str(path))
+        self.assertIsNotNone(crop)
+        self.assertEqual(crop.shape[:2], (150, 170))
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        frame[40:190, 760:930] = crop
+        return frame
+
+    def test_door_icon_template_finds_the_battle_door_without_ocr_label(self):
+        target = vision.door_target(StubView(frame=self._door_template_frame()))
+        self.assertIsNotNone(target)
+        self.assertLessEqual(abs(target[0] - 916), 6)
+        self.assertLessEqual(abs(target[1] - 348), 6)
+
+    def test_door_target_accepts_battle_label_high_in_the_frame(self):
+        label = OcrWord("战斗", 812, 121, 58, 36)
+        view = StubView(locs={vision.DOOR_SEARCH: (label,)})
+        self.assertEqual(vision.door_target(view), label.center)
+
+    def test_door_icon_template_finds_top_battle_door_from_template_41(self):
+        view = StubView(frame=self._top_door_template_frame())
+        target = vision.door_target(view)
+        self.assertIsNotNone(target)
+        self.assertLessEqual(abs(target[0] - 839), 6)
+        self.assertLessEqual(abs(target[1] - 90), 6)
+
+    def test_door_icon_template_does_not_override_excluded_door_label(self):
+        event_label = OcrWord("随机事件", x=850, y=360, width=130, height=30)
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (event_label,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertIsNone(vision.door_target(view))
+
+    def test_door_icon_template_keeps_allowed_battle_door_variants(self):
+        hard_label = OcrWord("战斗·困难", x=850, y=360, width=130, height=30)
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (hard_label,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertEqual(vision.door_target(view), hard_label.center)
+
+    def test_non_battle_side_doors_are_not_selected(self):
+        for label in ("随机事件", "恢复生命值", "休息"):
+            word = OcrWord(label, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (word,)})
+            self.assertIsNone(vision.door_target(view), label)
+
+    def test_supply_shop_is_a_fallback_only_without_a_battle_door(self):
+        shop = OcrWord("补给商店", x=840, y=300, width=120, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+        self.assertEqual(vision.door_target(view), shop.center)
+
+        other_shop = OcrWord("补给商店", x=1120, y=300, width=120, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (other_shop, shop)})
+        self.assertEqual(vision.door_target(view), shop.center)
+
+        # A supply-shop label beside the battle template must never turn the
+        # shop icon into a battle door; it remains the shop fallback.
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (shop,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertEqual(vision.door_target(view), shop.center)
+
+    def test_truncated_supply_shop_label_is_still_a_fallback(self):
+        for text in ("补给高", "补给"):
+            shop = OcrWord(text, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+            self.assertEqual(vision.door_target(view), shop.center, text)
+
+    def test_supply_label_suppresses_a_distant_battle_template_icon(self):
+        # A shop NPC can have an overhead icon that matches the battle badge
+        # template.  Once the shop label is readable, a template-only icon
+        # must not be promoted to a battle door even when it is too far away
+        # from the label for the old nearby-label rejection.
+        shop = OcrWord("补给商店", x=1120, y=300, width=120, height=30)
+        view = StubView(
+            locs={vision.DOOR_SEARCH: (shop,)},
+            frame=self._door_template_frame(),
+        )
+        self.assertEqual(vision.door_choices(view), (None, shop.center))
+        self.assertEqual(vision.door_target(view), shop.center)
+        self.assertIsNone(vision.door_target(view, allow_supply=False))
+
+    def test_door_choices_keeps_battle_and_supply_targets_separate(self):
+        shop = OcrWord("补给商店", x=1120, y=300, width=120, height=30)
+        battle = OcrWord("战斗", x=860, y=300, width=80, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (shop, battle)})
+        self.assertEqual(
+            vision.door_choices(view), (battle.center, shop.center),
+        )
+        self.assertEqual(vision.door_target(view), battle.center)
+
+    def test_supply_shop_fallback_can_be_disabled_while_approaching(self):
+        shop = OcrWord("补给商店", x=840, y=300, width=120, height=30)
+        battle = OcrWord("战斗", x=880, y=300, width=80, height=30)
+        shop_only = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+        self.assertEqual(vision.door_target(shop_only), shop.center)
+        self.assertIsNone(vision.door_target(shop_only, allow_supply=False))
+        both = StubView(locs={vision.DOOR_SEARCH: (shop, battle)})
+        self.assertEqual(
+            vision.door_target(both, allow_supply=False), battle.center,
+        )
+
+    def test_elite_battle_door_label_is_still_accepted(self):
+        elite = OcrWord("精英战斗", x=960, y=300, width=110, height=30)
+        view = StubView(locs={vision.DOOR_SEARCH: (elite,)})
+        self.assertEqual(vision.door_target(view), elite.center)
 
 
 class FakeSession:
@@ -525,9 +937,28 @@ def _clicks(session):
 
 
 class TestHotelEngine(unittest.TestCase):
-    def fake_turn(self, task, session, guard, direction, feature="旅馆"):
+    def fake_turn(self, task, session, guard, direction, feature="旅馆", step=None):
         guard()
         session.actions.append(("turn", direction))
+
+    def _shop_scan_engine(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, reader=lambda frame: StubView(),
+            hit_factory=lambda f: None,
+        )
+        engine.register_sent = True
+        engine.expected_tier = "I"
+        engine.last_progress = (1, 3)
+        return session, engine
+
+    @staticmethod
+    def _supply_room(shop_x=vision.DOOR_AIM_X):
+        view = room_view(1, 3, "I", prompt=True, doors=())
+        view.locs[vision.DOOR_SEARCH] = (
+            OcrWord("补给商店", x=shop_x - 60, y=300, width=120, height=30),
+        )
+        return view
 
     def test_entry_flow_walks_rooms_and_hands_off_to_combat(self):
         session = FakeSession()
@@ -557,13 +988,13 @@ class TestHotelEngine(unittest.TestCase):
             ups = sum(1 for a in session.actions if a == ("up", "w"))
             turns = sum(1 for a in session.actions if a[0] == "turn")
             if downs == 0:
-                return room_view(1, 3, "I", doors=(940,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             if downs == 1:
                 if ups == 0:
-                    return room_view(2, 3, "I", doors=(1250,))
+                    return room_view(2, 3, "I", doors=(1190,))
                 if turns == 0:
-                    return room_view(2, 3, "I", doors=(1250,))
-                return room_view(2, 3, "I", doors=(960,))
+                    return room_view(2, 3, "I", doors=(1190,))
+                return room_view(2, 3, "I", doors=(vision.DOOR_AIM_X,))
             return room_view(3, 3, "I", prompt=False, start=True)
 
         combat = Mock()
@@ -598,6 +1029,93 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("stop", session.saved)
         combat.run.assert_called_once()
 
+    def test_open_world_start_presses_escape_before_entering_city_menu(self):
+        session = FakeSession()
+        open_world = StubView()
+        city_menu = StubView(texts={
+            vision.MENU_EVENTS: "城中大事", vision.MENU_ROAM: "城中动向",
+        })
+        failed = StubView(texts={vision.FAILURE_TITLE: "战斗失败"})
+        views = [open_world, open_world, city_menu, city_menu, failed]
+
+        def reader(frame):
+            return views.pop(0) if views else failed
+
+        def hit_factory(frame):
+            return lambda key, *args, **kwargs: key in (
+                "menu_anchor", "hud_h", "hud_tab",
+            )
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=hit_factory,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(session.actions[:2], [
+            ("press", "esc"), ("click", 449, 482),
+        ])
+        self.assertIn("战斗失败", result.message)
+
+    def test_room_start_accepts_later_room_short_hint_but_still_requires_f(self):
+        self.assertTrue(HotelEngine._room_start(room_view(
+            2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+        )))
+        self.assertTrue(HotelEngine._room_start(room_view(
+            2, 3, "I", prompt=False, start=True,
+        )))
+        view = room_view(
+            2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+        )
+        view.texts[vision.INTERACTION_KEY] = ""
+        self.assertFalse(HotelEngine._room_start(view))
+
+    def test_short_battle_hint_in_a_later_room_still_presses_f(self):
+        session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。", frame=None,
+        )
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: room_view(
+                2, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+            ),
+            hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_combat_hud_after_room_entry_takes_over_without_pressing_f(self):
+        session = FakeSession()
+        combat_frame = np.full((1080, 1920, 3), 33, dtype=np.uint8)
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。", frame=None,
+        )
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: StubView(frame=combat_frame),
+            hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        engine.register_sent = True
+        engine.expected_tier = "I"
+        engine.last_progress = (1, 3)
+        with patch.object(hotel_engine, "find_combat_hud", return_value=object()):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [],
+        )
+        combat.run.assert_called_once()
+
     def test_team_setup_applies_recommended_team_then_registers(self):
         session = FakeSession()
         apply_word = OcrWord("应用", x=1210, y=550, width=48, height=24)
@@ -615,7 +1133,7 @@ class TestHotelEngine(unittest.TestCase):
                 )})
             if clicks == 2:
                 return registration_view(selected="I")
-            return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(
             session, mode="lowest", reader=reader,
@@ -623,7 +1141,7 @@ class TestHotelEngine(unittest.TestCase):
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("纪念品选择", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(
             [click[1:] for click in _clicks(session)],
             [
@@ -666,27 +1184,232 @@ class TestHotelEngine(unittest.TestCase):
                 )
                 self.assertIn("未重复点击", result.message)
 
-    def test_unknown_doors_are_searched_a_bounded_number_of_times(self):
+    def test_registration_click_retries_when_page_stays_after_click(self):
         session = FakeSession()
 
         def reader(frame):
-            return room_view(1, 3, "I", doors=())
+            if len(_clicks(session)) < 2:
+                return registration_view(selected="III")
+            return StubView(texts={vision.FAILURE_TITLE: "战斗失败"})
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("战斗失败", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [vision.REGISTER_BUTTON_CLICK, vision.REGISTER_BUTTON_CLICK],
+        )
+        self.assertEqual(engine.actions, 2)
+
+    def test_registration_click_retries_are_bounded(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: registration_view(selected="III"),
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("登记入住连续点击后页面仍未切换", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [vision.REGISTER_BUTTON_CLICK] * hotel_engine.MAX_REGISTER_CLICKS,
+        )
+        self.assertEqual(engine.actions, hotel_engine.MAX_REGISTER_CLICKS)
+
+    def test_registration_loading_screen_does_not_repeat_the_click(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if not _clicks(session):
+                return registration_view(selected="III")
+            if session.time < 15.0:
+                return StubView()
+            return StubView(texts={vision.SUMMARY_TITLE: "住宿中止"})
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("住宿中止", result.message)
+        self.assertEqual(len(_clicks(session)), 1)
+
+    def test_registration_transition_timeout_stops_after_one_click(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if not _clicks(session):
+                return registration_view(selected="III")
+            return StubView()
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("登记入住后页面未进入房间", result.message)
+        self.assertEqual(len(_clicks(session)), 1)
+
+    def test_registration_timeout_does_not_fire_after_first_room(self):
+        session = FakeSession()
+        combat_done = {"value": False}
+
+        def reader(frame):
+            if not combat_done["value"]:
+                return room_view(
+                    1, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+                )
+            if session.time < 30.0:
+                return StubView()
+            return StubView(texts={vision.SUMMARY_TITLE: "住宿中止"})
+
+        def run_combat():
+            combat_done["value"] = True
+            session.time += 26.0
+            return SimpleNamespace(ok=True, message="", frame=None)
+
+        combat = Mock()
+        combat.run.side_effect = run_combat
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: combat,
+        )
+        engine.register_sent = True
+        engine._register_clicked_at = 0.0
+        engine._register_clicks = 1
+        engine.expected_tier = "I"
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("住宿中止", result.message)
+        self.assertNotIn("登记入住后页面未进入房间", result.message)
+        self.assertEqual(result.rooms, ((1, 3),))
+        self.assertIsNone(engine._register_clicked_at)
+        self.assertEqual(engine._register_clicks, 0)
+        combat.run.assert_called_once()
+
+    def test_team_setup_uses_configured_recommended_row(self):
+        session = FakeSession()
+        first = OcrWord("应用", x=1210, y=330, width=48, height=24)
+        second = OcrWord("应用", x=1210, y=550, width=48, height=24)
+
+        def reader(frame):
+            clicks = len(_clicks(session))
+            if clicks == 0:
+                return registration_view(
+                    selected="I", button="配置阵容", team_empty=True,
+                )
+            if clicks == 1:
+                return StubView(locs={vision.RECOMMENDED_ACTIONS: (first, second)})
+            if clicks == 2:
+                return registration_view(selected="I")
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(
+            session, mode="lowest", team=2, reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [
+                vision.RECOMMENDED_TAB_POINT,
+                second.center,
+                vision.REGISTER_BUTTON_CLICK,
+            ],
+        )
+
+    def test_level_switch_returns_to_lobby_selects_target_and_registers(self):
+        target = vision.HOTEL_LEVELS[1]
+        target_word = OcrWord(target, x=1290, y=880, width=170, height=40)
+        session = FakeSession()
+
+        def reader(frame):
+            clicks = len(_clicks(session))
+            if clicks == 0:
+                return registration_view(level=vision.LAYER, selected="III")
+            if clicks == 1:
+                return StubView(
+                    texts={
+                        vision.HEADER: vision.HOTEL,
+                        vision.WEEKLY_REWARD: "每周报酬",
+                        vision.HOTEL_LAYER_ENTRY: vision.LAYER,
+                    },
+                    locs={vision.LEVEL_ENTRY_BOX: (
+                        OcrWord(vision.LAYER, x=1020, y=880, width=170, height=40),
+                        target_word,
+                    )},
+                )
+            if clicks == 2:
+                return registration_view(level=target, selected="I")
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(
+            session, mode="lowest", level=target, reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [
+                vision.LEVEL_BACK_POINT,
+                target_word.center,
+                vision.REGISTER_BUTTON_CLICK,
+            ],
+        )
+
+    def test_level_switch_times_out_when_lobby_never_returns(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest", level=vision.HOTEL_LEVELS[1],
+            reader=lambda frame: registration_view(
+                level=vision.LAYER, selected="III",
+            ),
+            hit_factory=lambda f: None,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("页面未返回大厅", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [vision.LEVEL_BACK_POINT],
+        )
+
+    def test_unknown_doors_keep_turning_without_a_cap_or_action_budget_cost(self):
+        session = FakeSession()
+
+        def reader(frame):
+            turns = sum(1 for action in session.actions if action[0] == "turn")
+            if turns < 12:
+                return room_view(1, 3, "I", doors=())
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
-        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+        with patch.object(hotel_engine, "MAX_ACTIONS", 1), \
+                patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("转向寻找战斗门超过上限", result.message)
+        self.assertIn("客房寻珍", result.message)
         turns = [a for a in session.actions if a[0] == "turn"]
-        self.assertEqual(len(turns), vision_hotel_max_seek_turns())
-        self.assertTrue(all(a == ("turn", "right_small") for a in turns))
-        self.assertEqual(result.actions, vision_hotel_max_seek_turns())
+        self.assertEqual(len(turns), 12)
+        self.assertTrue(all(a == ("turn", "right") for a in turns))
+        self.assertEqual(result.actions, 0)
 
     def test_starting_inside_room_without_known_highest_tier_stops(self):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="highest",
-            reader=lambda frame: room_view(1, 3, "III", doors=(960,)),
+            reader=lambda frame: room_view(1, 3, "III", doors=(vision.DOOR_AIM_X,)),
         )
         result = engine.run()
         self.assertFalse(result.ok)
@@ -697,11 +1420,266 @@ class TestHotelEngine(unittest.TestCase):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="lowest",
-            reader=lambda frame: room_view(1, 3, "II", doors=(960,)),
+            reader=lambda frame: room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,)),
         )
         result = engine.run()
         self.assertIn("与目标难度 I 不符", result.message)
         self.assertEqual(session.actions, [])
+
+    def test_resume_current_run_adopts_hud_and_keeps_scanning_after_merged_prompt(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if any(action[0] == "turn" for action in session.actions):
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+            view = room_view(3, 12, "III", doors=())
+            view.texts[vision.ROOM_PROMPT] = "选锋商店扇门进入下一房间"
+            return view
+
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=reader, hit_factory=lambda f: None, resume=True,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [action for action in session.actions if action[0] == "turn"],
+            [("turn", "right")],
+        )
+        self.assertTrue(engine.resumed)
+        self.assertEqual(engine.expected_tier, "III")
+        self.assertEqual(engine.level, vision.LAYER)
+        self.assertEqual(engine.last_progress, (3, 12))
+
+    def test_resume_waits_for_clear_hud_then_stops_without_guessing(self):
+        session = FakeSession()
+        view = room_view(1, 12, "I")
+        view.wordmap[vision.ROOM_HUD] = (
+            "进度", "1/12", vision.LAYER + "难度",
+        )
+        view.texts.pop(vision.ROOM_HUD_LINE, None)
+        engine = HotelEngine(
+            session, mode="lowest", reader=lambda frame: view,
+            hit_factory=lambda f: None, resume=True,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("未能从左上角确认关卡与难度", result.message)
+        self.assertFalse(engine.resumed)
+        self.assertEqual(session.actions, [])
+        self.assertGreaterEqual(session.time, hotel_engine.RESUME_OCR_TIMEOUT_SECONDS)
+
+    def test_resume_disabled_keeps_old_in_room_stop(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: room_view(1, 3, "III", doors=(vision.DOOR_AIM_X,)),
+            resume=False,
+        )
+        result = engine.run()
+        self.assertIn("与目标难度 I 不符", result.message)
+        self.assertEqual(session.actions, [])
+
+    def test_registered_run_ignores_tier_misread_in_room(self):
+        session = FakeSession()
+        calls = {"n": 0}
+
+        def reader(frame):
+            calls["n"] += 1
+            if calls["n"] <= 5:
+                return room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,))
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+        )
+        engine.expected_tier = "III"
+        engine.register_sent = True
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_started_in_room_checks_tier_once_then_stops_monitoring(self):
+        session = FakeSession()
+        state = {"first": True}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs:
+                return room_view(1, 3, "II", prompt=False, start=True)
+            if state["first"]:
+                state["first"] = False
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            # After the first confirmed tier, the tiny HUD glyph can be
+            # misread or covered while the camera turns; it must not stop.
+            return room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,))
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertTrue(engine._tier_verified)
+        combat.run.assert_called_once()
+
+    def test_registered_run_ignores_changed_tier_while_approaching_and_fights(self):
+        session = FakeSession()
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs:
+                return room_view(2, 12, "II", prompt=False, start=True)
+            return room_view(2, 12, "II", doors=(vision.DOOR_AIM_X,))
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        engine.expected_tier = "III"
+        engine.register_sent = True
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertIn(("press", "f"), session.actions)
+        combat.run.assert_called_once()
+
+    def test_two_battle_doors_commit_leftmost_without_oscillating(self):
+        session = FakeSession()
+
+        def reader(frame):
+            turns = [a for a in session.actions if a[0] == "turn"]
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if not turns:
+                return room_view(1, 3, "I", doors=(700, 1000))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(900, 1000))
+            if downs > ups:
+                # The chosen door's label fades; the other battle door stays
+                # visible to the right of the aim point.
+                return room_view(
+                    1, 3, "I", prompt=False, doors=(1000,),
+                )
+            if downs == 1:
+                # Still no start prompt after the first hold: the engine must
+                # keep walking straight instead of turning back to the other
+                # battle door.
+                return room_view(
+                    1, 3, "I", prompt=False, doors=(1000,),
+                )
+            return room_view(
+                1, 3, "I", prompt=False, start=True,
+            )
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertEqual(result.message, "测试用战斗停止。")
+        turns = [a for a in session.actions if a[0] == "turn"]
+        self.assertEqual(len(turns), 1)
+        self.assertTrue(turns[0][1].startswith("left"), turns)
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_door_alignment_uses_fine_steps_before_walking(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if any(action == ("down", "w") for action in session.actions):
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+            turns = [action for action in session.actions if action[0] == "turn"]
+            if not turns:
+                return room_view(1, 3, "I", doors=(955,))
+            if len(turns) == 1:
+                return room_view(1, 3, "I", doors=(935,))
+            return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [action[1] for action in session.actions if action[0] == "turn"],
+            ["right_fine", "right_fine"],
+        )
+        self.assertEqual(
+            [action for action in session.actions if action[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+
+    def test_proportional_turn_executes_on_one_frame_and_converges(self):
+        session = FakeSession()
+        calls = {"reader": 0, "first_turn_reads": None}
+        turns = []
+
+        def fake_turn(task, session, guard, direction, feature="旅馆", step=None):
+            guard()
+            if calls["first_turn_reads"] is None:
+                calls["first_turn_reads"] = calls["reader"]
+            turns.append((direction, step))
+            session.actions.append(("turn", direction))
+
+        def reader(frame):
+            calls["reader"] += 1
+            if any(action[0] == "down" for action in session.actions):
+                return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+            moved = sum(step for _, step in turns if step is not None)
+            # Model the live camera: a positive (right) count moves the badge
+            # left by about 0.2 reference pixels per count.
+            return room_view(1, 3, "I", doors=(1050 - round(moved * 0.2),))
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        engine.expected_tier = "I"
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        with patch.object(hotel_engine, "turn_view", side_effect=fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(calls["first_turn_reads"], 1)
+        self.assertEqual([direction for direction, _ in turns],
+                         ["right_small", "left_small"])
+        self.assertGreater(turns[0][1], 0)
+        self.assertLess(turns[1][1], 0)
+        self.assertLess(abs(turns[1][1]), abs(turns[0][1]))
+        self.assertIsNotNone(engine._door_gain)
+        self.assertAlmostEqual(engine._door_gain, 0.2, places=2)
+        self.assertEqual(
+            [action for action in session.actions if action[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
 
     def test_conflicting_room_counter_stops(self):
         session = FakeSession()
@@ -716,17 +1694,17 @@ class TestHotelEngine(unittest.TestCase):
             result = engine.run()
         self.assertFalse(result.ok)
         self.assertIn("与已确认进度不符", result.message)
-        self.assertEqual([a for a in session.actions if a[0] == "turn"], [("turn", "right_small")])
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [("turn", "right")])
 
     def test_special_page_stops_before_any_input_and_saves_frame(self):
         session = FakeSession()
         engine = HotelEngine(
             session,
-            reader=lambda frame: StubView(texts={vision.ROOM_TITLE: "纪念品选择"}),
+            reader=lambda frame: StubView(texts={vision.MODAL_TITLE: "客房寻珍"}),
         )
         result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("纪念品选择", result.message)
+        self.assertIn("客房寻珍", result.message)
         self.assertEqual(session.actions, [])
         self.assertEqual(session.saved, ["stop"])
 
@@ -751,23 +1729,813 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("未确认同一旅馆操作", result.message)
         self.assertEqual(session.actions, [])
 
-    def test_walk_releases_w_and_respects_early_stop(self):
+    def test_walk_releases_w_when_room_evidence_disappears(self):
         session = FakeSession()
         counter = {"n": 0}
 
         def reader(frame):
             counter["n"] += 1
             if counter["n"] <= 2:
-                return room_view(1, 3, "I", doors=(960,))
-            return room_view(1, 3, "I", doors=(), prompt=False)
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            return StubView(texts={})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
         result = engine.run()
         self.assertFalse(result.ok)
-        # The hold released after one 0.08s poll, not after the 1.6s limit.
+        # The hold released after one 0.08s poll, not after the 4s limit.
         self.assertEqual(session.actions, [("down", "w"), ("up", "w")])
         self.assertEqual(result.actions, 1)
         self.assertIn("未识别到可执行的旅馆操作", result.message)
+
+    def test_walk_keeps_holding_w_when_the_door_label_disappears_nearby(self):
+        session = FakeSession()
+        held_since = {"at": None}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if downs > ups:
+                if held_since["at"] is None:
+                    held_since["at"] = session.time
+                if session.time - held_since["at"] >= 2.0:
+                    return room_view(2, 3, "I", doors=())
+                # The player is close enough that the floating door label is
+                # gone, while the room prompt is still present.
+                return room_view(1, 3, "I", doors=())
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(result.rooms, ((1, 3), (2, 3)))
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertGreaterEqual(session.time - held_since["at"], 2.0)
+
+    def test_room_change_without_prompt_keeps_searching_until_timeout(self):
+        session = FakeSession()
+        held_since = {"at": None}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if downs > ups:
+                if held_since["at"] is None:
+                    held_since["at"] = session.time
+                if session.time - held_since["at"] >= 2.0:
+                    return room_view(2, 3, "I", doors=(), prompt=False)
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            return room_view(2, 3, "I", doors=(), prompt=False)
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("房间提示消失后仍未找到下一扇门", result.message)
+        self.assertEqual(result.rooms, ((1, 3), (2, 3)))
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+        self.assertGreaterEqual(
+            sum(1 for a in session.actions if a[0] == "turn"), 1,
+        )
+        self.assertGreaterEqual(
+            session.time - held_since["at"],
+            hotel_engine.ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS,
+        )
+        self.assertGreaterEqual(session.time - held_since["at"], 2.0)
+
+    def test_walk_to_battle_door_does_not_turn_back_to_nearby_supply_shop(self):
+        session = FakeSession()
+        held_since = {"at": None}
+
+        def supply_only_view():
+            view = room_view(1, 3, "I", prompt=False, doors=())
+            view.locs[vision.DOOR_SEARCH] = (
+                OcrWord("补给商店", x=1180, y=300, width=120, height=30),
+            )
+            return view
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                view = room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+                view.locs[vision.DOOR_SEARCH] = (
+                    OcrWord(
+                        "战斗", x=vision.DOOR_AIM_X - 40, y=300,
+                        width=80, height=30,
+                    ),
+                    OcrWord("补给商店", x=1180, y=300, width=120, height=30),
+                )
+                return view
+            if downs > ups:
+                if held_since["at"] is None:
+                    held_since["at"] = session.time
+                if session.time - held_since["at"] >= 2.0:
+                    return room_view(1, 3, "I", prompt=False, start=True)
+                return supply_only_view()
+            return room_view(1, 3, "I", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("press", "f")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertGreaterEqual(session.time - held_since["at"], 2.0)
+        combat.run.assert_called_once()
+
+    def test_supply_shop_is_scanned_before_approaching(self):
+        session, engine = self._shop_scan_engine()
+        view = self._supply_room()
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertIn("暂不进入补给商店", action.label)
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS - 0.5
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertTrue(engine._approach_supply)
+
+    def test_supply_scan_prefers_a_battle_door_seen_later(self):
+        session, engine = self._shop_scan_engine()
+        shop_view = self._supply_room()
+        action = engine._next_action(shop_view, shop_view.frame)
+        self.assertEqual(action.kind, "turn")
+        session.time = 1.0
+        battle_view = room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+        action = engine._next_action(battle_view, battle_view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertFalse(engine._approach_supply)
+
+    def test_supply_label_blocks_template_only_battle_match_for_the_room(self):
+        session, engine = self._shop_scan_engine()
+        shop_view = self._supply_room()
+        action = engine._next_action(shop_view, shop_view.frame)
+        self.assertEqual(action.kind, "turn")
+        session.time = 0.5
+        template_view = room_view(1, 3, "I", doors=())
+        template_view.frame = TestHotelVision()._door_template_frame()
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+        # Once a shop has been seen in this room, its NPC icon must not
+        # become a battle-door target even after the old 2-second memory
+        # window has passed.
+        session.time = hotel_engine.SHOP_LABEL_MEMORY_SECONDS + 0.5
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS + 1.0
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+    def test_supply_approach_keeps_walking_when_label_disappears(self):
+        session, engine = self._shop_scan_engine()
+        off_center = self._supply_room(shop_x=vision.DOOR_AIM_X - 198)
+        first = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(first.kind, "turn")
+        self.assertFalse(engine._approach_supply)
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(off_center, off_center.frame)
+        self.assertTrue(engine._approach_supply)
+        self.assertEqual(action.kind, "turn")
+        self.assertEqual(action.label, "对准补给商店")
+        self.assertTrue(engine._supply_turned)
+
+        # The camera turned; OCR can no longer read the shop label.  This is
+        # still a committed supply approach and must walk, not sweep right.
+        session.time += 0.2
+        empty = room_view(1, 3, "I", doors=())
+        action = engine._next_action(empty, empty.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+        for _ in range(4):
+            session.time += 0.5
+            action = engine._next_action(empty, empty.frame)
+            self.assertEqual((action.kind, action.key), ("walk", "w"))
+            self.assertTrue(engine._approach_supply)
+
+        session.time = (
+            hotel_engine.SHOP_SCAN_SECONDS
+            + hotel_engine.APPROACH_TIMEOUT_SECONDS
+        )
+        action = engine._next_action(empty, empty.frame)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("接近补给商店后仍未打开商店页面", action.label)
+
+    def test_supply_approach_ignores_template_only_battle_icon(self):
+        session, engine = self._shop_scan_engine()
+        off_center = self._supply_room(shop_x=vision.DOOR_AIM_X - 198)
+        first = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(first.kind, "turn")
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(action.kind, "turn")
+        self.assertTrue(engine._approach_supply)
+
+        session.time += 0.2
+        template_view = room_view(1, 3, "I", doors=())
+        template_view.frame = TestHotelVision()._door_template_frame()
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+    def test_leaving_shop_keeps_supply_memory_until_the_room_changes(self):
+        session, engine = self._shop_scan_engine()
+        shop_view = self._supply_room()
+        engine._next_action(shop_view, shop_view.frame)
+        self.assertEqual(engine._shop_seen_room, (1, 3))
+        engine._shop_visited_room = (1, 3)
+        engine._shop_visited_at = 0.0
+        engine._reset_approach()
+        self.assertEqual(engine._shop_seen_room, (1, 3))
+
+        template_view = room_view(1, 3, "I", doors=())
+        template_view.frame = TestHotelVision()._door_template_frame()
+        session.time = hotel_engine.SHOP_LABEL_MEMORY_SECONDS + 1.0
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertEqual(action.label, "离开商店后继续寻找战斗门")
+
+        self.assertTrue(engine._observe_room((2, 3)))
+        self.assertIsNone(engine._shop_seen_room)
+        self.assertIsNone(engine._shop_visited_room)
+
+    def test_missing_room_prompt_keeps_scanning_instead_of_returning_none(self):
+        session, engine = self._shop_scan_engine()
+        view = room_view(1, 3, "I", prompt=False, doors=())
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("turn", "寻找战斗门", hotel_engine.SEEK_TURN),
+        )
+
+    def test_supply_scan_survives_missing_room_prompt_until_shop_commit(self):
+        session, engine = self._shop_scan_engine()
+        view = self._supply_room()
+        del view.texts[vision.ROOM_PROMPT]
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertIn("暂不进入补给商店", action.label)
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+    def test_room_prompt_flicker_does_not_stop_the_run(self):
+        session = FakeSession()
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs > 0:
+                return room_view(1, 3, "I", prompt=False, start=True)
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns < 2:
+                return room_view(1, 3, "I", prompt=False, doors=())
+            return room_view(
+                1, 3, "I", prompt=False, doors=(vision.DOOR_AIM_X,),
+            )
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertGreaterEqual(
+            sum(1 for action in session.actions if action[0] == "turn"), 2,
+        )
+        self.assertIn(("down", "w"), session.actions)
+        self.assertIn(("press", "f"), session.actions)
+        combat.run.assert_called_once()
+
+    def test_shop_is_not_reentered_after_leaving_it_in_the_same_room(self):
+        session, engine = self._shop_scan_engine()
+        engine._shop_visited_room = (1, 3)
+        engine._shop_visited_at = 0.0
+        session.time = 1.0
+        shop_view = self._supply_room()
+        action = engine._next_action(shop_view, shop_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertIn("离开商店后继续寻找战斗门", action.label)
+
+        battle_view = room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+        action = engine._next_action(battle_view, battle_view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+
+    def test_shop_return_search_times_out_without_reentering(self):
+        session, engine = self._shop_scan_engine()
+        engine._shop_visited_room = (1, 3)
+        engine._shop_visited_at = 0.0
+        session.time = hotel_engine.SHOP_RETURN_SEARCH_TIMEOUT_SECONDS
+        view = self._supply_room()
+        action = engine._next_action(view, view.frame)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("离开补给商店后仍未找到战斗门", action.label)
+
+    def test_leaving_shop_records_the_visited_room_and_new_room_clears_it(self):
+        session, engine = self._shop_scan_engine()
+        engine._execute(
+            vision.HotelAction("press", "离开商店（不购买）", key="esc"),
+        )
+        self.assertEqual(session.actions, [("press", "esc")])
+        self.assertEqual(engine._shop_visited_room, (1, 3))
+        self.assertIsNotNone(engine._shop_visited_at)
+        self.assertTrue(engine._observe_room((2, 3)))
+        self.assertIsNone(engine._shop_visited_room)
+        self.assertIsNone(engine._shop_visited_at)
+
+    def test_room_battle_hint_scans_until_hourglass_prompt_appears(self):
+        session = FakeSession()
+
+        def reader(frame):
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns < 2:
+                return room_view(5, 12, "I", prompt=False, boss_hint=True)
+            return room_view(5, 12, "I", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"],
+            [("turn", hotel_engine.SEEK_TURN), ("turn", hotel_engine.SEEK_TURN)],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
+        )
+        first_walk = session.actions.index(("down", "w"))
+        first_turn = session.actions.index(("turn", hotel_engine.SEEK_TURN))
+        self.assertLess(first_walk, first_turn)
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        self.assertEqual(result.actions, 2)
+        combat.run.assert_called_once()
+
+    def test_hourglass_search_times_out_and_saves_frame(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: room_view(
+                5, 12, "I", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 0.25,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        self.assertEqual(session.saved, ["stop"])
+        self.assertIn(("down", "w"), session.actions)
+        self.assertIn(("up", "w"), session.actions)
+        self.assertGreaterEqual(result.actions, 1)
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_hourglass_search_alternates_walking_and_turning(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: room_view(
+                5, 12, "I", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 1.2,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        walks = [
+            i for i, a in enumerate(session.actions) if a == ("down", "w")
+        ]
+        turns = [
+            i for i, a in enumerate(session.actions) if a[0] == "turn"
+        ]
+        self.assertGreaterEqual(len(walks), 2)
+        self.assertGreaterEqual(len(turns), 2)
+        self.assertLess(walks[0], turns[0])
+        self.assertLess(turns[0], walks[1])
+        self.assertEqual(
+            [a[1] for a in session.actions if a[0] == "turn"],
+            [hotel_engine.SEEK_TURN] * len(turns),
+        )
+        self.assertEqual(result.actions, len(walks))
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_hourglass_search_survives_hint_disappearing(self):
+        session = FakeSession()
+        calls = {"n": 0}
+
+        def reader(frame):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return room_view(5, 12, "I", prompt=False, boss_hint=True)
+            # The hourglass hint OCR drops out after the first frame and the
+            # door-selection prompt has not returned yet.
+            return room_view(5, 12, "I", prompt=False)
+
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 0.6,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        self.assertNotIn("房间提示消失后仍未找到下一扇门", result.message)
+        self.assertGreaterEqual(
+            sum(1 for action in session.actions if action[0] == "turn"), 1,
+        )
+
+    def test_hourglass_walk_starts_battle_when_prompt_appears(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if ("down", "w") in session.actions:
+                return room_view(5, 12, "I", prompt=False, start=True)
+            return room_view(5, 12, "I", prompt=False, boss_hint=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_registered_run_ignores_missing_tier_during_hourglass_search(self):
+        session = FakeSession()
+        view = room_view(5, 12, "I", prompt=False, boss_hint=True)
+        view.wordmap[vision.ROOM_HUD] = (
+            "进度", "5/12", vision.LAYER + "难度",
+        )
+        view.texts.pop(vision.ROOM_HUD_LINE, None)
+        engine = HotelEngine(
+            session, reader=lambda frame: view, hit_factory=lambda f: None,
+        )
+        engine.expected_tier = "I"
+        engine.register_sent = True
+        with patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 0.5,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        self.assertNotIn("难度", result.message)
+        self.assertEqual(session.saved, ["stop"])
+        self.assertIn(("down", "w"), session.actions)
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_approach_keeps_walking_after_first_hold_until_the_start_prompt(self):
+        session = FakeSession()
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if downs == 1:
+                # The floating label fades while the walk is still in
+                # progress.  The next action must keep holding W instead of
+                # turning away to scan for an hourglass prompt.
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            return room_view(1, 3, "I", doors=(), prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_approach_times_out_and_saves_frame_without_the_start_prompt(self):
+        session = FakeSession()
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            return room_view(1, 3, "I", doors=(), prompt=False)
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("接近战斗门后仍未出现开战提示", result.message)
+        # The door label is gone, but the player is already approaching the
+        # chosen door: only walk blind for a few holds, then reverse with S
+        # until the bounded approach timeout rather than turning away.
+        self.assertGreaterEqual(result.actions, 2)
+        self.assertEqual(session.saved, ["stop"])
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertEqual(
+            session.actions.count(("down", "w"))
+            + session.actions.count(("down", "s")),
+            result.actions,
+        )
+        self.assertEqual(
+            session.actions.count(("down", "w")),
+            1 + hotel_engine.APPROACH_BLIND_WALK_LIMIT,
+        )
+        self.assertGreaterEqual(session.actions.count(("down", "s")), 1)
+        self.assertEqual(
+            session.actions.count(("down", "s")),
+            session.actions.count(("up", "s")),
+        )
+        first_back = next(
+            i for i, a in enumerate(session.actions)
+            if a == ("down", "s")
+        )
+        last_forward = max(
+            i for i, a in enumerate(session.actions)
+            if a == ("up", "w")
+        )
+        self.assertLess(last_forward, first_back)
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_approach_blind_walks_are_limited_then_s_finds_the_door_again(self):
+        session = FakeSession()
+        limit = hotel_engine.APPROACH_BLIND_WALK_LIMIT
+        back_started_at = {}
+
+        def reader(frame):
+            w_downs = sum(1 for a in session.actions if a == ("down", "w"))
+            s_downs = sum(1 for a in session.actions if a == ("down", "s"))
+            s_ups = sum(1 for a in session.actions if a == ("up", "s"))
+            if w_downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if s_downs == 0:
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            if s_downs > s_ups:
+                back_started_at.setdefault("time", session.time)
+                if session.time - back_started_at["time"] >= 0.4:
+                    return room_view(
+                        1, 3, "I", doors=(vision.DOOR_AIM_X,),
+                    )
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            if w_downs >= limit + 2:
+                return room_view(
+                    1, 3, "I", doors=(), prompt=False, start=True,
+                )
+            return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        # First walk follows the visible icon.  Four more blind holds are
+        # allowed, then S brings the icon back and one final W reaches the
+        # start prompt.
+        self.assertEqual(
+            [a[1] for a in session.actions if a[0] == "down"],
+            ["w"] * (limit + 1) + ["s", "w"],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_approaching_visible_icon_resets_backing_and_blind_walk_budget(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X,),
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        engine._approach_blind_walks = hotel_engine.APPROACH_BLIND_WALK_LIMIT
+        engine._approach_backing = True
+        view = room_view(
+            1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X,),
+        )
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+        self.assertEqual(engine._approach_blind_walks, 0)
+        self.assertFalse(engine._approach_backing)
+
+    def test_approaching_without_hint_keeps_walking_when_door_disappears(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                1, 3, "III", prompt=False, doors=(),
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        view = room_view(1, 3, "III", prompt=False, doors=())
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+
+    def test_approaching_battle_hint_keeps_walking_without_turning_to_hourglass(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                4, 12, "III", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (4, 12)
+        engine.rooms = [(4, 12)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (4, 12)
+        view = room_view(4, 12, "III", prompt=False, boss_hint=True)
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+
+    def test_walk_to_elite_door_keeps_approaching_after_hint_switches_to_battle(self):
+        session = FakeSession()
+        hold_start = {}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(4, 12, "III", doors=(vision.DOOR_AIM_X,))
+            if downs > ups:
+                hold_start.setdefault(downs, session.time)
+                if downs == 1 and session.time - hold_start[1] >= 2.0:
+                    # The door label drifts off-centre while walking and the
+                    # left hint switches to 「开启战斗」 before the F prompt
+                    # becomes readable.  The task must not turn away here.
+                    return room_view(
+                        4, 12, "III", prompt=False, boss_hint=True,
+                        doors=(1250,),
+                    )
+                if downs >= 2:
+                    return room_view(4, 12, "III", prompt=False, start=True)
+                return room_view(4, 12, "III", doors=(vision.DOOR_AIM_X,))
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns:
+                return room_view(4, 12, "III", prompt=False, start=True)
+            if downs == 1:
+                return room_view(
+                    4, 12, "III", prompt=False, boss_hint=True, doors=(),
+                )
+            return room_view(4, 12, "III", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, mode="III", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w"),
+             ("press", "f")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        combat.run.assert_called_once()
 
     def test_walk_saves_frame_when_special_page_appears(self):
         session = FakeSession()
@@ -776,7 +2544,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             counter["n"] += 1
             if counter["n"] <= 2:
-                return room_view(1, 3, "I", doors=(960,))
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
             return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
 
         engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
@@ -786,6 +2554,48 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(session.actions, [("down", "w"), ("up", "w")])
         self.assertEqual(session.saved, ["stop"])
 
+    def test_shop_page_is_left_with_escape_without_buying(self):
+        session = FakeSession()
+
+        def reader(frame):
+            presses = sum(1 for action in session.actions if action == ("press", "esc"))
+            if presses == 0:
+                return StubView(texts={
+                    vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
+                })
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        engine.register_sent = True
+        engine.expected_tier = "I"
+        engine.last_progress = (1, 3)
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "esc")],
+        )
+        self.assertEqual(_clicks(session), [])
+
+    def test_shop_page_escape_retries_are_bounded(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: StubView(texts={
+                vision.ROOM_TITLE: "商店", vision.SHOP_BUY: "购买",
+            }),
+            hit_factory=lambda f: None,
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("商店页面按 Esc 后仍未离开", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "esc")] * hotel_engine.MAX_SHOP_EXITS,
+        )
+        self.assertEqual(_clicks(session), [])
+
     def test_full_free_run_selects_cards_declines_bonus_and_exits(self):
         session = FakeSession()
         combat = Mock()
@@ -793,24 +2603,25 @@ class TestHotelEngine(unittest.TestCase):
 
         def reader(frame):
             press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
             clicks = len(_clicks(session))
             if press_f == 0:
                 return room_view(1, 1, "I", prompt=False, start=True)
             if press_f == 1:
-                if clicks < 1:
+                if selects < 1:
                     return card_view("催化剂选择", selected=False)
                 return card_view("催化剂选择", selected=True)
             if press_f == 2:
-                if clicks < 2:
+                if selects < 2:
                     return card_view("礼宾卡选择", selected=False)
                 return card_view("礼宾卡选择", selected=True)
             if press_f == 3:
                 return settlement_prompt_view(1, 1)
-            if clicks == 2:
+            if clicks == 0:
                 return bonus_modal_view()
-            if clicks == 3:
+            if clicks == 1:
                 return reward_popup_view()
-            if clicks == 4:
+            if clicks == 2:
                 return settlement_page_view()
             return home_view()
 
@@ -824,10 +2635,13 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("已完成希尔伯特旅馆免费流程并退出", result.message)
         self.assertIn("1/1", result.message)
         self.assertEqual([c[1:] for c in _clicks(session)], [
-            (960, 520), (960, 520), (615, 755), (300, 800), (793, 988),
+            (615, 755), (300, 800), (793, 988),
         ])
         self.assertEqual(
             sum(1 for a in session.actions if a == ("press", "f")), 4,
+        )
+        self.assertEqual(
+            sum(1 for a in session.actions if a == ("press", "2")), 2,
         )
         combat.run.assert_called_once()
 
@@ -885,16 +2699,78 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
-    def test_card_click_without_gold_button_stops_after_single_attempt(self):
+    def test_card_select_retries_number_key_until_gold(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            return card_view("催化剂选择", selected=selects >= 3)
+
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=reader,
+        )
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertGreater(session.time, 3.0)
+        self.assertEqual(_clicks(session), [])
+        self.assertEqual(session.actions.count(("press", "2")), 3)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+
+    def test_souvenir_selection_uses_number_key_then_confirms(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            return card_view("纪念品选择", selected=selects >= 2)
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader,
+        )
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(_clicks(session), [])
+        self.assertEqual(session.actions.count(("press", "2")), 2)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+
+    def test_consecutive_same_title_cards_use_fresh_selection_state(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms == 0:
+                return card_view("礼宾卡选择", selected=selects >= 1)
+            if confirms == 1:
+                return card_view("礼宾卡选择", selected=selects >= 2)
+            return home_view()
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "2")), 2)
+        self.assertEqual(session.actions.count(("press", "f")), 2)
+
+    def test_card_selection_is_handled_before_registration_or_first_room(self):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="lowest",
-            reader=lambda frame: card_view("催化剂选择", selected=False),
+            reader=lambda frame: card_view("礼宾卡选择", selected=False),
+            hit_factory=lambda f: None,
         )
-        result = engine.run()
-        self.assertFalse(result.ok)
-        self.assertIn("确认按钮未点亮", result.message)
-        self.assertEqual(_clicks(session), [("click", 960, 520)])
+        view = card_view("礼宾卡选择", selected=False)
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual((action.kind, action.key), ("press", "2"))
 
     def test_card_confirm_does_not_repeat_while_page_persists(self):
         session = FakeSession()
@@ -907,6 +2783,74 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("确认后选卡页面未切换", result.message)
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+
+    def test_catalyst_reshape_is_confirmed_with_f_and_continues(self):
+        session = FakeSession()
+
+        def reader(frame):
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            return card_view("催化剂重塑", selected=False)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+        self.assertEqual(session.actions.count(("press", "2")), 0)
+        self.assertEqual(_clicks(session), [])
+
+    def test_catalyst_reshape_retries_f_until_page_changes(self):
+        session = FakeSession()
+
+        def reader(frame):
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms >= 3:
+                return home_view()
+            return card_view("催化剂重塑", selected=False)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 3)
+        self.assertGreater(
+            session.time, hotel_engine.RESHAPE_CONFIRM_RETRY_SECONDS * 2,
+        )
+
+    def test_catalyst_reshape_stops_after_bounded_f_retries(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: card_view("催化剂重塑", selected=False),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("催化剂重塑：按F确认后页面仍未切换", result.message)
+        self.assertEqual(session.actions.count(("press", "f")), 3)
+        self.assertEqual(session.actions.count(("press", "2")), 0)
+
+    def test_walk_releases_w_for_reshape_page_before_confirming(self):
+        session = FakeSession()
+        counter = {"n": 0}
+
+        def reader(frame):
+            counter["n"] += 1
+            if counter["n"] <= 2:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if not any(action == ("press", "f") for action in session.actions):
+                return card_view("催化剂重塑", selected=False)
+            return StubView(texts={vision.MODAL_TITLE: "客房寻珍"})
+
+        engine = HotelEngine(session, reader=reader, hit_factory=lambda f: None)
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("客房寻珍", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("press", "f")],
         )
 
     def test_bonus_click_retries_are_bounded(self):
@@ -958,7 +2902,7 @@ class TestHotelEngine(unittest.TestCase):
                 return settlement_page_view()
             if noise["left"] > 0:
                 noise["left"] -= 1
-                return room_view(2, 1, "I", doors=(960,))
+                return room_view(2, 1, "I", doors=(vision.DOOR_AIM_X,))
             return home_view()
 
         engine = HotelEngine(
@@ -1102,6 +3046,213 @@ class TestHotelCombat(unittest.TestCase):
         self.assertIn("超过时限", outcome.message)
         self.assertEqual(session.actions, [("down", "left"), ("up", "left")])
 
+    def test_long_ultimate_animation_hides_hud_then_resumes_combat(self):
+        frames = [
+            {"hud": True, "locked": True},
+            {"hud": True, "locked": True},
+        ] + [
+            {"hud": False} for _ in range(100)
+        ] + [
+            {"hud": True, "locked": True},
+            {"hud": False, "result": "战斗胜利"},
+        ]
+        outcome, session = self._run(frames)
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(outcome.message, "战斗胜利。")
+        self.assertEqual(session.actions, [
+            ("down", "left"),
+            ("up", "left"),
+            ("down", "left"),
+            ("up", "left"),
+        ])
+
+
+class _SuspendedAttacker:
+    """Trigger-task stand-in bound to the shared combat input coordinator."""
+
+    def __init__(self):
+        self.suspended = 0
+        self.resumed = 0
+
+    def suspend_attack_for_prompt(self):
+        self.suspended += 1
+        return True
+
+    def resume_attack_after_prompt(self):
+        self.resumed += 1
+
+
+class TestHotelCombatInputOwnership(unittest.TestCase):
+    """The hotel fight is the only combat driver while it runs.
+
+    ok-script does not run trigger tasks during a one-shot task, but the
+    shared coordinator is process-wide: a hotel fight must still hold
+    exclusive ownership, suspend any held trigger attack and give ownership
+    back on victory, failure and exceptions.
+    """
+
+    def _run(self, session, *, reader=None):
+        if reader is None:
+            def reader(frame):
+                result = frame.get("result")
+                return StubView(texts={vision.BATTLE_RESULT: result} if result else {})
+
+        def marker(key):
+            return lambda frame: object() if frame.get(key) else None
+
+        with patch.object(hotel_combat, "find_combat_hud", marker("hud")), \
+                patch.object(hotel_combat, "find_locked_marker", marker("locked")), \
+                patch.object(hotel_combat, "find_resolve_prompt", marker("resolve")), \
+                patch.object(hotel_combat, "find_dodge_prompt", marker("dodge")):
+            outcome = HotelCombat(
+                session, reader=reader, clock=lambda: session.now(),
+            ).run()
+        return outcome, session
+
+    def test_whole_fight_holds_exclusive_input_and_releases_it(self):
+        from src.combat_input import combat_input
+
+        trigger = _SuspendedAttacker()
+        combat_input.bind_attacker(trigger)
+        self.addCleanup(combat_input.unbind_attacker, trigger)
+        observed = []
+
+        class Session(FakeCombatSession):
+            def mouse_down(self, key="left"):
+                observed.append((key, combat_input.can_drive(trigger)))
+                super().mouse_down(key)
+
+        session = Session([
+            {"hud": True, "locked": False},
+            {"hud": True, "locked": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False},
+            {"hud": False, "result": "战斗胜利"},
+        ], SimpleNamespace(now=0.0))
+        outcome, session = self._run(session)
+        self.assertTrue(outcome.ok)
+        # Trigger tasks may not drive while the hotel holds the left button.
+        self.assertEqual(observed, [("left", False)])
+        # The already-held trigger attack was suspended exactly once.
+        self.assertEqual(trigger.suspended, 1)
+        self.assertEqual(trigger.resumed, 0)
+        self.assertEqual(session.actions[0], "lock")
+        self.assertEqual(session.actions[-1], ("up", "left"))
+        # Ownership is returned when the fight ends.
+        self.assertTrue(combat_input.can_drive(trigger))
+
+    def test_failure_releases_ownership_and_left_button(self):
+        from src.combat_input import combat_input
+
+        trigger = _SuspendedAttacker()
+        combat_input.bind_attacker(trigger)
+        self.addCleanup(combat_input.unbind_attacker, trigger)
+
+        class Failing(FakeCombatSession):
+            def screen(self):
+                if self.index >= 2:
+                    raise RuntimeError("capture failed")
+                return super().screen()
+
+        session = Failing(
+            [{"hud": True, "locked": True}, {"hud": True, "locked": True}],
+            SimpleNamespace(now=0.0),
+        )
+        with self.assertRaises(RuntimeError):
+            self._run(session)
+        self.assertEqual(trigger.suspended, 1)
+        self.assertEqual(session.actions, [("down", "left"), ("up", "left")])
+        self.assertTrue(combat_input.can_drive(trigger))
+
+    def test_refuses_to_drive_while_another_owner_holds_exclusive_input(self):
+        from src.combat_input import combat_input
+
+        session = FakeCombatSession([{"hud": True}], SimpleNamespace(now=0.0))
+        with combat_input.exclusive_input("other-combat-flow"):
+            with self.assertRaises(RuntimeError):
+                self._run(session)
+        # The refused hotel fight sent no input and took no screenshot.
+        self.assertEqual(session.actions, [])
+        self.assertEqual(session.index, 0)
+        self.assertTrue(combat_input.can_drive("other-combat-flow"))
+
+    def test_session_lock_target_uses_shared_combat_input(self):
+        from src.hotel.adapter import HotelSession
+
+        interaction = object()
+        task = SimpleNamespace(executor=SimpleNamespace(interaction=interaction))
+        session = HotelSession(task)
+        with patch.object(HotelSession, "_ensure_running"), \
+                patch("src.combat_input.send_lock_click", return_value=True) as send:
+            session.lock_target()
+        send.assert_called_once()
+        args, kwargs = send.call_args
+        self.assertEqual(args, ("middle",))
+        self.assertIs(kwargs["interaction"], interaction)
+        self.assertTrue(callable(kwargs["stopped"]))
+
+    def test_session_foreground_lets_shared_camera_turn_refuse_focus_loss(self):
+        from src.camera_control import turn_view
+        from src.hotel.adapter import HotelSession
+
+        task = SimpleNamespace(
+            _is_foreground=Mock(return_value=False),
+            hwnd=None,
+            executor=None,
+        )
+        session = HotelSession(task)
+        with self.assertRaisesRegex(RuntimeError, "游戏失去焦点"):
+            turn_view(task, session, lambda: None, "left", feature="旅馆")
+        task._is_foreground.assert_called_once()
+
+    def test_camera_turn_step_overrides_only_valid_signed_counts(self):
+        from src import camera_control
+
+        interaction = Mock()
+        interaction.capture = SimpleNamespace(width=1920, height=1080)
+        task = SimpleNamespace(
+            executor=SimpleNamespace(interaction=interaction),
+            hwnd=None,
+        )
+        session = SimpleNamespace(foreground=lambda: True)
+        guard = Mock()
+        with patch.object(camera_control, "is_background_interaction", return_value=True), \
+                patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                patch.object(camera_control, "is_cursor_sync_interaction",
+                             return_value=False, create=True):
+            camera_control.turn_view(
+                task, session, guard, "right", feature="旅馆", step=537,
+            )
+        self.assertEqual(interaction.move.call_args_list, [call(960, 540), call(1497, 540)])
+        guard.assert_called_once()
+        for direction, step in (
+            ("right", 0), ("right", 2001), ("right", -200), ("left", 200),
+            ("right", True), ("right", "537"),
+        ):
+            interaction.move.reset_mock()
+            with self.subTest(direction=direction, step=step), \
+                    patch.object(camera_control, "is_background_interaction", return_value=True), \
+                    patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                    patch.object(camera_control, "is_cursor_sync_interaction",
+                                 return_value=False, create=True):
+                with self.assertRaisesRegex(RuntimeError, "转向幅度无效"):
+                    camera_control.turn_view(
+                        task, session, guard, direction, feature="旅馆", step=step,
+                    )
+            interaction.move.assert_not_called()
+        interaction.move.reset_mock()
+        with patch.object(camera_control, "is_background_interaction", return_value=True), \
+                patch.object(camera_control, "is_child_session_interaction", return_value=False), \
+                patch.object(camera_control, "is_cursor_sync_interaction",
+                             return_value=False, create=True):
+            with self.assertRaisesRegex(RuntimeError, "方向不明"):
+                camera_control.turn_view(task, session, guard, "spin", feature="旅馆")
+        interaction.move.assert_not_called()
+
 
 class TestAutoHotelTask(unittest.TestCase):
     def make_task(self):
@@ -1118,23 +3269,70 @@ class TestAutoHotelTask(unittest.TestCase):
         from src.task_icons import task_icon
 
         task = self.make_task()
-        self.assertEqual(task.default_config, {"Difficulty": "Lowest", "Tier Offset": 1})
+        self.assertEqual(task.default_config, {
+            "Difficulty": "Lowest",
+            "Tier Offset": 1,
+            "Level": "Current Level",
+            "Team": "First Available",
+            "Resume Current Run": True,
+        })
         self.assertEqual(
             task.config_type["Difficulty"]["options"],
-            ["Lowest", "Highest", "One Below Highest"],
+            [
+                "Follow Current", "Lowest", "Highest", "One Below Highest",
+                "Difficulty I", "Difficulty II", "Difficulty III",
+                "Difficulty IV", "Difficulty V",
+            ],
+        )
+        self.assertEqual(
+            task.config_type["Level"]["options"],
+            [
+                "Current Level", "Glory Years", "Whispers and Secrets",
+                "Modern Times",
+            ],
+        )
+        self.assertEqual(
+            task.config_type["Team"]["options"],
+            [
+                "First Available", "Recommended 1", "Recommended 2",
+                "Recommended 3", "Manual",
+            ],
         )
         self.assertEqual(task.icon, task_icon("hotel"))
         self.assertTrue(task.icon.endswith("hotel.svg"))
-        for value in ("Lowest", "Highest", "One Below Highest"):
+        for value in (
+            "Follow Current", "Lowest", "Highest", "One Below Highest",
+            "Difficulty I", "Difficulty II", "Difficulty III",
+            "Difficulty IV", "Difficulty V",
+        ):
             self.assertIsNone(task.validate_config("Difficulty", value))
         for offset in (1, 2, 3, 4):
             self.assertIsNone(task.validate_config("Tier Offset", offset))
+        for value in (
+            "Current Level", "Glory Years", "Whispers and Secrets",
+            "Modern Times",
+        ):
+            self.assertIsNone(task.validate_config("Level", value))
+        for value in (
+            "First Available", "Recommended 1", "Recommended 2",
+            "Recommended 3", "Manual",
+        ):
+            self.assertIsNone(task.validate_config("Team", value))
         for value in ("lowest", "Turbo", None):
             self.assertIsNotNone(task.validate_config("Difficulty", value))
         for value in (0, 5, -1, True, "2", 1.5):
             self.assertIsNotNone(task.validate_config("Tier Offset", value))
+        for value in ("Glory", "辉煌岁月层级", "", None):
+            self.assertIsNotNone(task.validate_config("Level", value))
+        for value in ("Recommended 0", "Recommended 4", 0, None):
+            self.assertIsNotNone(task.validate_config("Team", value))
+        for value in (True, False):
+            self.assertIsNone(task.validate_config("Resume Current Run", value))
+        for value in ("True", 1, 0, None):
+            self.assertIsNotNone(task.validate_config("Resume Current Run", value))
 
     def test_run_maps_difficulty_and_reports_stopped_result(self):
+        from src.activity_nav import make_hit
         from src.hotel.engine import HotelResult
 
         task = self.make_task()
@@ -1148,6 +3346,7 @@ class TestAutoHotelTask(unittest.TestCase):
         session_cls.assert_called_once_with(task)
         engine_cls.assert_called_once_with(
             session_cls.return_value, mode="highest_minus_1", offset=2,
+            level="", team=0, hit_factory=make_hit, resume=True,
         )
         session_cls.return_value.close.assert_called_once()
         task.info_set.assert_called_once_with("Task Result", "已到战斗入口，已停止。")
@@ -1156,6 +3355,45 @@ class TestAutoHotelTask(unittest.TestCase):
         self.assertEqual(diagnostic.call_args.kwargs["outcome"], "stopped")
         self.assertFalse(diagnostic.call_args.kwargs["result"])
         self.assertEqual(diagnostic.call_args.kwargs["rooms"], [(1, 3)])
+
+    def test_run_maps_level_fixed_difficulty_and_recommended_team(self):
+        from src.activity_nav import make_hit
+        from src.hotel.engine import HotelResult
+        from src.hotel.vision import HOTEL_LEVELS
+
+        task = self.make_task()
+        task.config.update({
+            "Difficulty": "Difficulty III",
+            "Level": "Whispers and Secrets",
+            "Team": "Recommended 2",
+        })
+        result = HotelResult(False, "测试停止。", (), 0)
+        with patch("src.tasks.AutoHotelTask.HotelSession") as session_cls, \
+                patch("src.tasks.AutoHotelTask.HotelEngine") as engine_cls, \
+                patch("src.tasks.AutoHotelTask.record_diagnostic"):
+            engine_cls.return_value.run.return_value = result
+            self.assertFalse(task.run())
+        engine_cls.assert_called_once_with(
+            session_cls.return_value, mode="III", offset=1,
+            level=HOTEL_LEVELS[1], team=2, hit_factory=make_hit, resume=True,
+        )
+
+    def test_invalid_level_or_team_stops_before_constructing_session(self):
+        cases = (
+            ("Level", "Glory", "Level must be Current Level, Glory Years, "
+             "Whispers and Secrets, or Modern Times."),
+            ("Team", "Recommended 4", "Team must be First Available, "
+             "Recommended 1, Recommended 2, Recommended 3, or Manual."),
+        )
+        for key, value, message in cases:
+            with self.subTest(key=key):
+                task = self.make_task()
+                task.config[key] = value
+                with patch("src.tasks.AutoHotelTask.HotelSession") as session_cls, \
+                        patch("src.tasks.AutoHotelTask.record_diagnostic"):
+                    self.assertFalse(task.run())
+                session_cls.assert_not_called()
+                task.log_warning.assert_called_once_with(message, notify=True)
 
     def test_invalid_config_stops_before_constructing_session(self):
         task = self.make_task()
@@ -1195,10 +3433,6 @@ class TestAutoHotelTask(unittest.TestCase):
             with self.assertRaises(TaskDisabledException):
                 task.run()
         session_cls.return_value.close.assert_called_once()
-
-
-def vision_hotel_max_seek_turns():
-    return hotel_engine.MAX_SEEK_TURNS
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Stable tags are ``vX.Y`` / ``vX.Y.Z``; test builds keep that stable version
 number and append ``betaN`` (``v0.15beta1``, ``v0.15beta2`` ...).  pyappify
-1.0.28 cannot compare such suffixes and orders every prerelease before its
+1.0.30 cannot compare such suffixes and orders every prerelease before its
 base release, so the update card would show test builds as "other"/older.
 
 This module rebinds pyappify's version comparison and ordering at startup.
@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 
 from ok import Logger
+
+from src.pyappify_contract import EXPECTED_PYAPPIFY_VERSION, update_versions_contract_issues
 
 logger = Logger.get_logger(__name__)
 
@@ -80,17 +82,29 @@ def sort_version_tags(tag_names):
 _installed = False
 
 
-def install_update_versions():
-    """Patch pyappify's version helpers once; safe to call repeatedly."""
+def install_update_versions() -> bool:
+    """Patch pyappify's version helpers once; safe to call repeatedly.
+
+    The replaced members are private to pyappify 1.0.30, so the contract is
+    checked first; on any mismatch pyappify is left untouched and False is
+    returned.
+    """
     global _installed
     if _installed:
-        return
+        return True
+    issues = update_versions_contract_issues()
+    if issues:
+        logger.error(
+            f"version ordering adapter not installed: pyappify {EXPECTED_PYAPPIFY_VERSION} "
+            f"contract mismatch: {'; '.join(issues)}"
+        )
+        return False
     try:
         import pyappify
         from pyappify import package_update, versions
     except Exception as e:
-        logger.debug(f'pyappify is unavailable, version ordering not installed: {e}')
-        return
+        logger.error(f'pyappify is unavailable, version ordering not installed: {e}')
+        return False
 
     # ok-script's update card calls pyappify.is_greater_version; pyappify's own
     # package listing compares and sorts through its imported bindings.
@@ -101,3 +115,4 @@ def install_update_versions():
     package_update.sort_version_tags = sort_version_tags
     _installed = True
     logger.info('installed appended-beta version ordering for application updates')
+    return True

@@ -1,4 +1,4 @@
-from src.task_control import task_is_disabled
+from src.task_control import task_stopped
 
 
 class ForegroundGuard:
@@ -34,7 +34,7 @@ class ForegroundGuard:
         if guard is None:
             from src.input_guard import InputGuard
             guard = InputGuard(
-                stopped=lambda: bool(self.exit_is_set()) or task_is_disabled(self),
+                stopped=lambda: task_stopped(self),
                 foreground=self._is_foreground,
                 user_controls=self._user_controls_probe,
             )

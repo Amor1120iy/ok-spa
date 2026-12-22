@@ -1866,6 +1866,7 @@ msgstr "Difficulty must be Lowest, Highest, or One Below Highest."
 
 msgid "Tier Offset must be an integer from 1 to 4."
 msgstr "Tier Offset must be an integer from 1 to 4."
+
 msgid "Child Session Game Resolution"
 msgstr "Child Session Game Resolution"
 
@@ -1970,3 +1971,163 @@ msgstr "A"
 
 msgid "B"
 msgstr "B"
+
+msgid ""
+"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
+"1920x1080 reference): enter from the open world (pressing Esc to open the "
+"main menu when needed) or from the in-game main menu with 城中大事 visible, "
+"choose the requested difficulty, register, find battle doors, walk through "
+"rooms, fight simplified battles, confirm the middle post-battle card, "
+"decline the stamina-for-reward offer, close reward popups, and exit from the"
+" settlement summary. When Resume Current Run is enabled, starting inside a "
+"room or fight reads the current level, difficulty and progress from the "
+"top-left HUD and continues that run instead of registering again. Stops and "
+"saves a screenshot on unclear difficulty or progress, untrusted pages, "
+"combat failure, lost focus, or timeout. It never buys items or stamina, "
+"never chooses paid rewards, and never retries a failed battle."
+msgstr ""
+"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
+"1920x1080 reference): enter from the open world (pressing Esc to open the "
+"main menu when needed) or from the in-game main menu with 城中大事 visible, "
+"choose the requested difficulty, register, find battle doors, walk through "
+"rooms, fight simplified battles, confirm the middle post-battle card, "
+"decline the stamina-for-reward offer, close reward popups, and exit from the"
+" settlement summary. When Resume Current Run is enabled, starting inside a "
+"room or fight reads the current level, difficulty and progress from the "
+"top-left HUD and continues that run instead of registering again. Stops and "
+"saves a screenshot on unclear difficulty or progress, untrusted pages, "
+"combat failure, lost focus, or timeout. It never buys items or stamina, "
+"never chooses paid rewards, and never retries a failed battle."
+
+msgid "Partner Gift Plan"
+msgstr "Partner Gift Plan"
+
+msgid "Send Partner Gifts"
+msgstr "Send Partner Gifts"
+
+msgid "Configure recipients and gift limits in Daily Tasks."
+msgstr "Configure recipients and gift limits in Daily Tasks."
+
+msgid "Follow Current"
+msgstr "Follow Current"
+
+msgid "Difficulty I"
+msgstr "Difficulty I"
+
+msgid "Difficulty II"
+msgstr "Difficulty II"
+
+msgid "Difficulty III"
+msgstr "Difficulty III"
+
+msgid "Difficulty IV"
+msgstr "Difficulty IV"
+
+msgid "Difficulty V"
+msgstr "Difficulty V"
+
+msgid "Level"
+msgstr "Level"
+
+msgid "Current Level"
+msgstr "Current Level"
+
+msgid "Glory Years"
+msgstr "Glory Years"
+
+msgid "Whispers and Secrets"
+msgstr "Whispers and Secrets"
+
+msgid "Modern Times"
+msgstr "Modern Times"
+
+msgid "Team"
+msgstr "Team"
+
+msgid "First Available"
+msgstr "First Available"
+
+msgid "Recommended 1"
+msgstr "Recommended 1"
+
+msgid "Recommended 2"
+msgstr "Recommended 2"
+
+msgid "Recommended 3"
+msgstr "Recommended 3"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Resume Current Run"
+msgstr "Resume Current Run"
+
+msgid ""
+"When enabled and the task starts inside an active room or battle, read the "
+"current level, difficulty and room progress from the top-left HUD and "
+"continue that run. The observed level and difficulty take priority over the "
+"Level and Difficulty settings for that in-progress run; new runs still use "
+"those settings."
+msgstr ""
+"When enabled and the task starts inside an active room or battle, read the "
+"current level, difficulty and room progress from the top-left HUD and "
+"continue that run. The observed level and difficulty take priority over the "
+"Level and Difficulty settings for that in-progress run; new runs still use "
+"those settings."
+
+msgid "Resume Current Run must be true or false."
+msgstr "Resume Current Run must be true or false."
+
+msgid ""
+"Requested difficulty tier: Follow Current keeps the tier selected on the "
+"registration page; Lowest = first unlocked tier; Highest = highest unlocked "
+"tier; One Below Highest = highest unlocked tier minus Tier Offset; "
+"Difficulty I to Difficulty V requests that fixed tier."
+msgstr ""
+"Requested difficulty tier: Follow Current keeps the tier selected on the "
+"registration page; Lowest = first unlocked tier; Highest = highest unlocked "
+"tier; One Below Highest = highest unlocked tier minus Tier Offset; "
+"Difficulty I to Difficulty V requests that fixed tier."
+
+msgid ""
+"Hotel level to enter: Current Level uses whichever level the lobby opens; "
+"Glory Years, Whispers and Secrets, and Modern Times select that level "
+"instead. Switching levels returns to the lobby first; the task stops if the "
+"level cannot be confirmed."
+msgstr ""
+"Hotel level to enter: Current Level uses whichever level the lobby opens; "
+"Glory Years, Whispers and Secrets, and Modern Times select that level "
+"instead. Switching levels returns to the lobby first; the task stops if the "
+"level cannot be confirmed."
+
+msgid ""
+"Recommended team to use when the party is empty: First Available applies the"
+" first enabled suggestion; Recommended 1-3 choose the Nth enabled row; "
+"Manual stops and asks you to set the party yourself. Existing party members "
+"are never replaced."
+msgstr ""
+"Recommended team to use when the party is empty: First Available applies the"
+" first enabled suggestion; Recommended 1-3 choose the Nth enabled row; "
+"Manual stops and asks you to set the party yourself. Existing party members "
+"are never replaced."
+
+msgid ""
+"Difficulty must be Lowest, Highest, One Below Highest, Follow Current, or "
+"Difficulty I to Difficulty V."
+msgstr ""
+"Difficulty must be Lowest, Highest, One Below Highest, Follow Current, or "
+"Difficulty I to Difficulty V."
+
+msgid ""
+"Level must be Current Level, Glory Years, Whispers and Secrets, or Modern "
+"Times."
+msgstr ""
+"Level must be Current Level, Glory Years, Whispers and Secrets, or Modern "
+"Times."
+
+msgid ""
+"Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
+"or Manual."
+msgstr ""
+"Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
+"or Manual."

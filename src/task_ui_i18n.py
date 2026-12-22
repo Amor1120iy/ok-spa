@@ -218,6 +218,11 @@ _rule(
     _format("红藤卡牌因意外错误 {error} 停止；请检查游戏画面后重试。"),
 )
 _rule(
+    r"Card Game stopped after an unexpected (?P<error>[A-Za-z_][A-Za-z0-9_]*); "
+    r"check the game screen before retrying\. 请核对待核记录 (?P<id>charge-\d+)。?",
+    _format("红藤卡牌因意外错误 {error} 停止；请检查游戏画面后重试。请核对待核记录 {id}。"),
+)
+_rule(
     r"Card Game run finished \((?P<status>[^)]+)\)\.",
     lambda m: f"红藤卡牌运行结束（{_CARD_STATUS_ZH.get(m['status'], m['status'])}）。",
 )
@@ -225,6 +230,11 @@ _rule(
     r"Coffee Workshop stopped after (?P<error>[A-Za-z_][A-Za-z0-9_]*); "
     r"check the game screen before retrying\.",
     _format("咖啡工坊因意外错误 {error} 停止；请检查游戏画面后重试。"),
+)
+_rule(
+    r"Coffee Workshop stopped after (?P<error>[A-Za-z_][A-Za-z0-9_]*); "
+    r"check the game screen before retrying\. 请核对待核记录 (?P<id>charge-\d+)。?",
+    _format("咖啡工坊因意外错误 {error} 停止；请检查游戏画面后重试。请核对待核记录 {id}。"),
 )
 _rule(
     r"Story skip confirmation button detected \(confidence (?P<confidence>\d+\.\d+)\); "

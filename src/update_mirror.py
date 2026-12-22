@@ -15,6 +15,7 @@ import urllib.request
 
 from ok import Logger
 
+from src.pyappify_contract import EXPECTED_PYAPPIFY_VERSION, update_mirror_contract_issues
 from src.ui_patch_guard import UPDATE_MIRROR_UI_REQUIREMENTS, guard_ui_patch
 
 logger = Logger.get_logger(__name__)
@@ -125,16 +126,28 @@ _installed = False
 _original_ordered_sources = None
 
 
-def install_update_mirror():
-    """Patch pyappify's update routing and download helpers once."""
+def install_update_mirror() -> bool:
+    """Patch pyappify's update routing and download helpers once.
+
+    The replaced members are private to pyappify 1.0.30, so the contract is
+    checked first; on any mismatch pyappify is left untouched and False is
+    returned.  Calling it again after a successful install is a no-op.
+    """
     global _installed, _original_ordered_sources
     if _installed:
-        return
+        return True
+    issues = update_mirror_contract_issues()
+    if issues:
+        logger.error(
+            f"update mirror adapter not installed: pyappify {EXPECTED_PYAPPIFY_VERSION} "
+            f"contract mismatch: {'; '.join(issues)}"
+        )
+        return False
     try:
         from pyappify import package_range, package_update
     except Exception as e:
-        logger.debug(f'pyappify is unavailable, update mirror not installed: {e}')
-        return
+        logger.error(f'pyappify is unavailable, update mirror not installed: {e}')
+        return False
 
     original_open = package_update._open
 
@@ -162,6 +175,7 @@ def install_update_mirror():
     package_update._ordered_sources = ordered_update_sources
     _installed = True
     logger.info('installed automatic update-source routing and GitHub mirror support')
+    return True
 
 
 _ui_installed = False

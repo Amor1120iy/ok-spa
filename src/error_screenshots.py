@@ -256,7 +256,21 @@ def install_error_screenshots(app=None, *, screenshot_cls=None, executor_cls=Non
 
     ``app`` is accepted for symmetry with the other installers and is unused.
     ``screenshot_cls`` / ``executor_cls`` are injectable for tests.
+    Returns False without wrapping anything when the installed ok-script
+    Screenshot / TaskExecutor contract does not match the supported version.
     """
+    from src.ui_patch_guard import (
+        ERROR_SCREENSHOTS_REQUIREMENTS,
+        ERROR_SCREENSHOTS_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "error screenshot preservation",
+        ERROR_SCREENSHOTS_REQUIREMENTS,
+        ERROR_SCREENSHOTS_SIGNATURES,
+    ):
+        return False
     if screenshot_cls is None:
         screenshot_cls = Screenshot
     if executor_cls is None:
@@ -329,3 +343,4 @@ def install_error_screenshots(app=None, *, screenshot_cls=None, executor_cls=Non
 
         error_screenshot_name._ok_spa_error_context_wrapped = True
         module.error_screenshot_name = error_screenshot_name
+    return True
