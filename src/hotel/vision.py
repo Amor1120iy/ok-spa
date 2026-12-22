@@ -100,7 +100,8 @@ SETTLEMENT_EXIT = (720, 940, 870, 1035)
 HOME_TRANSITION = (20, 900, 500, 1000)
 BATTLE_RESULT = (800, 200, 1120, 370)
 _CARD_TITLES = ("催化剂选择", "礼宾卡选择", "纪念品选择")
-_STOP_CHOICE_TITLES = ("催化剂重塑",)
+RESHAPE_TITLE = "催化剂重塑"
+RESHAPE_CONFIRM_LABEL = "催化剂重塑：按F确认"
 
 _LEVEL_PATTERN = "|".join(re.escape(level) for level in HOTEL_LEVELS)
 _TIER_TEXT = re.compile(rf"(?:{_LEVEL_PATTERN})难度(III|IV|II|V|I)(?![IV])")
@@ -552,7 +553,11 @@ def _door_groups(
             key = _door_key(word.text)
             if key in _DOOR_NAMES:
                 target_list = battle
-            elif key in _SUPPLY_DOOR_NAMES:
+            elif key in _SUPPLY_DOOR_NAMES or key.startswith("补给"):
+                # OCR often truncates 「补给商店」 to 「补给高」 or 「补给」
+                # while the camera turns.  No battle-door name starts with
+                # 「补给」, so the prefix is safe and keeps the fallback target
+                # visible across more frames.
                 target_list = supply
             else:
                 continue
@@ -765,9 +770,17 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
     # together with door-choice evidence.
     if "选择一扇门进入下一房" in text:
         return True
-    return "进入下一房" in text and any(
+    if "进入下一房" in text and any(
         marker in text for marker in ("门", "选择", "商店")
-    )
+    ):
+        return True
+    # The middle of the prompt is the part the shop sign covers while the
+    # camera sweeps.  OCR then still reads the opening "选择一扇门" and the
+    # trailing "房间", but garbles everything between them (real failure:
+    # "选择一扇门进笑辛店房间").  Accept that stable head + tail instead of
+    # turning a covered prompt into an unknown frame and stopping.
+    prefix = text.find("选择一扇门")
+    return prefix >= 0 and "房" in text[prefix + len("选择一扇门"):]
 
 
 def room_level(view: FrameView) -> str | None:
@@ -961,6 +974,20 @@ def card_action(view: FrameView) -> HotelAction | None:
     return HotelAction("press", f"{title}：按2选择中间卡牌", key="2")
 
 
+def reshape_page(view: FrameView) -> bool:
+    """Whether the visible page is the catalyst-reshape confirmation."""
+    return view.text(ROOM_TITLE, scale=view.text_scale) == RESHAPE_TITLE
+
+
+def reshape_action(view: FrameView) -> HotelAction | None:
+    """Confirm catalyst reshaping with F without picking a catalyst."""
+    if not reshape_page(view):
+        return None
+    if "确认" not in view.text(CARD_CONFIRM, scale=view.text_scale):
+        return None
+    return HotelAction("press", RESHAPE_CONFIRM_LABEL, key="f")
+
+
 def lodging_bonus_action(view: FrameView) -> HotelAction | None:
     """Decline the optional stamina-for-reward offer and nothing else."""
     if view.text(MODAL_TITLE, scale=view.text_scale) != "住宿激励":
@@ -1045,7 +1072,4 @@ def special_stop(view: FrameView) -> str | None:
         return "识别到旅馆战斗失败页面，未重新挑战或结算，已停止。"
     if view.text(SUMMARY_TITLE, scale=view.text_scale) == "住宿中止":
         return "识别到住宿中止页面，不视为通关，未退出或重新挑战，已停止。"
-    room_title = view.text(ROOM_TITLE, scale=view.text_scale)
-    if room_title in _STOP_CHOICE_TITLES:
-        return f"遇到{room_title}页面，未自动选择或确认，已停止。"
     return None
