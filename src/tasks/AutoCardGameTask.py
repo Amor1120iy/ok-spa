@@ -61,6 +61,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             return False
         rewards = self.config.get("Claim Rewards") is True and limit > 0
         session = CardSession(self)
+        budget = None
         try:
             budget = ClaimBudget(self.name, limit if rewards else 0, CardGameExit)
             budget.preflight()
@@ -70,7 +71,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             status = runner.run()
             budget.check_complete()
         except NavigationError as exc:
-            message = str(exc)
+            message = budget.with_pending(str(exc)) if budget is not None else str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
@@ -79,7 +80,7 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             self.capture_failure(message, code="navigation_failed")
             return False
         except CardGameExit as exc:
-            message = str(exc)
+            message = budget.with_pending(str(exc)) if budget is not None else str(exc)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
@@ -90,6 +91,8 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
         except SystemExit as exc:
             # recog.templates() uses SystemExit for missing/unreadable card files.
             message = str(exc) or "Card Game template files are missing or unusable."
+            if budget is not None:
+                message = budget.with_pending(message)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(
@@ -105,6 +108,8 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
                 f"Card Game stopped after an unexpected {type(exc).__name__}; "
                 "check the game screen before retrying."
             )
+            if budget is not None:
+                message = budget.with_pending(message)
             self.info_set("Task Result", message)
             self.log_warning(message, notify=True)
             record_diagnostic(

@@ -2,10 +2,12 @@
 
 The coordinator owns focus-pause state and all pause/resume decisions.  This
 class keeps the small ``tick()`` / ``auto_paused`` surface used by ``globals``
-and the existing tests, and attaches the coordinator to the executor.
+and the existing tests, and registers itself in the project-side run registry
+(``src.compat.ok_script.run_registry``) for the explicit stop hotkey.
 """
 from __future__ import annotations
 
+from src.compat.ok_script.run_registry import register_focus_pause_controller
 from src.run_coordinator import RunCoordinator
 
 
@@ -23,10 +25,7 @@ class FocusPauseController:
             clock=clock,
         )
         self.clock = self.coordinator.clock
-        try:
-            executor._focus_pause_controller = self
-        except Exception:
-            pass
+        register_focus_pause_controller(executor, self)
 
     @property
     def auto_paused(self):

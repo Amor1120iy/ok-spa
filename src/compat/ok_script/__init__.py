@@ -3,7 +3,9 @@
 ok-script is pinned to 3.0.31 and some adapters necessarily touch private or
 semi-private framework surfaces.  Keep those adapters in their focused modules,
 but install them through :func:`install` so entry points do not grow their own
-ordered copy of the compatibility list.
+ordered copy of the compatibility list.  ``INSTALLER_REGISTRY`` below is the
+single registry of installer callables; the guard test derives its allow-list
+from it and fails when another module patches ok-script/pyappify directly.
 
 Framework surfaces covered by the installers behind this facade:
 
@@ -46,6 +48,36 @@ Framework surfaces covered by the installers behind this facade:
   (waits for the user's desktop shell in the child session and drops stale
   SYSTEM-owned agents before delegating) and the agent's ``launch`` command
   used by ``src.child_session_launch``.
+* Start controller: ``ok.core.start_controller.StartController.start_device`` /
+  ``do_start`` / ``check_resolution`` (official launcher start, focus after an
+  explicit task start and supported-resolution validation).  Launcher button
+  clicks go through ok-script's public ``PynputInteraction`` with foreground
+  and hit-test re-checks (see ``src.compat.ok_script.launcher_click``).  These
+  adapters are installed through :func:`install_start_controller` when
+  ok-script constructs its ``App`` (called from ``Globals.__init__``): the
+  ``OK(config)`` object passed to :func:`install` has no ``start_controller``
+  yet, because ``App`` and its controller are created lazily by ``ok.start()``.
+* Window adapters: admin-mode banner and run-toggle notifications are installed
+  on the main window through :func:`install_window`.
+* Run-control monitors: the global stop hotkey (``RegisterHotKey`` +
+  native event filter) and the connection/auto-start/focus-pause Qt timers are
+  installed through :func:`install_run_controls` (see
+  ``src.compat.ok_script.run_controls_adapter``).  run-toggle notifications
+  hook ``RunBar.toggle_requested`` / ``toggle_executor`` behind the facade and
+  derive the action from public executor/start-controller state; per-executor
+  collaborators live in ``src.compat.ok_script.run_registry`` instead of
+  private attributes on framework objects.
+* Executor clock and stop controls: pause-aware ``sleep`` / ``next_frame``
+  timing is attached through :func:`attach_executor_clock`, the explicit
+  lifecycle hook called by ``RunCoordinator`` once an executor and its
+  ``ActiveClock`` exist.  Both it and the ``RunCoordinator``/``stop_executor``
+  manual stop sequence first validate the ok-script 3.0.31 TaskExecutor
+  contract (``src.compat.ok_script.executor_contract``) and fail closed with a
+  logged reason without touching the executor when a member is missing.
+* Held-input release: ``force_release_input`` sends one release through the
+  Pynput, PyDirect or ChildSession backend without the framework's foreground
+  gate (see ``src.compat.ok_script.forced_release``); ``src.held_inputs`` is
+  its only caller and tracks which controls are still held.
 
 A future ok-script upgrade should start by checking this module and the tests
 that exercise these installers, rather than searching the entry points.
@@ -53,9 +85,68 @@ that exercise these installers, rather than searching the entry points.
 
 from __future__ import annotations
 
-__all__ = ["install"]
+__all__ = [
+    "attach_executor_clock",
+    "force_release_input",
+    "install",
+    "install_run_controls",
+    "install_start_controller",
+    "install_window",
+]
 
 _MODES = {"full", "minimal"}
+
+# function name -> module that defines the installer.  ``install()`` below is
+# the only caller for startup installers; nested installers are invoked by
+# another registered installer module, window adapters by install_window().
+INSTALLER_REGISTRY = {
+    # Pre-construction phase (app=None).
+    "install_config_guard": "src.config_guard",
+    "install_capture_health": "src.capture_health",
+    "install_child_session_capture": "src.child_session_capture",
+    "install_wgc_compat": "src.wgc_compat",
+    # Per-executor lifecycle hook (attach_executor_clock).
+    "install_executor_clock": "src.runtime_clock",
+    # Start-controller adapters, invoked through install_start_controller()
+    # once ok-script has built its App (Globals.__init__).
+    "install_game_launch": "src.quick_launch",
+    "install_resolution_check": "src.resolution",
+    "install_task_focus": "src.game_focus",
+    # After OK(config) exists.
+    "install_screenshot_privacy": "src.screenshot_privacy",
+    "install_error_screenshots": "src.error_screenshots",
+    "install_log_export": "src.log_export",
+    "install_child_session_python_patch": "src.child_session_python",
+    "install_child_session_safety": "src.child_session_safety",
+    "install_child_session_launch_guard": "src.child_session_launch_guard",
+    "disable_auto_shortcuts": "src.shortcut_policy",
+    "disable_auto_start_game": "src.startup_policy",
+    "prefer_manual_child_session_start": "src.startup_policy",
+    "install_child_session_game_launch": "src.child_session_launch",
+    "install_mcp_task_guard": "src.mcp_task_guard",
+    "install_update_mirror": "src.update_mirror",
+    "install_update_versions": "src.update_versions",
+    "install_dev_update_source": "src.dev_update_source",
+    "install_update_source_ui": "src.update_source_ui",
+    "install_update_mirror_ui": "src.update_mirror",
+    "install_update_changelog_ui": "src.update_changelog_ui",
+    "install_task_ui_i18n": "src.task_ui_i18n",
+    "install_template_groups": "src.template_groups_ui",
+    "install_ui_polish": "src.ui_polish",
+    "install_run_bar_phase": "src.run_bar_phase",
+    "install_child_session_methods": "src.child_session_methods",
+    # Nested installers, invoked by another registered installer module.
+    "install_app_ui_i18n": "src.app_ui_i18n",
+    "install_default_appearance": "src.window_material",
+    "install_native_acrylic": "src.window_material",
+    "install_hover_help": "src.hover_help",
+    # Window-scoped adapters, invoked through install_window(window).
+    "install_admin_mode": "src.admin_mode_ui",
+    "install_run_toggle_notifications": "src.run_state_notify",
+    # Run-control monitors and the global stop hotkey, invoked through
+    # install_run_controls(owner) once the main window exists.
+    "install_run_monitors": "src.compat.ok_script.run_controls_adapter",
+}
 
 
 def _install_wgc_probe():
@@ -72,6 +163,44 @@ def _install_foundations():
     install_config_guard()
     install_capture_health()
     install_child_session_capture()
+
+
+def install_start_controller(app=None):
+    """Wrap the framework start controller once ok-script has built its App.
+
+    ``ok-script`` 3.0.31 creates ``App`` (and ``App.start_controller``) lazily
+    inside ``ok.start()``, after ``OK(config)`` has been constructed.  The
+    project's ``Globals`` application hook is constructed from ``App.__init__``
+    right after ``og.app`` is assigned, so it calls this facade entry point
+    there.  ``install()`` must not call it: the ``OK`` object has no
+    ``start_controller`` attribute.
+
+    With ``app=None`` the framework ``og.app`` is used.  When no start
+    controller is available yet the adapters are skipped and the failure is
+    logged instead of crashing the GUI silently under ``pythonw``.
+    """
+    if app is None:
+        from ok import og
+
+        app = getattr(og, "app", None)
+    controller = getattr(app, "start_controller", None)
+    if controller is None:
+        from ok import Logger
+
+        Logger.get_logger(__name__).error(
+            "ok-script App.start_controller is not available; "
+            "start-controller adapters were not installed"
+        )
+        return False
+
+    from src.game_focus import install_task_focus
+    from src.quick_launch import install_game_launch
+    from src.resolution import install_resolution_check
+
+    install_game_launch(controller)
+    install_resolution_check(controller)
+    install_task_focus(controller)
+    return True
 
 
 def _install_runtime_policies(app):
@@ -139,6 +268,62 @@ def _install_ui():
     from src.child_session_methods import install_child_session_methods
 
     install_child_session_methods()
+
+
+def install_window(window):
+    """Install the window-scoped UI adapters once the main window is built."""
+    from src.admin_mode_ui import install_admin_mode
+    from src.run_state_notify import install_run_toggle_notifications
+
+    install_admin_mode(window)
+    install_run_toggle_notifications(window)
+
+
+def install_run_controls(owner):
+    """Attach the run-control monitors to ``owner`` (the application Globals).
+
+    Installs the connection, auto-start and focus-pause timers as well as the
+    global stop hotkey through ``src.compat.ok_script.run_controls_adapter``;
+    the adapter validates the ok-script 3.0.31 contract before registering
+    anything and returns ``False`` (with a logged reason) on mismatch.
+    Idempotent per owner.
+    """
+    from src.compat.ok_script.run_controls_adapter import install_run_monitors
+
+    return install_run_monitors(owner)
+
+
+def attach_executor_clock(executor, *, clock):
+    """Attach pause-aware timing to ``executor`` for an ``ActiveClock``.
+
+    ``RunCoordinator`` creates its ``ActiveClock`` only after the main window
+    exists, so this explicit lifecycle hook is its installation entry point.
+    Other clock objects are left alone; returns whether timing was attached.
+    """
+    from src.runtime_clock import ActiveClock, install_executor_clock
+
+    if not isinstance(clock, ActiveClock):
+        return False
+    try:
+        return bool(install_executor_clock(executor, clock))
+    except Exception as exc:
+        from ok import Logger
+
+        Logger.get_logger(__name__).warning(
+            f"could not install pause-aware executor timing: {exc}"
+        )
+        return False
+
+
+def force_release_input(interaction, kind, name):
+    """Release a held mouse button or key without ok-script's focus gate.
+
+    The adapter lives in ``src.compat.ok_script.forced_release``; this facade
+    only exposes it so callers do not import framework internals themselves.
+    """
+    from src.compat.ok_script.forced_release import force_release_input as _force
+
+    return _force(interaction, kind, name)
 
 
 def install(app=None, *, rid=None, mode="full"):

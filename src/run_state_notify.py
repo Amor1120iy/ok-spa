@@ -8,6 +8,14 @@ on or off.
 
 Only the hotkey path is announced.  Clicking the run bar button keeps the
 framework's original behavior and sends no notification.
+
+The toggle decision is derived from the executor/start-controller public state
+(``exclusive_owner``, ``paused`` and ``StartController.starting``) instead of
+reaching into ``RunBar._state`` / ``_compute_state()``.  The notifier is
+registered in ``src.compat.ok_script.run_registry`` rather than stored as an
+attribute on the framework's run bar, and :meth:`RunToggleNotifier.install`
+first validates the ok-script 3.0.31 run-bar contract
+(``run_bar_contract_issues``) so a renamed signal fails with a logged reason.
 """
 
 from __future__ import annotations
@@ -18,6 +26,11 @@ from PySide6.QtCore import QObject
 
 from ok import Logger
 from ok.core.events import communicate
+from src.compat.ok_script.run_controls_adapter import run_bar_contract_issues
+from src.compat.ok_script.run_registry import (
+    run_state_notifier_for,
+    set_run_state_notifier,
+)
 from src.ui_text import tr
 
 logger = Logger.get_logger(__name__)
@@ -30,6 +43,13 @@ def _current_executor():
     from ok import og
 
     return getattr(og, "executor", None)
+
+
+def _current_start_controller():
+    from ok import og
+
+    app = getattr(og, "app", None)
+    return getattr(app, "start_controller", None)
 
 
 class RunToggleNotifier(QObject):
@@ -47,6 +67,7 @@ class RunToggleNotifier(QObject):
         notify_system: Callable[..., bool],
         *,
         executor: Callable[[], object | None] | None = None,
+        controller: Callable[[], object | None] | None = None,
         translate: Callable[[str, str], str] | None = None,
         title: str = "ok-spa",
     ):
@@ -54,6 +75,9 @@ class RunToggleNotifier(QObject):
         self._run_bar = run_bar
         self._notify_system = notify_system
         self._executor = executor if executor is not None else _current_executor
+        self._controller = (
+            controller if controller is not None else _current_start_controller
+        )
         self._translate = translate or tr
         self._title = title or "ok-spa"
         self._pending: str | None = None
@@ -65,12 +89,26 @@ class RunToggleNotifier(QObject):
     def install(self) -> bool:
         if self._installed or self._disposed:
             return self._installed
+        issues = run_bar_contract_issues(self._run_bar)
+        if issues:
+            logger.error(
+                "Run bar hotkey notifications unavailable: ok-script 3.0.31 "
+                f"RunBar contract mismatch: {'; '.join(issues)}"
+            )
+            return False
         signal = self._run_bar.toggle_requested
         original = getattr(self._run_bar, "toggle_executor", None)
         if original is None:
             logger.warning("Run bar has no toggle_executor; hotkey state notifications are unavailable.")
             return False
-        signal.disconnect(original)
+        try:
+            signal.disconnect(original)
+        except (RuntimeError, TypeError):
+            logger.error(
+                "Run bar toggle_requested is not connected to toggle_executor; "
+                "hotkey state notifications were not installed."
+            )
+            return False
         signal.connect(self._on_hotkey)
         communicate.executor_paused.connect(self._on_executor_paused)
         communicate.starting_emulator.connect(self._on_starting_emulator)
@@ -82,6 +120,7 @@ class RunToggleNotifier(QObject):
             return
         self._disposed = True
         self._pending = None
+        set_run_state_notifier(self._run_bar, None)
         if not self._installed:
             return
         communicate.executor_paused.disconnect(self._on_executor_paused)
@@ -99,11 +138,10 @@ class RunToggleNotifier(QObject):
         bar = self._run_bar
         action = None
         try:
-            state = getattr(bar, "_state", None) or bar._compute_state()
-            action = getattr(state, "button", None)
+            action = self._hotkey_action()
         except Exception:
-            logger.exception("Could not read the run bar state for the hotkey notification")
-        if action == "disabled":
+            logger.exception("Could not read the run state for the hotkey notification")
+        if action in (None, "disabled"):
             return
         if action == "pause":
             self._toggle(bar)
@@ -118,11 +156,33 @@ class RunToggleNotifier(QObject):
         if action == "start":
             self._pending = _PENDING_START
             self._toggle(bar)
-            if self._pending == _PENDING_START and not self._is_paused():
-                self._settle(True)
+            if self._pending == _PENDING_START:
+                if not self._is_paused():
+                    self._settle(True)
+                elif not self._launch_in_progress():
+                    # The toggle did not start anything (e.g. the executor was
+                    # paused again externally); don't wait for a launch event.
+                    self._pending = None
             return
-        # Unknown state (e.g. upstream renamed the button actions): keep F9 working.
+        # Any other state (e.g. upstream renamed the button actions): keep F9 working.
         self._toggle(bar)
+
+    def _hotkey_action(self) -> str | None:
+        """Mirror ``compute_run_state`` from the public run state."""
+        executor = self._executor()
+        if executor is None:
+            return None
+        if getattr(executor, "exclusive_owner", None) is not None:
+            return "disabled"
+        if self._launch_in_progress():
+            return "cancel"
+        if bool(getattr(executor, "paused", True)):
+            return "start"
+        return "pause"
+
+    def _launch_in_progress(self) -> bool:
+        controller = self._controller()
+        return bool(getattr(controller, "starting", False)) if controller is not None else False
 
     def _toggle(self, bar) -> None:
         try:
@@ -175,7 +235,7 @@ def install_run_toggle_notifications(window) -> RunToggleNotifier | None:
     manager = getattr(window, "notification_manager", None)
     if run_bar is None or manager is None:
         return None
-    existing = getattr(run_bar, "_run_toggle_notifier", None)
+    existing = run_state_notifier_for(run_bar)
     if existing is not None:
         return existing
     notifier = RunToggleNotifier(
@@ -186,5 +246,5 @@ def install_run_toggle_notifications(window) -> RunToggleNotifier | None:
     if not notifier.install():
         notifier.deleteLater()
         return None
-    run_bar._run_toggle_notifier = notifier
+    set_run_state_notifier(run_bar, notifier)
     return notifier

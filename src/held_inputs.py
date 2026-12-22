@@ -6,6 +6,8 @@ import weakref
 
 from ok import Logger
 
+from src.compat.ok_script import force_release_input
+
 logger = Logger.get_logger(__name__)
 
 _lock = threading.RLock()
@@ -87,60 +89,6 @@ def _take_pause_listeners(executor):
         return []
 
 
-def _raw_release(interaction, kind, name):
-    """Release through the backend's raw controller, bypassing focus checks."""
-    if interaction is None:
-        return False
-    key_controller = getattr(interaction, "_key_controller", None)
-    if callable(key_controller):
-        controller, parsed = key_controller(name)
-        controller.release(parsed)
-        return True
-    from src.input_guard import is_child_session_interaction
-    if is_child_session_interaction(interaction):
-        # The ChildSession agent presses keys/buttons inside the child session.
-        # Its mouse_up/key_up calls only send the release (no foreground gate,
-        # no pointer move), so they also work while the host window is unfocused.
-        if kind == "mouse":
-            interaction.mouse_up(key=name)
-        else:
-            interaction.send_key_up(name)
-        return True
-    return _raw_pydirect_release(interaction, kind, name)
-
-
-def _raw_pydirect_release(interaction, kind, name):
-    """Mirror PyDirectInteraction's own input primitives without focus gates.
-
-    PyDirect does not expose Pynput's ``_key_controller``.  Its normal up
-    methods refuse input when the game is in the background, which is exactly
-    the situation during a focus pause, so call the same underlying Win32
-    primitives directly instead.
-    """
-    try:
-        from ok.device.interaction_methods import pydirect as backend
-        from ok.device.interaction_methods.keys import (
-            MOUSEEVENTF_XUP,
-            get_mouse_button,
-            is_mouse_button,
-            normalize_pydirect_key,
-        )
-    except (ImportError, AttributeError):
-        return False
-    if not isinstance(interaction, backend.PyDirectInteraction):
-        return False
-    if kind == "mouse":
-        backend.pydirectinput.mouseUp(button=interaction.get_mouse_button(name))
-        return True
-    if is_mouse_button(name):
-        backend.user32.mouse_event(
-            MOUSEEVENTF_XUP, 0, 0, get_mouse_button(name), 0
-        )
-        return True
-    backend.pydirectinput.keyUp(normalize_pydirect_key(name))
-    return True
-
-
 def release_held_inputs(executor, *, run_listeners=True):
     """Best-effort release of every sustained hold owned by this executor."""
     if executor is None:
@@ -156,7 +104,9 @@ def release_held_inputs(executor, *, run_listeners=True):
     # so a focus change stops held attack/aim input deterministically.
     for kind, name in sorted(entries, key=lambda item: (item[0] != "mouse", item[1])):
         try:
-            if _raw_release(interaction, kind, name):
+            # Backend-specific release calls live in the ok-script compat
+            # adapter; this module only knows which controls are still held.
+            if force_release_input(interaction, kind, name):
                 released += 1
         except Exception as exc:
             logger.warning(f"could not release tracked {kind} {name} on focus loss: {exc}")

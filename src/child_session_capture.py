@@ -7,14 +7,22 @@ import threading
 
 from ok import Logger
 
-from src.ui_patch_guard import CHILD_SESSION_CAPTURE_REQUIREMENTS, guard_ui_patch
+from src.ui_patch_guard import (
+    CHILD_SESSION_CAPTURE_REQUIREMENTS,
+    CHILD_SESSION_CAPTURE_SIGNATURES,
+    guard_ui_patch,
+)
 
 logger = Logger.get_logger(__name__)
 
 
 def install_child_session_capture(capture_class=None) -> bool:
     """Use a separate agent connection for frames, preserving capture.client for input."""
-    if not guard_ui_patch("child session capture", CHILD_SESSION_CAPTURE_REQUIREMENTS):
+    if not guard_ui_patch(
+        "child session capture",
+        CHILD_SESSION_CAPTURE_REQUIREMENTS,
+        CHILD_SESSION_CAPTURE_SIGNATURES,
+    ):
         return False
     from ok.child_session.client import AgentClient
     from ok.child_session.protocol import AgentError

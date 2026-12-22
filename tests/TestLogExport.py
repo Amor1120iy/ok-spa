@@ -9,14 +9,19 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import ok.util.log_export as framework_export
+from src.compat.ok_script.executor_contract import installed_ok_script_version
 from src.log_export import (
     ERROR_SCREENSHOT_LIMIT,
+    FRAMEWORK_BUILDER_PARAMETERS,
+    FRAMEWORK_CONSTANTS,
     MANIFEST_NAME,
     build_log_archive,
     install_log_export,
+    log_export_contract_issues,
 )
 
 NOW = 1_800_000_000.0
@@ -88,6 +93,22 @@ class TestErrorAwareLogExport(unittest.TestCase):
         self.assertIn(f"error screenshot: screenshots/error/{older.name}", manifest)
         self.assertIn("error screenshots: always included regardless of age", manifest)
         self.assertNotIn("screenshots/old.png", manifest)
+
+    def test_logs_older_than_24_hours_are_skipped_but_old_error_shots_remain(self):
+        _write(self.logs / "old.log", b"2026-12-17 INFO aged out\n" * 50, age_seconds=25 * HOUR)
+        _write(self.logs / "recent.log", b"2026-12-19 INFO kept\n" * 50, age_seconds=23 * HOUR)
+        _write(self.shots / "old.png", b"i" * 2000, age_seconds=3 * DAY)
+        _write(self.shots / "error" / "ancient_error.png", b"e" * 2000, age_seconds=10 * DAY)
+
+        result, names, manifest = self._build()
+
+        self.assertNotIn("logs/old.log", names)
+        self.assertNotIn("logs/old.log", result.skipped_too_large)
+        self.assertIn("logs/recent.log", result.included)
+        self.assertIn("screenshots/error/ancient_error.png", result.included)
+        self.assertNotIn("screenshots/old.png", names)
+        self.assertEqual(result.skipped_old, 2)
+        self.assertIn("older files left out: 2", manifest)
 
     def test_log_folder_binaries_do_not_crowd_out_error_shots_or_logs(self):
         for index in range(6):
@@ -234,11 +255,95 @@ class TestErrorAwareLogExport(unittest.TestCase):
         original = framework_export.build_log_archive
         self.addCleanup(setattr, framework_export, "build_log_archive", original)
         with patch.object(framework_export, "build_log_archive", original):
-            install_log_export()
+            self.assertEqual([], log_export_contract_issues())
+            self.assertTrue(install_log_export())
             patched = framework_export.build_log_archive
             self.assertIs(patched, build_log_archive)
-            install_log_export()
+            self.assertEqual([], log_export_contract_issues())
+            self.assertTrue(install_log_export())
             self.assertIs(framework_export.build_log_archive, patched)
+
+
+class TestLogExportContract(unittest.TestCase):
+    """Guard the copy of the framework builder against ok-script changes."""
+
+    def _fake_module(self, **overrides):
+        names = (*FRAMEWORK_CONSTANTS, "build_log_archive")
+        module = SimpleNamespace(**{name: getattr(framework_export, name) for name in names})
+        for name, value in overrides.items():
+            setattr(module, name, value)
+        return module
+
+    def test_installed_stock_exporter_matches_the_mirrored_contract(self):
+        self.assertEqual([], log_export_contract_issues())
+        self.assertEqual("3.0.31", installed_ok_script_version())
+        for name, mirrored in FRAMEWORK_CONSTANTS.items():
+            self.assertEqual(getattr(framework_export, name), mirrored, name)
+        self.assertEqual(
+            ["zip_path", "log_folders", "image_folders", "max_bytes", "max_age_seconds", "now", "info_lines"],
+            [name for name, _default in FRAMEWORK_BUILDER_PARAMETERS],
+        )
+
+    def test_changed_constant_is_reported(self):
+        module = self._fake_module(DEFAULT_MAX_BYTES=10 * 1024 * 1024)
+        issues = log_export_contract_issues(module)
+        self.assertEqual(1, len(issues))
+        self.assertIn("DEFAULT_MAX_BYTES changed", issues[0])
+
+        module = self._fake_module(STORED_SUFFIXES={".png"})
+        self.assertIn("STORED_SUFFIXES changed", "; ".join(log_export_contract_issues(module)))
+
+        module = self._fake_module()
+        delattr(module, "MANIFEST_RESERVE")
+        self.assertIn("MANIFEST_RESERVE is missing", "; ".join(log_export_contract_issues(module)))
+
+    def test_changed_builder_signature_is_reported(self):
+        def extra_parameter(zip_path, log_folders, image_folders, max_bytes=20 * 1024 * 1024,
+                            max_age_seconds=86400, now=None, info_lines=(), extra=None):
+            return None
+
+        issues = log_export_contract_issues(self._fake_module(build_log_archive=extra_parameter))
+        self.assertEqual(1, len(issues))
+        self.assertIn("parameters changed", issues[0])
+        self.assertIn("extra", issues[0])
+
+        def shifted_default(zip_path, log_folders, image_folders, max_bytes=1,
+                            max_age_seconds=86400, now=None, info_lines=()):
+            return None
+
+        issues = log_export_contract_issues(self._fake_module(build_log_archive=shifted_default))
+        self.assertEqual(1, len(issues))
+        self.assertIn("default for 'max_bytes' changed", issues[0])
+
+        issues = log_export_contract_issues(self._fake_module(build_log_archive="not callable"))
+        self.assertIn("missing or not callable", "; ".join(issues))
+
+    def test_version_mismatch_refuses_install_and_keeps_the_stock_builder(self):
+        original = framework_export.build_log_archive
+        self.addCleanup(setattr, framework_export, "build_log_archive", original)
+        with (
+            patch.object(framework_export, "build_log_archive", original),
+            patch("src.log_export.installed_ok_script_version", return_value="0.0.0"),
+            patch("src.log_export.logger.error") as logged,
+        ):
+            self.assertFalse(install_log_export())
+            self.assertIs(framework_export.build_log_archive, original)
+        logged.assert_called_once()
+        message = str(logged.call_args.args[0])
+        self.assertIn("contract mismatch", message)
+        self.assertIn("installed ok-script 0.0.0 does not match supported", message)
+
+    def test_drifted_constant_refuses_install_and_keeps_the_stock_builder(self):
+        original_builder = framework_export.build_log_archive
+        self.addCleanup(setattr, framework_export, "build_log_archive", original_builder)
+        with patch.object(framework_export, "build_log_archive", original_builder):
+            with patch.object(framework_export, "DEFAULT_MAX_BYTES", 1024), \
+                    patch("src.log_export.logger.error") as logged:
+                self.assertFalse(install_log_export())
+                self.assertIs(framework_export.build_log_archive, original_builder)
+                self.assertEqual(20 * 1024 * 1024, FRAMEWORK_CONSTANTS["DEFAULT_MAX_BYTES"])
+            logged.assert_called_once()
+            self.assertIn("DEFAULT_MAX_BYTES changed", str(logged.call_args.args[0]))
 
 
 if __name__ == "__main__":

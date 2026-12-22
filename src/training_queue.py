@@ -16,6 +16,11 @@ its report.  When an indirect dungeon has no travel button and no input was
 
 The queue is opt-in and disabled by default.  When disabled the single-dungeon
 selection in the task settings behaves exactly as before.
+
+The queue is business-level batch orchestration inside one ok-script one-time
+task's ``run()``; it does not replace or duplicate the framework's task
+scheduler.  See ``docs/development.md#training-queue-boundary`` for the
+verified boundary.
 """
 import math
 from dataclasses import dataclass, field

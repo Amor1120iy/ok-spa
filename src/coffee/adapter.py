@@ -21,7 +21,8 @@ from src.frame_geometry import (
     client_area,
     resize_reference,
 )
-from src.held_inputs import _raw_release, mark_released, register_pause_listener
+from src.compat.ok_script import force_release_input
+from src.held_inputs import mark_released, register_pause_listener
 from src.task_control import is_task_cancel
 
 
@@ -73,7 +74,7 @@ class CoffeeSession(ForegroundSession):
             for name in list(self._physical_down):
                 # Also covers a key_down that raced the controller's snapshot.
                 try:
-                    _raw_release(interaction, "key", self._down_keys.get(name, name))
+                    force_release_input(interaction, "key", self._down_keys.get(name, name))
                 except Exception:
                     pass
                 mark_released(self.task, "key", self._down_keys.get(name, name))
@@ -101,7 +102,11 @@ class CoffeeSession(ForegroundSession):
         """Best-effort move to the reference's neutral (70%, 78%) position."""
         try:
             self._ensure_running()
-            self.task.move_relative(0.70, 0.78)
+            from src.frame_geometry import REF_HEIGHT, REF_WIDTH, map_reference_point
+            relative_x, relative_y = map_reference_point(
+                0.70 * REF_WIDTH, 0.78 * REF_HEIGHT, (REF_WIDTH, REF_HEIGHT),
+                self._frame_geometry)
+            self.task.move_relative(relative_x, relative_y)
         except CoffeeExit:
             raise
         except Exception as exc:

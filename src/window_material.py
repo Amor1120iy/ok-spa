@@ -31,7 +31,7 @@ _WINDOW_THEMES = ("light", "dark", "auto")
 def install_default_appearance(
     theme_mode: str = DEFAULT_WINDOW_THEME,
     material: str = DEFAULT_WINDOW_MATERIAL,
-) -> None:
+) -> bool:
     """Make the light theme and Mica the defaults without overriding a saved choice.
 
     ok-script reads its module-level ``DEFAULT_BACKDROP`` when
@@ -39,12 +39,17 @@ def install_default_appearance(
     when no valid theme is stored.  Update those live defaults while preserving
     saved Light/Dark/Auto themes and Mica/Acrylic/None materials, including
     legacy ``MicaEnabled=false``.  Neither preference is written back as if the
-    user had selected it.
+    user had selected it.  Returns False and leaves ok-script untouched when
+    the installed UI config contract does not match the supported version.
     """
-    from ok.ui.qt.common import config as ui_config_module
+    from src.ui_patch_guard import APPEARANCE_DEFAULTS_REQUIREMENTS, guard_ui_patch
 
     if theme_mode not in _WINDOW_THEMES:
         raise ValueError(f"Unsupported window theme: {theme_mode!r}")
+    if not guard_ui_patch("default window appearance", APPEARANCE_DEFAULTS_REQUIREMENTS):
+        return False
+    from ok.ui.qt.common import config as ui_config_module
+
     if material not in ui_config_module.BACKDROPS:
         raise ValueError(f"Unsupported window material: {material!r}")
     ui_config_module.DEFAULT_BACKDROP = material
@@ -67,11 +72,12 @@ def install_default_appearance(
 
     if changed:
         current.theme_changed.emit()
+    return True
 
 
-def install_default_window_material(material: str = DEFAULT_WINDOW_MATERIAL) -> None:
+def install_default_window_material(material: str = DEFAULT_WINDOW_MATERIAL) -> bool:
     """Backward-compatible entry point for applying the appearance defaults."""
-    install_default_appearance(material=material)
+    return install_default_appearance(material=material)
 
 
 def install_native_acrylic() -> bool:
@@ -83,12 +89,28 @@ def install_native_acrylic() -> bool:
     """
     if sys.platform != "win32":
         return False
+    from src.ui_patch_guard import (
+        WINDOW_MATERIAL_REQUIREMENTS,
+        WINDOW_MATERIAL_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    # Re-installing after a successful patch must not run the contract check
+    # against our own wrappers (their signatures intentionally match upstream).
+    loaded = sys.modules.get("ok.ui.qt.kit.window")
+    loaded_window = getattr(loaded, "KitWindow", None) if loaded is not None else None
+    if loaded_window is not None and getattr(loaded_window, "_ok_spa_native_acrylic", False):
+        return True
+    if not guard_ui_patch(
+        "native acrylic window material",
+        WINDOW_MATERIAL_REQUIREMENTS,
+        WINDOW_MATERIAL_SIGNATURES,
+    ):
+        return False
     from ok.ui.qt.kit.window import KitWindow
 
     if getattr(KitWindow, "_ok_spa_native_acrylic", False):
         return True
-    if not hasattr(KitWindow, "_draws_mica"):
-        return False
 
     def _draws_mica(self):
         return False
@@ -111,16 +133,16 @@ def _install_transparent_content_layer() -> bool:
 
     if getattr(ContentLayer, "_ok_spa_transparent_acrylic", False):
         return True
-    if not hasattr(ContentLayer, "paintEvent"):
+    original = ContentLayer.__dict__.get("paintEvent")
+    if not callable(original):
         return False
 
-    original = ContentLayer.__dict__["paintEvent"]
     ContentLayer._ok_spa_original_paint_event = original
 
-    def paintEvent(self, event):
+    def paintEvent(self, _event):
         if theme.backdrop() == Backdrop.ACRYLIC:
             return
-        return ContentLayer._ok_spa_original_paint_event(self, event)
+        return ContentLayer._ok_spa_original_paint_event(self, _event)
 
     ContentLayer.paintEvent = paintEvent
     ContentLayer._ok_spa_transparent_acrylic = True

@@ -9,6 +9,12 @@ failed probe fails closed (refuse input) instead of assuming it is safe.
 """
 from dataclasses import dataclass
 
+from src.compat.ok_script.interactions import (
+    is_background_interaction,
+    is_child_session_interaction,
+    is_foreground_interaction,
+)
+
 # Virtual-key codes (Win32 User32).  Modifiers, Win keys and mouse buttons are
 # the only controls whose release we cannot confirm, so they are all checked.
 _USER_CONTROLS = (
@@ -59,48 +65,6 @@ def held_user_controls():
         except Exception:
             held.append("unknown")
     return tuple(held)
-
-
-def is_background_interaction(interaction):
-    """Whether ``interaction`` is ok-script's window-message (PostMessage) backend.
-
-    That backend posts mouse/keyboard messages straight to the game window, so
-    it does not need the game to own the OS foreground.  Match by class path
-    without importing win32 modules so unit tests stay portable and mock
-    interactions never qualify accidentally.
-    """
-    if interaction is None:
-        return False
-    try:
-        return any(
-            cls.__name__ == "PostMessageInteraction"
-            and cls.__module__ == "ok.device.interaction_methods.post_message"
-            for cls in type(interaction).__mro__
-        )
-    except Exception:
-        return False
-
-
-def is_child_session_interaction(interaction):
-    """Whether ``interaction`` is ok-script's ChildSession backend.
-
-    That backend forwards every mouse/key event to the agent running inside a
-    separate Windows session.  The host's cursor, keyboard state and window
-    handles are irrelevant to it: code that would normally drive the host
-    pointer directly (pynput, win32api, SetCursorPos) must instead go through
-    the interaction object.  Match by class path so unit-test doubles and mock
-    interactions never qualify accidentally.
-    """
-    if interaction is None:
-        return False
-    try:
-        return any(
-            cls.__name__ == "ChildSessionInteraction"
-            and cls.__module__ == "ok.device.interaction_methods.child_session"
-            for cls in type(interaction).__mro__
-        )
-    except Exception:
-        return False
 
 
 class InputGuard:

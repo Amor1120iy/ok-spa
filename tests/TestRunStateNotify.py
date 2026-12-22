@@ -16,6 +16,7 @@ class FakeExecutor:
     def __init__(self, paused=True, connected=True):
         self.paused = paused
         self._connected = connected
+        self.exclusive_owner = None
         self.pause_calls = 0
         self.start_calls = 0
 
@@ -39,20 +40,24 @@ class FakeStartController:
     def __init__(self, executor=None, *, auto=True):
         self.executor = executor
         self.auto = auto
+        self.starting = False
         self.start_calls = 0
         self.cancel_calls = 0
 
     def start(self):
         self.start_calls += 1
+        self.starting = True
         # The framework announces progress from its worker thread; the start
         # result only arrives with a later starting_emulator(done=True) event.
         communicate.starting_emulator.emit(False, None, 30)
         if self.auto and self.executor is not None:
             self.executor.start()
+            self.starting = False
             communicate.starting_emulator.emit(True, None, 0)
 
     def cancel_start(self):
         self.cancel_calls += 1
+        self.starting = False
 
 
 class FakeRunBar(QObject):
@@ -109,6 +114,7 @@ class TestRunStateNotify(unittest.TestCase):
             bar,
             lambda title, message: messages.append((title, message)) or True,
             executor=lambda: executor,
+            controller=lambda: controller,
             translate=lambda zh, en: zh,
             title="ok-spa",
         )
@@ -161,6 +167,8 @@ class TestRunStateNotify(unittest.TestCase):
 
     def test_disabled_state_does_nothing(self):
         executor = FakeExecutor(paused=True)
+        # The run bar shows "disabled" while MCP holds an exclusive run.
+        executor.exclusive_owner = "mcp:job"
         bar, _, messages = self.make_notifier(executor, FakeStartController(), "disabled")
 
         bar.toggle_requested.emit()
@@ -256,11 +264,16 @@ class TestRunStateNotify(unittest.TestCase):
         manager = FakeNotificationManager()
         window = FakeWindow(bar, manager)
 
-        with patch.object(run_state_notify, "_current_executor", lambda: executor):
+        with patch.object(run_state_notify, "_current_executor", lambda: executor), patch.object(
+            run_state_notify, "_current_start_controller", lambda: controller
+        ):
             first = install_run_toggle_notifications(window)
         second = install_run_toggle_notifications(window)
         self.assertIsNotNone(first)
         self.assertIs(first, second)
+        self.assertFalse(hasattr(bar, "_run_toggle_notifier"))
+        from src.compat.ok_script.run_registry import run_state_notifier_for
+        self.assertIs(run_state_notifier_for(bar), first)
         self.addCleanup(first.dispose)
 
         bar.toggle_requested.emit()
@@ -274,6 +287,70 @@ class TestRunStateNotify(unittest.TestCase):
         self.assertIsNone(install_run_toggle_notifications(SimpleNamespace()))
         bar = FakeRunBar(FakeExecutor(), FakeStartController(), "pause")
         self.assertIsNone(install_run_toggle_notifications(FakeWindow(bar, None)))
+
+    def test_hotkey_reads_public_state_not_run_bar_private_state(self):
+        executor = FakeExecutor(paused=False)
+        bar, _, messages = self.make_notifier(executor, FakeStartController(), "pause")
+
+        def broken_private_state():
+            raise AssertionError("run bar private state must not be read")
+
+        bar._compute_state = broken_private_state
+        bar.toggle_requested.emit()
+
+        self.assertEqual(bar.toggle_calls, 1)
+        self.assertTrue(executor.paused)
+        self.assertEqual(messages, [("ok-spa", "已关闭")])
+
+    def test_exclusive_owner_disables_hotkey_announcement(self):
+        executor = FakeExecutor(paused=False)
+        executor.exclusive_owner = "mcp:job"
+        bar, _, messages = self.make_notifier(executor, FakeStartController(), "pause")
+
+        bar.toggle_requested.emit()
+
+        self.assertEqual(bar.toggle_calls, 0)
+        self.assertEqual(messages, [])
+
+    def test_install_refuses_on_run_bar_contract_mismatch(self):
+        executor = FakeExecutor(paused=False)
+        bar = FakeRunBar(executor, FakeStartController(), "pause")
+        notifier = RunToggleNotifier(
+            bar,
+            lambda title, message: True,
+            executor=lambda: executor,
+            controller=lambda: None,
+            translate=lambda zh, en: zh,
+        )
+
+        with patch.object(
+            run_state_notify,
+            "run_bar_contract_issues",
+            lambda _bar: ["installed ok-script '9.9.9' != pinned '3.0.31'"],
+        ), patch.object(run_state_notify.logger, "error") as log:
+            self.assertFalse(notifier.install())
+
+        self.assertIn("contract mismatch", log.call_args.args[0])
+        # The original button -> toggle_executor connection is left untouched.
+        bar.toggle_requested.emit()
+        self.assertTrue(executor.paused)
+
+    def test_dispose_removes_notifier_from_registry(self):
+        from src.compat.ok_script.run_registry import run_state_notifier_for
+
+        executor = FakeExecutor(paused=False)
+        controller = FakeStartController(executor)
+        bar = FakeRunBar(executor, controller, "pause")
+        window = FakeWindow(bar, FakeNotificationManager())
+        with patch.object(run_state_notify, "_current_executor", lambda: executor), patch.object(
+            run_state_notify, "_current_start_controller", lambda: controller
+        ):
+            notifier = install_run_toggle_notifications(window)
+        self.assertIs(run_state_notifier_for(bar), notifier)
+        self.assertFalse(hasattr(bar, "_run_toggle_notifier"))
+
+        notifier.dispose()
+        self.assertIsNone(run_state_notifier_for(bar))
 
 
 if __name__ == "__main__":

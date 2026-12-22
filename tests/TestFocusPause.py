@@ -4,12 +4,14 @@ from __future__ import annotations
 import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from ok.device.interaction_methods.pynput import PynputInteraction as FrameworkPynputInteraction
+
+from src.compat.ok_script import force_release_input
 from src.coffee.adapter import CoffeeSession
 from src.focus_pause import FocusPauseController
 from src.held_inputs import (
-    _raw_release,
     held_controls,
     mark_held,
     mark_released,
@@ -27,18 +29,21 @@ class FakeTime:
         return self.value
 
 
-class FakeRawInteraction:
-    """Only exposes the raw controller used by pause-time release."""
+class FakeRawInteraction(FrameworkPynputInteraction):
+    """Pynput double exposing only the release path used by pause-time release."""
 
     def __init__(self):
         self.key_releases = []
-        self._controller = self
+        self.key_presses = []
 
     def _key_controller(self, name):
         return self, str(name).strip().lower()
 
     def release(self, parsed):
         self.key_releases.append(parsed)
+
+    def press(self, parsed):
+        self.key_presses.append(parsed)
 
 
 class FakeTask:
@@ -413,8 +418,53 @@ class PauseAwareWaitTests(unittest.TestCase):
         self.assertFalse(wait_while_paused(task, poll=0.05))
 
 
+class ForcedReleaseContractTests(unittest.TestCase):
+    """Contract guard for the release-only ok-script 3.0.31 adapter."""
+
+    def test_pinned_ok_script_version(self):
+        from importlib.metadata import version
+        from src.compat.ok_script.forced_release import PINNED_OK_SCRIPT_VERSION
+
+        self.assertEqual(version("ok-script"), PINNED_OK_SCRIPT_VERSION)
+
+    def test_private_surfaces_used_by_the_adapter_still_exist(self):
+        from ok.device.interaction_methods import keys, pydirect as backend
+        from ok.device.interaction_methods.child_session import ChildSessionInteraction
+        from ok.device.interaction_methods.pydirect import PyDirectInteraction
+        from ok.device.interaction_methods.pynput import PynputInteraction
+
+        for name in ("_key_controller", "send_key_up", "mouse_up"):
+            self.assertTrue(callable(getattr(PynputInteraction, name, None)), name)
+        for name in ("send_key_up", "mouse_up", "get_mouse_button", "clickable"):
+            self.assertTrue(callable(getattr(PyDirectInteraction, name, None)), name)
+        for name in ("pydirectinput", "user32"):
+            self.assertTrue(hasattr(backend, name), name)
+        for name in (
+            "MOUSEEVENTF_XUP",
+            "get_mouse_button",
+            "is_mouse_button",
+            "normalize_pydirect_key",
+        ):
+            self.assertTrue(hasattr(keys, name), name)
+        for name in ("mouse_up", "send_key_up"):
+            self.assertTrue(callable(getattr(ChildSessionInteraction, name, None)), name)
+
+    def test_unsupported_interaction_or_missing_backend_fails_closed(self):
+        from ok.device.interaction_methods import pydirect as backend
+
+        self.assertFalse(force_release_input(None, "key", "space"))
+        self.assertFalse(force_release_input(object(), "key", "space"))
+        self.assertFalse(force_release_input(Mock(), "mouse", "left"))
+        interaction = object.__new__(backend.PyDirectInteraction)
+        self.assertFalse(force_release_input(interaction, "gamepad", "a"))
+        with patch.object(backend, "pydirectinput", None):
+            self.assertFalse(force_release_input(interaction, "key", "space"))
+        with patch.object(backend, "user32", None):
+            self.assertFalse(force_release_input(interaction, "key", "xbutton1"))
+
+
 class HeldInputTests(unittest.TestCase):
-    def test_pydirect_raw_release_works_while_window_is_unfocused(self):
+    def test_pydirect_force_release_works_while_window_is_unfocused(self):
         from ok.device.interaction_methods import pydirect as backend
         from ok.device.interaction_methods.keys import MOUSEEVENTF_XUP, XBUTTON1
 
@@ -426,27 +476,50 @@ class HeldInputTests(unittest.TestCase):
         with patch.object(backend, "pydirectinput") as direct, patch.object(
             backend, "user32"
         ) as user32:
-            self.assertTrue(_raw_release(interaction, "key", "shift_l"))
+            self.assertTrue(force_release_input(interaction, "key", "shift_l"))
             direct.keyUp.assert_called_once_with("shiftleft")
 
-            self.assertTrue(_raw_release(interaction, "mouse", "left"))
+            self.assertTrue(force_release_input(interaction, "mouse", "left"))
             direct.mouseUp.assert_called_once_with(button=direct.LEFT)
 
             # The same primitive as PyDirectInteraction.send_key_up for an
             # extended mouse button, bypassing its clickable() gate.
             direct.keyUp.reset_mock()
-            self.assertTrue(_raw_release(interaction, "key", "xbutton1"))
+            self.assertTrue(force_release_input(interaction, "key", "xbutton1"))
             direct.keyUp.assert_not_called()
             user32.mouse_event.assert_called_once_with(
                 MOUSEEVENTF_XUP, 0, 0, XBUTTON1, 0
             )
 
         # An unrelated interaction must not be mistaken for the PyDirect backend.
-        self.assertFalse(_raw_release(object(), "key", "space"))
+        self.assertFalse(force_release_input(object(), "key", "space"))
 
-    def test_child_session_raw_release_sends_agent_up_commands(self):
-        class ChildSessionInteraction:
-            __module__ = "ok.device.interaction_methods.child_session"
+    def test_pydirect_force_release_only_sends_release_events(self):
+        from ok.device.interaction_methods import pydirect as backend
+
+        interaction = object.__new__(backend.PyDirectInteraction)
+        with patch.object(backend, "pydirectinput") as direct, patch.object(
+            backend, "user32"
+        ) as user32:
+            self.assertTrue(force_release_input(interaction, "key", "space"))
+            self.assertTrue(force_release_input(interaction, "mouse", "right"))
+            for forbidden in ("keyDown", "mouseDown", "moveTo", "moveRel", "click"):
+                getattr(direct, forbidden).assert_not_called()
+            user32.mouse_event.assert_not_called()
+
+    def test_pynput_force_release_only_releases_never_presses(self):
+        interaction = FakeRawInteraction()
+        self.assertTrue(force_release_input(interaction, "mouse", "middle"))
+        self.assertTrue(force_release_input(interaction, "key", "space"))
+        self.assertEqual(interaction.key_releases, ["middle", "space"])
+        self.assertEqual(interaction.key_presses, [])
+
+    def test_child_session_force_release_sends_agent_up_commands(self):
+        from ok.device.interaction_methods.child_session import (
+            ChildSessionInteraction as FrameworkChildSessionInteraction,
+        )
+
+        class ChildSessionInteraction(FrameworkChildSessionInteraction):
 
             def __init__(self):
                 self.calls = []
@@ -469,7 +542,14 @@ class HeldInputTests(unittest.TestCase):
         ])
         self.assertEqual(held_controls(executor), frozenset())
 
-    def test_release_uses_raw_backend_clears_tracking_and_notifies_once(self):
+    def test_release_without_held_inputs_sends_no_events(self):
+        executor = FakeExecutor()
+        interaction = Mock()
+        executor.interaction = interaction
+        self.assertEqual(release_held_inputs(executor), 0)
+        self.assertEqual(interaction.mock_calls, [])
+
+    def test_release_uses_forced_backend_clears_tracking_and_notifies_once(self):
         executor = FakeExecutor()
         listener_calls = []
         unregister = register_pause_listener(

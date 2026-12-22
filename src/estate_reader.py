@@ -81,6 +81,7 @@ class EstateReader:
     def __init__(self, task, threshold=0.75):
         self.task = task
         self.threshold = float(threshold)
+        self.last_geometry = None
 
     def _scan(self, image, x, y, right, bottom, zoom=2, pad=False):
         part = image[y:bottom, x:right]
@@ -108,6 +109,7 @@ class EstateReader:
         image = client(frame)
         if image is None:
             return EstateReading(EstateView(), reason="aspect")
+        self.last_geometry = geometry_of(image)
         try:
             return self._read_client(image)
         except (cv2.error, IndexError, ValueError) as error:

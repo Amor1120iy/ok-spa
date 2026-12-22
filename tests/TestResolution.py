@@ -29,3 +29,8 @@ class TestResolution(unittest.TestCase):
     def test_missing_frame_fails_closed(self):
         self.assertIn('Capture failed', self.controller.check_resolution())
         self.controller.try_capture_a_frame.assert_called_once_with()
+
+    def test_missing_frame_capture_helper_degrades_to_no_error(self):
+        controller = SimpleNamespace(config=config, tr=str)
+        install_resolution_check(controller)
+        self.assertIsNone(controller.check_resolution())

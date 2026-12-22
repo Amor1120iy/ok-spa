@@ -4,6 +4,15 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from ok.device.interaction_methods import (
+    PostMessageInteraction as FrameworkPostMessageInteraction,
+    PyDirectInteraction as FrameworkPyDirectInteraction,
+    PynputInteraction as FrameworkPynputInteraction,
+)
+from ok.device.interaction_methods.child_session import (
+    ChildSessionInteraction as FrameworkChildSessionInteraction,
+)
+
 from src.estate import ESTATE, INCOME, EstateAction
 from src.combat_input import send_lock_click
 from src.input_guard import (
@@ -61,25 +70,163 @@ class TestStationaryClickSupport(unittest.TestCase):
     def test_only_real_foreground_backends_click_at_the_current_cursor(self):
         from src.combat_input import supports_stationary_click
 
-        pynput = type("PynputInteraction", (), {
-            "__module__": "ok.device.interaction_methods.pynput",
-        })
-        pydirect = type("PyDirectInteraction", (), {
-            "__module__": "ok.device.interaction_methods.pydirect",
-        })
-
-        class DerivedPynput(pynput):
+        class DerivedPynput(FrameworkPynputInteraction):
             pass
 
-        self.assertTrue(supports_stationary_click(pynput()))
-        self.assertTrue(supports_stationary_click(pydirect()))
-        self.assertTrue(supports_stationary_click(DerivedPynput()))
-        post_message = type("PostMessageInteraction", (), {
-            "__module__": "ok.device.interaction_methods.post_message",
+        # Borrowing a framework class name/module must not qualify a stand-in.
+        impostor = type("PynputInteraction", (), {
+            "__module__": "ok.device.interaction_methods.pynput",
         })
+
+        self.assertTrue(supports_stationary_click(
+            object.__new__(FrameworkPynputInteraction)))
+        self.assertTrue(supports_stationary_click(
+            object.__new__(FrameworkPyDirectInteraction)))
+        self.assertTrue(supports_stationary_click(object.__new__(DerivedPynput)))
+        self.assertFalse(supports_stationary_click(impostor()))
         self.assertFalse(supports_stationary_click(None))
         self.assertFalse(supports_stationary_click(Mock()))
-        self.assertFalse(supports_stationary_click(post_message()))
+        self.assertFalse(supports_stationary_click(
+            object.__new__(FrameworkPostMessageInteraction)))
+        self.assertFalse(supports_stationary_click(
+            object.__new__(FrameworkChildSessionInteraction)))
+
+
+class TestInteractionBackendContract(unittest.TestCase):
+    """Pins the ok-script 3.0.31 classes the compatibility classifier relies on."""
+
+    def test_pinned_ok_script_exports_are_interaction_classes(self):
+        from importlib.metadata import version
+
+        from ok.device.interaction_methods.base import BaseInteraction
+        from src.compat.ok_script.interactions import _backend_classes
+
+        self.assertEqual(version("ok-script"), "3.0.31")
+        classes = _backend_classes()
+        self.assertIsNotNone(classes)
+        for key in ("pynput", "pydirect", "post_message", "child_session"):
+            self.assertTrue(issubclass(classes[key], BaseInteraction), key)
+
+    def test_missing_framework_classes_fail_closed(self):
+        from src.compat.ok_script import interactions
+
+        with patch.object(interactions, "_backend_classes", return_value=None):
+            self.assertFalse(interactions.is_foreground_interaction(object()))
+            self.assertFalse(interactions.is_pydirect_interaction(object()))
+            self.assertFalse(interactions.is_background_interaction(object()))
+            self.assertFalse(interactions.is_child_session_interaction(object()))
+
+
+class ForegroundClickDouble:
+    """Records ok-script-style click calls; subclasses set the backend path."""
+
+    def __init__(self, clickable=True, error=None):
+        self._clickable = clickable
+        self.error = error
+        self.clicks = []
+
+    def clickable(self):
+        return self._clickable
+
+    def click(self, x=-1, y=-1, key="left", down_time=0.01, **kwargs):
+        self.clicks.append((x, y, key, down_time))
+        if self.error is not None:
+            raise self.error
+
+
+class PynputInteraction(ForegroundClickDouble, FrameworkPynputInteraction):
+
+    def __init__(self, clickable=True, error=None, controller=None):
+        super().__init__(clickable, error)
+        self.controller = controller or Mock()
+
+    def _key_controller(self, key):
+        return self.controller, ("parsed", key)
+
+
+class PyDirectInteraction(ForegroundClickDouble, FrameworkPyDirectInteraction):
+    """PyDirect double: records clicks; failure release is patched separately."""
+
+
+class TestForegroundLockClick(unittest.TestCase):
+    """Target-lock / prompt clicks go through ok-script's public click API."""
+
+    def send(self, button="middle", interaction=None, **kwargs):
+        with patch("src.input_guard.held_user_controls", return_value=()):
+            return send_lock_click(button, interaction=interaction, **kwargs)
+
+    def test_pynput_lock_click_uses_framework_click_at_the_current_cursor(self):
+        interaction = PynputInteraction()
+        self.assertTrue(self.send(
+            "middle", interaction=interaction, hold_seconds=0.07, stopped=lambda: False))
+        self.assertEqual(interaction.clicks, [(-1, -1, "middle", 0.07)])
+
+    def test_pydirect_lock_click_uses_framework_click_for_the_middle_button(self):
+        interaction = PyDirectInteraction()
+        self.assertTrue(self.send(
+            "middle", interaction=interaction, hold_seconds=0.07, stopped=lambda: False))
+        self.assertEqual(interaction.clicks, [(-1, -1, "middle", 0.07)])
+        self.assertTrue(self.send(
+            "right", interaction=interaction, stopped=lambda: False))
+        self.assertEqual(interaction.clicks[-1], (-1, -1, "right", 0.045))
+
+    def test_lock_click_is_refused_once_the_task_is_stopped_or_disabled(self):
+        from src.task_control import task_stopped
+
+        tasks = (
+            SimpleNamespace(exit_is_set=lambda: True, enabled=True),
+            SimpleNamespace(exit_is_set=lambda: False, enabled=False),
+        )
+        for task in tasks:
+            with self.subTest(task=task):
+                interaction = PynputInteraction()
+                self.assertFalse(self.send(
+                    interaction=interaction, stopped=lambda: task_stopped(task)))
+                self.assertEqual(interaction.clicks, [])
+
+    def test_lock_click_is_refused_when_the_game_lost_focus(self):
+        interaction = PynputInteraction(clickable=False)
+        self.assertFalse(self.send(interaction=interaction, stopped=lambda: False))
+        self.assertEqual(interaction.clicks, [])
+
+    def test_lock_click_is_refused_while_the_user_holds_a_control(self):
+        interaction = PyDirectInteraction()
+        with patch("src.input_guard.held_user_controls", return_value=("Left mouse button",)):
+            self.assertFalse(send_lock_click(
+                "middle", interaction=interaction, stopped=lambda: False))
+        self.assertEqual(interaction.clicks, [])
+
+    def test_lock_click_requires_a_foreground_backend_and_a_stop_check(self):
+        for interaction in (None, object(), Mock()):
+            with self.subTest(interaction=interaction):
+                self.assertFalse(self.send(interaction=interaction, stopped=lambda: False))
+        interaction = PynputInteraction()
+        self.assertFalse(self.send(interaction=interaction))
+        self.assertEqual(interaction.clicks, [])
+
+    def test_failed_pynput_click_is_logged_and_releases_the_button(self):
+        controller = Mock()
+        interaction = PynputInteraction(error=RuntimeError("focus changed"), controller=controller)
+        with patch("src.input_guard.held_user_controls", return_value=()), \
+                patch("src.combat_input.logger") as logger:
+            sent = send_lock_click(
+                "middle", interaction=interaction, hold_seconds=0.07, stopped=lambda: False)
+        self.assertFalse(sent)
+        self.assertEqual(interaction.clicks, [(-1, -1, "middle", 0.07)])
+        controller.release.assert_called_once_with(("parsed", "middle"))
+        logger.exception.assert_called_once()
+
+    def test_failed_pydirect_click_releases_the_same_mouse_button_primitive(self):
+        import mouse
+
+        interaction = PyDirectInteraction(error=RuntimeError("focus changed"))
+        with patch("src.input_guard.held_user_controls", return_value=()), \
+                patch.object(mouse, "release") as release, \
+                patch("src.combat_input.logger"):
+            sent = send_lock_click(
+                "middle", interaction=interaction, stopped=lambda: False)
+        self.assertFalse(sent)
+        release.assert_called_once_with("middle")
 
 
 class _Window:
@@ -181,9 +328,8 @@ class TestForegroundGuardWiring(unittest.TestCase):
         self.assertEqual(interaction.events[-2:], [("move", 1808, 540), ("move", 8, 540)])
 
 
-class PostMessageInteraction:
+class PostMessageInteraction(FrameworkPostMessageInteraction):
     """Minimal double for ok-script's background backend (no Win32 calls)."""
-    __module__ = "ok.device.interaction_methods.post_message"
     width = 1920
     height = 1080
 
@@ -256,9 +402,8 @@ class TestChildSessionSupport(unittest.TestCase):
         self.assertEqual(interaction.events, [])
 
 
-class ChildSessionInteraction:
+class ChildSessionInteraction(FrameworkChildSessionInteraction):
     """Minimal double for ok-script's child-session backend (no agent calls)."""
-    __module__ = "ok.device.interaction_methods.child_session"
 
     def __init__(self):
         self.events = []
@@ -393,6 +538,117 @@ class TestHostButtonProbes(unittest.TestCase):
         with patcher:
             clear_interrupt_presses()
         self.assertEqual(reads, [0x02, 0x10])
+
+
+class TestWindowProbeContract(unittest.TestCase):
+    """Pins the ok-script 3.0.31 window API and the read-only probe behaviour.
+
+    ``src/compat/ok_script/window_probe.py`` exists only because ok-script 3.0.31
+    has no public hit-test / live-visibility API.  If these pin tests fail after
+    a framework upgrade, re-check the framework first and remove the probe when
+    it offers a public way to reject covered targets.
+    """
+
+    def test_pinned_ok_script_window_surface_is_present(self):
+        from importlib.metadata import version
+        from ok.device.capture_methods.hwnd_window import HwndWindow
+        from src.compat.ok_script import window_probe
+
+        self.assertEqual(version("ok-script"), "3.0.31")
+        self.assertTrue(callable(getattr(HwndWindow, "bring_to_front", None)))
+        self.assertTrue(callable(getattr(HwndWindow, "is_foreground", None)))
+        self.assertTrue(callable(window_probe.window_root))
+        self.assertTrue(callable(window_probe.is_window_shown))
+        self.assertTrue(callable(window_probe.point_hits_window))
+
+    def test_probe_fails_closed_without_win32gui(self):
+        from src.compat.ok_script import window_probe
+
+        with patch.dict(sys.modules, {"win32gui": None}):
+            self.assertFalse(window_probe.is_window_shown(100))
+            self.assertFalse(window_probe.point_hits_window(100, 10, 10))
+            self.assertEqual(window_probe.window_root(100), 100)
+            self.assertEqual(window_probe.window_root(0), 0)
+
+    def test_probe_reports_covered_minimised_and_owned_targets(self):
+        from src.compat.ok_script import window_probe
+
+        gui = Mock()
+        gui.IsWindow.return_value = True
+        gui.IsWindowVisible.return_value = True
+        gui.IsIconic.return_value = False
+        gui.GetAncestor.side_effect = lambda handle, flag: {
+            101: 100, 200: 200, 100: 100}.get(handle, handle)
+        gui.WindowFromPoint.return_value = 100
+        with patch.dict(sys.modules, {"win32gui": gui}):
+            self.assertEqual(window_probe.window_root(101), 100)
+            self.assertTrue(window_probe.is_window_shown(100))
+            self.assertTrue(window_probe.point_hits_window(100, 10, 20))
+            gui.WindowFromPoint.assert_called_with((10, 20))
+
+            gui.WindowFromPoint.return_value = 200
+            self.assertFalse(window_probe.point_hits_window(100, 10, 20))
+
+            # A child of the game window (rendered by the game) still counts.
+            gui.WindowFromPoint.return_value = 101
+            self.assertTrue(window_probe.point_hits_window(100, 10, 20))
+
+            gui.IsIconic.return_value = True
+            self.assertFalse(window_probe.is_window_shown(100))
+            gui.IsIconic.return_value = False
+            gui.IsWindowVisible.return_value = False
+            self.assertFalse(window_probe.is_window_shown(100))
+
+
+class TestLauncherClickContract(unittest.TestCase):
+    """Pins the ok-script 3.0.31 ``PynputInteraction`` surface used by launcher clicks.
+
+    ``src/compat/ok_script/launcher_click.py`` builds a public ``PynputInteraction``
+    around a screen-point capture and a launcher-window stand-in because no
+    executor or task interaction exists while the official launcher is running.
+    If these pin tests fail after a framework upgrade, adapt the adapter (or drop
+    it when ok-script ships a standalone foreground click helper) instead of
+    letting an AttributeError surface in the middle of a launch.
+    """
+
+    def test_pinned_ok_script_interaction_surface_is_present(self):
+        import inspect
+        from importlib.metadata import version
+        from ok.device.interaction_methods.base import BaseInteraction
+        from ok.device.interaction_methods.pynput import PynputInteraction
+        from src.compat.ok_script import launcher_click
+
+        self.assertEqual(version("ok-script"), "3.0.31")
+        self.assertTrue(issubclass(PynputInteraction, BaseInteraction))
+        self.assertEqual(
+            list(inspect.signature(PynputInteraction.__init__).parameters)[:3],
+            ["self", "capture", "hwnd_window"],
+        )
+        click_params = inspect.signature(PynputInteraction.click).parameters
+        for name in ("x", "y", "move_back", "name", "down_time", "move", "key"):
+            self.assertIn(name, click_params)
+        self.assertEqual(click_params["down_time"].default, 0.01)
+        self.assertTrue(callable(getattr(PynputInteraction, "clickable", None)))
+        self.assertEqual(
+            inspect.signature(BaseInteraction.__init__).parameters["capture"].kind,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+        self.assertTrue(callable(getattr(launcher_click, "click_launcher_point", None)))
+
+    def test_launcher_stand_ins_satisfy_the_pynput_interaction_gate(self):
+        from ok.device.interaction_methods.pynput import PynputInteraction
+        from src.compat.ok_script import launcher_click
+
+        with patch.object(launcher_click, "is_launcher_clickable", return_value=True):
+            interaction = PynputInteraction(
+                launcher_click._ScreenPointCapture(123),
+                launcher_click._LauncherWindow(123),
+            )
+            self.assertIsInstance(interaction, PynputInteraction)
+            self.assertEqual(interaction.capture.get_abs_cords(1619, 918), (1619, 918))
+            self.assertTrue(interaction.clickable())
+        with patch.object(launcher_click, "is_launcher_clickable", return_value=False):
+            self.assertFalse(interaction.clickable())
 
 
 if __name__ == "__main__":
