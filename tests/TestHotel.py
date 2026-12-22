@@ -2358,8 +2358,9 @@ class TestHotelEngine(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("接近战斗门后仍未出现开战提示", result.message)
         # The door label is gone, but the player is already approaching the
-        # chosen door: only walk blind for a few holds, then reverse with S
-        # until the bounded approach timeout rather than turning away.
+        # chosen door: only walk blind for two holds, then reverse diagonally
+        # with S+A / S+D until the bounded approach timeout rather than
+        # turning away or catching on the doorframe with pure S.
         self.assertGreaterEqual(result.actions, 2)
         self.assertEqual(session.saved, ["stop"])
         self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
@@ -2377,6 +2378,35 @@ class TestHotelEngine(unittest.TestCase):
             session.actions.count(("down", "s")),
             session.actions.count(("up", "s")),
         )
+        side_downs = [
+            a[1] for a in session.actions
+            if a in (("down", "a"), ("down", "d"))
+        ]
+        self.assertGreaterEqual(len(side_downs), 2)
+        self.assertEqual(
+            side_downs,
+            [
+                hotel_engine.APPROACH_BACK_SIDES[
+                    i % len(hotel_engine.APPROACH_BACK_SIDES)
+                ]
+                for i in range(len(side_downs))
+            ],
+        )
+        for side in hotel_engine.APPROACH_BACK_SIDES:
+            self.assertEqual(
+                session.actions.count(("down", side)),
+                session.actions.count(("up", side)),
+            )
+        for i, action in enumerate(session.actions):
+            if action != ("down", "s"):
+                continue
+            # Every reverse is diagonal (never pure S), and both keys are
+            # released with the strafe key first.
+            side_action = session.actions[i + 1]
+            self.assertIn(side_action, (("down", "a"), ("down", "d")))
+            side = side_action[1]
+            self.assertEqual(session.actions[i + 2], ("up", side))
+            self.assertEqual(session.actions[i + 3], ("up", "s"))
         first_back = next(
             i for i, a in enumerate(session.actions)
             if a == ("down", "s")
@@ -2427,12 +2457,16 @@ class TestHotelEngine(unittest.TestCase):
             result = engine.run()
         self.assertFalse(result.ok)
         self.assertEqual(result.message, "测试用战斗停止。")
-        # First walk follows the visible icon.  Four more blind holds are
-        # allowed, then S brings the icon back and one final W reaches the
-        # start prompt.
+        # First walk follows the visible icon.  Two more blind holds are
+        # allowed, then a diagonal S+A backoff brings the icon back and one
+        # final W reaches the start prompt.
         self.assertEqual(
             [a[1] for a in session.actions if a[0] == "down"],
-            ["w"] * (limit + 1) + ["s", "w"],
+            ["w"] * (limit + 1) + ["s", "a", "w"],
+        )
+        self.assertEqual(
+            [a[1] for a in session.actions if a[0] == "up"],
+            ["w"] * (limit + 1) + ["a", "s", "w"],
         )
         self.assertEqual(
             [a for a in session.actions if a[0] == "turn"], [],

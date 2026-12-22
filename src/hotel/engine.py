@@ -83,11 +83,14 @@ SHOP_RETURN_SEARCH_TIMEOUT_SECONDS = 20.0
 # Keep a bounded window for turn-scanning back onto the prompt.
 APPROACH_TIMEOUT_SECONDS = 30.0
 # A chosen battle door's floating badge fades as the player gets close.  If it
-# stays missing, only continue straight for a few more holds before backing up
-# with S to bring the door back into view.  This avoids running against a wall
-# for the rest of the approach timeout when the doorway was missed.
-APPROACH_BLIND_WALK_LIMIT = 4
+# stays missing, only continue straight for a couple more holds before backing
+# up diagonally (S+A / S+D) to bring the door back into view.  Pure S can catch
+# on a doorframe, while a diagonal sidestep clears it.  This avoids running
+# against a wall for the rest of the approach timeout when the doorway was
+# missed.
+APPROACH_BLIND_WALK_LIMIT = 2
 APPROACH_BACK_WALK_SECONDS = 2.0
+APPROACH_BACK_SIDES = ("a", "d")
 HOURGLASS_SEARCH_TIMEOUT_SECONDS = 30.0
 # The next-room prompt is a separate OCR region and can vanish while the
 # camera turns or a shop sign passes over it.  Keep searching for a bounded
@@ -228,6 +231,7 @@ class HotelEngine:
         self._approach_supply = False
         self._approach_blind_walks = 0
         self._approach_backing = False
+        self._approach_back_side = APPROACH_BACK_SIDES[0]
         self._approach_walk_blind = False
         self._supply_turned = False
         self._shop_scan_started_at = None
@@ -395,12 +399,17 @@ class HotelEngine:
 
     def _hold_walk(
         self, seconds: float, *, final: bool = False, hourglass: bool = False,
-        back: bool = False,
+        back: bool = False, back_side: str | None = None,
     ):
-        """Hold W (or S when backing up) while polling frames."""
+        """Hold W, or S plus a strafe key when backing up, while polling frames."""
         session = self.session
-        key = "s" if back else "w"
-        session.key_down(key)
+        if back:
+            side = back_side if back_side in APPROACH_BACK_SIDES else None
+            keys = ["s", side] if side is not None else ["s"]
+        else:
+            keys = ["w"]
+        for key in keys:
+            session.key_down(key)
         try:
             end = self.clock() + float(seconds)
             while True:
@@ -456,7 +465,8 @@ class HotelEngine:
                 if self.clock() >= end:
                     return None
         finally:
-            session.key_up(key)
+            for key in reversed(keys):
+                session.key_up(key)
 
     @staticmethod
     def _room_start(view: FrameView) -> bool:
@@ -490,12 +500,12 @@ class HotelEngine:
 
     def _perform_walk(
         self, *, final: bool = False, hourglass: bool = False,
-        back: bool = False,
+        back: bool = False, back_key: str | None = None,
     ) -> HotelResult | None:
         if hourglass:
             return self._perform_hourglass_walk()
         if back:
-            return self._perform_back_walk()
+            return self._perform_back_walk(back_key)
         if not final and self._approach_started_at is None:
             self._approach_started_at = self.clock()
             self._approach_room = self.last_progress
@@ -524,13 +534,21 @@ class HotelEngine:
         self.session.sleep(ACTION_POLL_SECONDS)
         return None
 
-    def _perform_back_walk(self) -> HotelResult | None:
+    def _perform_back_walk(self, back_key: str | None = None) -> HotelResult | None:
+        side = (
+            back_key[-1]
+            if back_key and back_key[-1] in APPROACH_BACK_SIDES
+            else self._approach_back_side
+        )
+        self._approach_back_side = "d" if side == "a" else "a"
         self.actions += 1
         self._pending = None
         self._walk_stop_frame = None
-        self._info("旅馆阶段", "后退寻找战斗门图标")
-        self._log("按住后退寻找战斗门图标")
-        outcome = self._hold_walk(APPROACH_BACK_WALK_SECONDS, back=True)
+        self._info("旅馆阶段", "斜向后撤寻找战斗门图标")
+        self._log(f"按住 S+{side.upper()} 斜向后撤寻找战斗门图标")
+        outcome = self._hold_walk(
+            APPROACH_BACK_WALK_SECONDS, back=True, back_side=side,
+        )
         if outcome is not None:
             kind, value = outcome
             if kind == "stop":
@@ -552,6 +570,7 @@ class HotelEngine:
         self._approach_supply = False
         self._approach_blind_walks = 0
         self._approach_backing = False
+        self._approach_back_side = APPROACH_BACK_SIDES[0]
         self._approach_walk_blind = False
         self._supply_turned = False
         self._shop_scan_started_at = None
@@ -959,6 +978,7 @@ class HotelEngine:
                     self._approach_supply = False
                     self._approach_blind_walks = 0
                     self._approach_backing = False
+                    self._approach_back_side = APPROACH_BACK_SIDES[0]
                     self._approach_walk_blind = False
                     self._shop_scan_started_at = None
                     self._door_x = None
@@ -1019,8 +1039,9 @@ class HotelEngine:
                 # A battle door has been chosen and approached.  Do not turn
                 # after another door while walking: a drifting badge used to
                 # make the camera oscillate.  If this chosen door's badge
-                # disappears, allow only a few blind forward holds; then back
-                # up with S until the icon is visible again.
+                # disappears, allow only a couple of blind forward holds; then
+                # back up diagonally with S+A / S+D until the icon is visible
+                # again.  Pure S tends to catch on the doorway.
                 battle_target = self._visible_battle_target(view, room, now)
                 if battle_target is not None:
                     self._door_x = battle_target[0]
@@ -1030,16 +1051,18 @@ class HotelEngine:
                     return HotelAction("walk", "继续靠近战斗门", key="w")
                 if self._approach_backing:
                     return HotelAction(
-                        "walk_back", "后退寻找战斗门图标", key="s",
+                        "walk_back", "后退寻找战斗门图标",
+                        key=f"s{self._approach_back_side}",
                     )
                 if self._approach_blind_walks >= APPROACH_BLIND_WALK_LIMIT:
                     self._approach_backing = True
                     self._log(
                         f"门牌消失后已前进 {self._approach_blind_walks} 次，"
-                        "改为后退寻找图标"
+                        "改为斜向后撤寻找图标"
                     )
                     return HotelAction(
-                        "walk_back", "后退寻找战斗门图标", key="s",
+                        "walk_back", "后退寻找战斗门图标",
+                        key=f"s{self._approach_back_side}",
                     )
                 self._approach_walk_blind = True
                 return HotelAction("walk", "继续靠近战斗门", key="w")
@@ -1333,6 +1356,7 @@ class HotelEngine:
                     final=action.kind == "walk_final",
                     hourglass=action.kind == "walk_hourglass",
                     back=action.kind == "walk_back",
+                    back_key=action.key,
                 )
                 if result is not None:
                     return result
