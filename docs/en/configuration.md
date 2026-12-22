@@ -186,6 +186,7 @@ App and task settings are stored as JSON under `configs/`. Writes go to a tempor
 | `reports/daily/` | Daily Tasks run reports, including the training result when that step is enabled and actually runs; the 30 most recent are kept |
 | `reports/daily/diagnostics/` | Privacy-masked diagnostic pictures (PNG) and same-name descriptions (JSON) that daily rewards, optional sections, or Auto Training try to save when they fail; see [Run reports](daily.md#run-reports) |
 | `reports/training/` | Standalone Auto Training reports, keeping the 30 most recent |
+| `reports/run_stats/` | The local run log `runs.json` read by the sidebar **Run Stats** page (one summary per one-time task run), plus the exported `runs-<time>.csv`; see [Run stats](tasks.md#run-stats) |
 | `screenshots/` | Diagnostic screenshots saved when a task stops or needs manual review, if any; `screenshots/error/` holds annotated pictures and same-name JSON sidecars from failures, partial completions, and blocked tasks |
 | `logs/` | Run logs, diagnostic records (`ok-spa-diagnostics.jsonl`, `ok-spa-events.jsonl`), and development diagnostics |
 

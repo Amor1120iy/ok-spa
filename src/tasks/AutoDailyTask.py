@@ -448,6 +448,14 @@ class AutoDailyTask(AutoEstateTask):
             return GiftRunner(TaskRewardsSession(self)).run(self.config)
         if kind == "training":
             report, result = self._run_training()
+            confirmed = getattr(report, "confirmed_runs", None)
+            if isinstance(confirmed, int) and confirmed > 0:
+                # The plan runs training itself, so the run statistics need
+                # this hook: the nested task run never creates its own row.
+                self.record_settled(confirmed, "training_reward")
+            points = getattr(report, "confirmed_points", None)
+            if isinstance(points, int) and points > 0:
+                self.record_consumption("energy", points)
             if result is not None:
                 return result
             return ModuleResult(

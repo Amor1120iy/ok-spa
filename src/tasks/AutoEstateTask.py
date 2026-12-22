@@ -5,7 +5,7 @@ from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
 from src import keybindings
-from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun)
+from src.estate import (ESTATE, INCOME, UNKNOWN, EstateAction, EstateRun, delta)
 from src.estate_reader import REF_HEIGHT, REF_WIDTH, EstateReader
 from src.frame_geometry import map_reference_point
 from src.diagnostic_log import record_diagnostic
@@ -265,9 +265,27 @@ class AutoEstateTask(ForegroundGuard, MyBaseTask):
         if run.outcome != "stopped" and self._is_stopped():
             run.abort("stopped", "The task was stopped before the final report.")
         self._report(run)
+        self._record_income(run)
         if run.outcome == "stopped":
             raise TaskDisabledException()
         return self.succeeded(run)
+
+    def _record_income(self, run):
+        """Remember the confirmed ordinary-income change for run statistics."""
+
+        if not getattr(run, "confirmed", False):
+            return
+        try:
+            change = delta(run.before, run.after) if (run.before and run.after) else ()
+        except Exception:
+            change = ()
+        if not change:
+            # Balance was incomplete: the amount is unknown, not zero.
+            self.record_unknown("estate_income")
+            return
+        total = sum(value for value in change if isinstance(value, int))
+        if total:
+            self.record_income("estate", total)
 
     @staticmethod
     def succeeded(run):

@@ -118,6 +118,9 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             close_session = getattr(session, "close", None)
             if callable(close_session):
                 close_session()
+            # Claims confirmed before a failure or a stop still count.
+            if budget is not None:
+                self.record_settled(budget.confirmed, "activity_reward")
         message = "Coffee Workshop run finished."
         if budget.limit:
             message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
@@ -125,3 +128,11 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
         self.log_info(message, notify=True)
         record_diagnostic(self, "task_outcome", outcome="finished", result=True, mode=mode)
         return True
+
+    def run_scope(self):
+        """Statistics group by the workshop mode this run targets."""
+
+        return str(self.config.get("Mode", "Daily") or "")
+
+    def run_mode(self):
+        return self.run_scope()

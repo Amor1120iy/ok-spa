@@ -197,6 +197,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             if callable(close_session):
                 close_session()
         message = result.message
+        self.record_income("rooms", len(result.rooms))
         self.info_set("Task Result", message)
         if result.ok:
             self.log_info(message, notify=True)
@@ -216,3 +217,12 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             )
             self.capture_failure(message, code="hotel_stopped")
         return result.ok
+
+    def run_scope(self):
+        """Statistics group by the difficulty this run is registered at."""
+
+        difficulty = self.config.get("Difficulty", "Lowest")
+        return _DIFFICULTY_MODES.get(difficulty, str(difficulty))
+
+    def run_mode(self):
+        return self.run_scope()
