@@ -100,11 +100,11 @@ HOURGLASS_SEARCH_TIMEOUT_SECONDS = 30.0
 # immediately; the room counter is still confirmed during this search.
 ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS = 20.0
 # A room can open with the hourglass hint already visible while the player is
-# still a short walk outside its interaction range.  Move toward it first,
-# then alternate a short turn and another walk so the search can still find
-# an hourglass that started off-centre.  Both phases stay inside the bounded
-# hourglass timeout above.
-HOURGLASS_WALK_SECONDS = 2.0
+# still a short walk outside its interaction range.  Move toward it for a few
+# seconds first, then alternate a short turn and another walk so the search can
+# still find an hourglass that started off-centre.  Both phases stay inside the
+# bounded hourglass timeout above.
+HOURGLASS_WALK_SECONDS = 3.0
 # The tiny HUD difficulty can disappear from OCR for a moment while the camera
 # turns.  Once the room counter and expected tier are known, keep acting for a
 # bounded grace period instead of treating the empty OCR result as an unknown
@@ -247,6 +247,7 @@ class HotelEngine:
         self._hourglass_since = None
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
+        self._final_cleared_room = None
         self._prompt_missing_since = None
         self._tier_missing_since = None
         self._door_gain = None
@@ -407,6 +408,14 @@ class HotelEngine:
         self._log("开始旅馆简化战斗")
         outcome = combat.run()
         if outcome.ok:
+            if (
+                self.last_progress is not None
+                and self.last_progress[0] == self.last_progress[1]
+            ):
+                # The final room keeps showing 12/12 after the boss dies.  Do
+                # not let a stale pre-battle hourglass hint walk the player
+                # back toward the target and start another fight.
+                self._final_cleared_room = self.last_progress
             return None
         return self._stop(outcome.message, outcome.frame)
 
@@ -610,6 +619,7 @@ class HotelEngine:
         self._hourglass_since = None
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
+        self._final_cleared_room = None
         self._prompt_missing_since = None
         self._tier_missing_since = None
         self._door_turn_sample = None
@@ -987,13 +997,29 @@ class HotelEngine:
                     self._tier_mismatch = None
                     self._tier_mismatch_frames = 0
                     self._tier_verified = True
+            final_room = room[0] == room[1]
+            if final_room and self._final_cleared_room == room:
+                # After the boss is defeated only the settlement interaction
+                # is valid.  If its prompt is temporarily unreadable, wait for
+                # the next frame instead of following an old hourglass hint.
+                if self._prompt_missing_since is None:
+                    self._prompt_missing_since = now
+                elif (
+                    now - self._prompt_missing_since
+                    >= ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS
+                ):
+                    return HotelAction(
+                        "stop",
+                        "首领战结束后仍未识别到结算入口，已停止并保留当前画面。",
+                    )
+                self._known_wait = True
+                return None
             if self._room_start(view):
-                return HotelAction("battle", "开始旅馆简化战斗", key="f")
-            if room[0] == room[1]:
-                boss = vision.final_boss_action(view)
-                if boss is not None:
-                    return boss
-                return HotelAction("walk_final", "靠近最终目标", key="w")
+                return HotelAction(
+                    "battle",
+                    "开始旅馆首领战斗" if final_room else "开始旅馆简化战斗",
+                    key="f",
+                )
             approaching = (
                 self._approach_started_at is not None
                 and self._approach_room == room
@@ -1079,7 +1105,11 @@ class HotelEngine:
                 ):
                     return HotelAction(
                         "stop",
-                        "房间提示消失后仍未找到下一扇门，已停止并保留当前画面。",
+                        (
+                            "最终房提示消失后仍未找到沙漏，已停止并保留当前画面。"
+                            if final_room
+                            else "房间提示消失后仍未找到下一扇门，已停止并保留当前画面。"
+                        ),
                     )
             else:
                 self._prompt_missing_since = None
@@ -1240,7 +1270,10 @@ class HotelEngine:
                 return HotelAction(
                     "turn", "先寻找战斗门（暂不进入补给商店）", key=SEEK_TURN,
                 )
-            return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
+            return HotelAction(
+                "turn", "寻找沙漏" if final_room else "寻找战斗门",
+                key=SEEK_TURN,
+            )
 
         if self.register_sent:
             if self._register_clicked_at is None:

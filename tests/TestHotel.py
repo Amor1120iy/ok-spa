@@ -2882,16 +2882,28 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
-    def test_final_walk_stops_for_checkout_prompt_without_extra_forward_holds(self):
+    def test_final_cleared_waits_for_checkout_prompt_without_extra_forward_holds(self):
         session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=True, message="战斗胜利。", frame=None,
+        )
+        stale_hint_frames = {"left": 2}
 
         def reader(frame):
-            downs = sum(1 for a in session.actions if a == ("down", "w"))
             press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
             clicks = len(_clicks(session))
-            if downs == 0:
-                return room_view(12, 12, "I", prompt=False)
             if press_f == 0:
+                if downs == 0:
+                    return room_view(12, 12, "I", prompt=False, boss_hint=True)
+                return room_view(12, 12, "I", prompt=False, start=True)
+            # The old pre-battle hourglass hint can linger after victory.  It
+            # must not make the engine walk back into the cleared room.
+            if stale_hint_frames["left"] > 0:
+                stale_hint_frames["left"] -= 1
+                return room_view(12, 12, "I", prompt=False, boss_hint=True)
+            if press_f == 1:
                 return settlement_prompt_view(12, 12, interaction="退房离店")
             if clicks == 0:
                 return bonus_modal_view()
@@ -2903,21 +2915,24 @@ class TestHotelEngine(unittest.TestCase):
 
         engine = HotelEngine(
             session, mode="lowest", reader=reader, hit_factory=lambda f: None,
-            reward="double",
+            combat_factory=lambda s: combat, reward="double",
         )
         result = engine.run()
         self.assertTrue(result.ok, f"{result.message} actions={session.actions}")
         self.assertEqual(result.rooms, ((12, 12),))
+        self.assertIn("结算奖励：双倍领取", result.message)
         self.assertEqual(
             [a for a in session.actions if a[0] in ("down", "up")],
             [("down", "w"), ("up", "w")],
         )
         self.assertEqual(
-            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "f"), ("press", "f")],
         )
         self.assertEqual([c[1:] for c in _clicks(session)], [
             (1303, 761), (300, 800), (793, 988),
         ])
+        combat.run.assert_called_once()
 
     def test_final_room_walks_to_target_then_starts_boss(self):
         session = FakeSession()
@@ -2929,7 +2944,7 @@ class TestHotelEngine(unittest.TestCase):
         def reader(frame):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             return room_view(
-                12, 12, "I", prompt=False, start=downs > 0,
+                12, 12, "I", prompt=False, boss_hint=True, start=downs > 0,
             )
 
         engine = HotelEngine(
@@ -2948,28 +2963,48 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
-    def test_final_room_boss_hint_alone_starts_battle_without_walking(self):
+    def test_final_room_boss_hint_alone_walks_then_turns_before_starting_boss(self):
         session = FakeSession()
         combat = Mock()
         combat.run.return_value = SimpleNamespace(
             ok=False, message="测试用战斗停止。", frame=None,
         )
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns == 0:
+                return room_view(12, 12, "I", prompt=False, boss_hint=True)
+            if downs == 1:
+                return room_view(12, 12, "I", prompt=False, boss_hint=True)
+            return room_view(12, 12, "I", prompt=False, start=True)
+
         engine = HotelEngine(
-            session, mode="lowest",
-            reader=lambda frame: room_view(
-                12, 12, "I", prompt=False, boss_hint=True,
-            ),
+            session, mode="lowest", reader=reader,
             hit_factory=lambda f: None,
             combat_factory=lambda s: combat,
         )
-        result = engine.run()
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
         self.assertFalse(result.ok)
         self.assertEqual(result.message, "测试用战斗停止。")
         self.assertEqual(
-            [a for a in session.actions if a[0] in ("down", "up")], [],
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
         )
+        first_walk = session.actions.index(("down", "w"))
+        first_turn = session.actions.index(
+            ("turn", hotel_engine.SEEK_TURN),
+        )
+        first_press = session.actions.index(("press", "f"))
+        self.assertLess(first_walk, first_turn)
+        self.assertLess(first_turn, first_press)
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"],
+            [("turn", hotel_engine.SEEK_TURN)],
         )
         combat.run.assert_called_once()
 
