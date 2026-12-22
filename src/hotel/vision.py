@@ -99,6 +99,9 @@ REWARD_CLOSE_HINT = (800, 950, 1120, 1025)
 REWARD_BLANK_POINT = (300, 800)
 CARD_CONFIRM = (1620, 945, 1790, 1025)
 CARD_CONFIRM_GOLD = (1650, 955, 1780, 1020)
+CARD_TOOLTIP_HINT = (760, 840, 1160, 920)
+CARD_TOOLTIP_BLANK_POINT = (300, 800)
+CARD_TOOLTIP_CLOSE_LABEL = "关闭卡牌词条提示"
 SETTLEMENT_TITLE = (835, 29, 1078, 86)
 SETTLEMENT_EXIT = (720, 940, 870, 1035)
 HOME_TRANSITION = (20, 900, 500, 1000)
@@ -961,11 +964,27 @@ def card_confirm_active(frame) -> bool:
     return red > 110.0 and green > 95.0 and red > blue * 1.15
 
 
+def card_tooltip_action(view: FrameView) -> HotelAction | None:
+    """Dismiss a keyword tooltip that hides the card confirm controls."""
+    title = view.text(ROOM_TITLE, scale=view.text_scale)
+    if title not in _CARD_TITLES:
+        return None
+    hint = view.text(CARD_TOOLTIP_HINT, scale=view.text_scale)
+    if "空白处" not in hint or "关闭" not in hint:
+        return None
+    return HotelAction(
+        "click", CARD_TOOLTIP_CLOSE_LABEL, CARD_TOOLTIP_BLANK_POINT,
+    )
+
+
 def card_action(view: FrameView) -> HotelAction | None:
     """Select the middle card with 2, or confirm a gold selection with F."""
     title = view.text(ROOM_TITLE, scale=view.text_scale)
     if title not in _CARD_TITLES:
         return None
+    tooltip = card_tooltip_action(view)
+    if tooltip is not None:
+        return tooltip
     button = view.text(CARD_CONFIRM, scale=view.text_scale)
     if "确认" not in button:
         return None

@@ -46,6 +46,8 @@ SEEK_TURN = "right"
 CARD_SELECT_RETRY_SECONDS = 1.0
 CARD_SELECT_TIMEOUT_SECONDS = 30.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
+CARD_TOOLTIP_RETRY_SECONDS = 1.0
+MAX_CARD_TOOLTIP_CLICKS = 3
 RESHAPE_CONFIRM_RETRY_SECONDS = 2.0
 MAX_RESHAPE_CONFIRMS = 3
 RETRY_SECONDS = 2.5
@@ -198,6 +200,8 @@ class HotelEngine:
         self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
+        self._card_tooltip_at = None
+        self._card_tooltip_clicks = 0
         self._reshape_pressed_at = None
         self._reshape_presses = 0
         self._settlement_pressed_at = None
@@ -351,6 +355,15 @@ class HotelEngine:
             elif action.label == "关闭已获得奖励弹窗":
                 self._reward_clicks += 1
                 self._reward_clicked_at = now
+            elif action.label == vision.CARD_TOOLTIP_CLOSE_LABEL:
+                # The hint opened over the card controls and may have eaten
+                # the preceding F press.  Re-evaluate the card page from a
+                # clean state instead of inheriting the old confirm timer.
+                self._card_tooltip_at = now
+                self._card_tooltip_clicks += 1
+                self._card_confirm_at = None
+                self._card_select_at = None
+                self._card_select_started_at = None
             elif action.label.startswith("结算页：退出"):
                 self._exit_clicked_at = now
                 self._exit_clicks += 1
@@ -638,6 +651,8 @@ class HotelEngine:
         self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
+        self._card_tooltip_at = None
+        self._card_tooltip_clicks = 0
 
     def _reshape_step(self, view: FrameView, now: float) -> HotelAction | None:
         action = vision.reshape_action(view)
@@ -665,6 +680,18 @@ class HotelEngine:
             self._card_select_at = None
             self._card_select_started_at = None
             self._card_confirm_at = None
+            self._card_tooltip_at = None
+            self._card_tooltip_clicks = 0
+        if action.label == vision.CARD_TOOLTIP_CLOSE_LABEL:
+            if self._card_tooltip_clicks >= MAX_CARD_TOOLTIP_CLICKS:
+                return HotelAction(
+                    "stop", f"{title}：关闭词条提示后仍未回到选卡页，已停止。",
+                )
+            if (self._card_tooltip_at is not None
+                    and now - self._card_tooltip_at < CARD_TOOLTIP_RETRY_SECONDS):
+                self._known_wait = True
+                return None
+            return action
         if action.key != "f":
             if self._card_confirm_at is not None:
                 # Confirming a card can reveal another card with the same title
@@ -674,6 +701,8 @@ class HotelEngine:
                 self._card_confirm_at = None
                 self._card_select_at = None
                 self._card_select_started_at = None
+                self._card_tooltip_at = None
+                self._card_tooltip_clicks = 0
             if self._card_select_started_at is not None:
                 if now - self._card_select_started_at >= CARD_SELECT_TIMEOUT_SECONDS:
                     return HotelAction(

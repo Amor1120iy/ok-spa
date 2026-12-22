@@ -136,15 +136,17 @@ def room_view(
     )
 
 
-def card_view(title="催化剂选择", *, selected=False):
+def card_view(title="催化剂选择", *, selected=False, tooltip=False):
     frame = np.zeros((1080,1920,3), dtype=np.uint8)
     if selected:
         frame[955:1020, 1650:1780] = (125, 160, 173)
+    texts = {vision.ROOM_TITLE: title}
+    if tooltip:
+        texts[vision.CARD_TOOLTIP_HINT] = "点击空白处关闭"
+    else:
+        texts[vision.CARD_CONFIRM] = "F确认" if selected else "确认"
     return StubView(
-        texts={
-            vision.ROOM_TITLE: title,
-            vision.CARD_CONFIRM: "F确认" if selected else "确认",
-        },
+        texts=texts,
         frame=frame,
     )
 
@@ -732,6 +734,31 @@ class TestHotelVision(unittest.TestCase):
         self.assertIsNone(vision.card_action(StubView(texts={
             vision.ROOM_TITLE: "催化剂选择", vision.CARD_CONFIRM: "",
         })))
+
+    def test_card_tooltip_is_closed_by_clicking_blank_before_selecting(self):
+        view = card_view("催化剂选择", selected=False, tooltip=True)
+        self.assertEqual(
+            vision.card_tooltip_action(view),
+            vision.HotelAction(
+                "click", vision.CARD_TOOLTIP_CLOSE_LABEL, (300, 800),
+            ),
+        )
+        action = vision.card_action(view)
+        self.assertEqual((action.kind, action.point), ("click", (300, 800)))
+        self.assertEqual(action.label, vision.CARD_TOOLTIP_CLOSE_LABEL)
+        # A tooltip on another page must not make the card handler click blank.
+        self.assertIsNone(vision.card_tooltip_action(StubView(texts={
+            vision.ROOM_TITLE: "催化剂重塑",
+            vision.CARD_TOOLTIP_HINT: "点击空白处关闭",
+        })))
+        self.assertEqual(
+            vision.card_action(StubView(texts={
+                vision.ROOM_TITLE: "催化剂选择",
+                vision.CARD_TOOLTIP_HINT: "点击空白处关闭",
+                vision.CARD_CONFIRM: "",
+            })).label,
+            vision.CARD_TOOLTIP_CLOSE_LABEL,
+        )
 
     def test_bonus_modal_supports_decline_single_and_double(self):
         single = vision.lodging_bonus_action(bonus_modal_view(), "single")
@@ -3031,6 +3058,64 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
         )
+
+    def test_card_tooltip_closes_then_selects_and_confirms(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            if not _clicks(session):
+                return card_view("催化剂选择", selected=False, tooltip=True)
+            return card_view("催化剂选择", selected=selects >= 1)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(_clicks(session), [("click", 300, 800)])
+        self.assertEqual(session.actions.count(("press", "2")), 1)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+
+    def test_card_tooltip_after_confirm_clears_stale_confirm_timer(self):
+        session = FakeSession()
+
+        def reader(frame):
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms >= 2:
+                return home_view()
+            if confirms == 1 and not _clicks(session):
+                # The tooltip opened over the controls after F was sent.
+                return card_view("催化剂选择", selected=True, tooltip=True)
+            return card_view("催化剂选择", selected=True)
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(_clicks(session), [("click", 300, 800)])
+        self.assertEqual(session.actions.count(("press", "f")), 2)
+        self.assertLess(session.time, hotel_engine.CARD_CONFIRM_TIMEOUT_SECONDS)
+
+    def test_card_tooltip_stops_after_bounded_clicks(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: card_view(
+                "催化剂选择", selected=False, tooltip=True,
+            ),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("关闭词条提示后仍未回到选卡页", result.message)
+        self.assertEqual(
+            session.actions.count(("click", 300, 800)),
+            hotel_engine.MAX_CARD_TOOLTIP_CLICKS,
+        )
+        self.assertEqual(session.actions.count(("press", "2")), 0)
+        self.assertEqual(session.actions.count(("press", "f")), 0)
 
     def test_catalyst_reshape_is_confirmed_with_f_and_continues(self):
         session = FakeSession()
