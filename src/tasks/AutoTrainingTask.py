@@ -17,8 +17,9 @@ from src.diagnostic_log import record_diagnostic
 from src.daily import ModuleResult, build_report, report_filename, write_report
 from src.task_control import task_is_disabled
 from src.task_failure_diagnostics import _recently_captured_by_task
-from src.training import training_report_text
-from src import training_options, training_queue
+from src.daily_rewards import TaskRewardsSession
+from src.training import TrainingReport, training_report_text
+from src import training_goals, training_inventory, training_options, training_queue
 from src.tasks.AutoDailyTask import AutoDailyTask
 
 
@@ -54,7 +55,8 @@ class AutoTrainingTask(AutoDailyTask):
         )
         keys = (*training_options.SELECTION_KEYS, "Training Mode", "Training Runs",
                 "Training Claim Multiplier", training_options.TRAINING_RESERVED_STAMINA,
-                "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS)
+                "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS,
+                *training_goals.GOAL_KEYS)
         # The standalone task should not show the daily switches or City Estate
         # options inherited from its runner helper parent.
         self.default_config = {key: self.default_config[key] for key in keys}
@@ -65,13 +67,36 @@ class AutoTrainingTask(AutoDailyTask):
         inherited_types = self.config_type
         self.config_type = {}
         for key in (*training_options.SELECTION_KEYS, "Training Mode",
-                    "Training Claim Multiplier", *training_queue.QUEUE_KEYS):
+                    "Training Claim Multiplier", *training_queue.QUEUE_KEYS,
+                    *training_goals.GOAL_KEYS):
             entry = dict(inherited_types[key])
             entry.pop("hidden", None)
             self.config_type[key] = entry
 
     def _reports_dir(self):
         return TRAINING_REPORTS_DIR
+
+    def _run_training(self):
+        # Never transition from a bag observation to a spending task.
+        if (not training_goals.enabled(self.config)
+                or str(self.config.get(training_goals.TRAINING_INVENTORY, "")).strip()):
+            return super()._run_training()
+        try:
+            goals = training_goals.parse_goals(self.config.get(training_goals.TRAINING_GOALS, ""))
+        except training_goals.GoalError as exc:
+            return TrainingReport(outcome="not_applicable", mode="scan", reason=str(exc)), None
+        if not goals:
+            return TrainingReport(outcome="not_applicable", mode="scan",
+                                  reason="请填写培养目标。"), None
+        reading = training_inventory.scan_visible(
+            TaskRewardsSession(self), tuple(g.material for g in goals))
+        rows = [f"{name}={count}" for name, count in reading.counts.items()]
+        status = "completed" if reading.confident else "blocked"
+        message = "\n".join([reading.reason or "只读扫描完成，请核对后手动填写库存。", *rows])
+        report = TrainingReport(outcome=status, mode="scan", notes=[message])
+        return report, ModuleResult(
+            module="auto_training", status=status, success=reading.confident,
+            outcome="inventory_scan", returned_home=False, report=message)
 
     def run(self):
         started_at = datetime.now().astimezone()
@@ -103,6 +128,12 @@ class AutoTrainingTask(AutoDailyTask):
                         "No retry was made."),
             )
         text = outcome.report or (training_report_text(report) if report is not None else "")
+        confirmed = getattr(report, "confirmed_runs", None)
+        if isinstance(confirmed, int) and confirmed > 0:
+            self.record_settled(confirmed, "training_reward")
+        points = getattr(report, "confirmed_points", None)
+        if isinstance(points, int) and points > 0:
+            self.record_consumption("energy", points)
         finished_at = datetime.now().astimezone()
         payload = build_report(
             run_id=uuid.uuid4().hex[:8], started_at=started_at, finished_at=finished_at,
@@ -139,3 +170,17 @@ class AutoTrainingTask(AutoDailyTask):
         except (OSError, ValueError):
             self.log_warning("Auto Training report was not saved.", notify=False)
         return success
+
+    def run_scope(self):
+        """Statistics group by dungeon, e.g. ``Categories/Dungeon``."""
+
+        category = str(self.config.get(training_options.TRAINING_DUNGEON_CATEGORY, "") or "")
+        if not category or category == training_options.NOT_SELECTED:
+            return ""
+        dungeon = str(self.config.get(category, "") or "")
+        if not dungeon or dungeon == training_options.NOT_SELECTED:
+            return category
+        return f"{category}/{dungeon}"
+
+    def run_mode(self):
+        return str(self.config.get("Training Mode", "") or "")

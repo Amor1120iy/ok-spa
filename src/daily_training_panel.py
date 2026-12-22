@@ -1,11 +1,19 @@
 """Training selection controls embedded in the Daily Tasks detail panel."""
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout, QLabel, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QWidget,
+)
 
 from ok.ui.qt.kit import Button, ComboBox, Label, NumberBox
-from src import training_options, training_queue
+from src import training_goals, training_inventory, training_options, training_queue
 from src.hover_help import HelpCue, merge_help
 from src.pending_charges import PendingChargeLedger, default_ledger
 from src.pending_review_ui import PendingReviewDialog
@@ -71,6 +79,34 @@ _FIELD_HELP = {
         "stamina budget and reserve; the queue stops when a result is uncertain or the "
         "balance cannot pay for another run. A dungeon that cannot be entered directly is "
         "closed with the Back key and skipped only while no input has been sent for it.",
+    ),
+    "trainingGoalMode": (
+        "按材料缺口估算普通历练场数。沿用队列的精力预留与扣费核验。周本仅供预览，目标模式优先于手写队列和副本选择。",
+        "Estimate ordinary runs from missing materials. The queue enforces the reserve and "
+        "verifies charges. Weekly runs are preview only. Goals override the queue and dungeon "
+        "selection.",
+    ),
+    "trainingGoals": (
+        "每行一条「材料=数量」，例如 精炼石=40。可用 @副本 指定副本，例如 精炼石=40@实战锻炼。空行和 # 开头的行忽略，最多 12 条，每种材料只能填写一次。",
+        "Enter one material=amount per line, e.g. 精炼石=40 or 精炼石=40@实战锻炼. Blank lines and # "
+        "comments are ignored. Use up to 12 distinct materials.",
+    ),
+    "trainingInventory": (
+        "逐行填写「材料=数量」，没有的材料填 0。独立任务留空时只读取当前背包养成材料页，核对后手动填入再执行。日常任务必须先填写库存。",
+        "Enter one material=amount per line, including zero counts. Leave blank in standalone "
+        "mode for a read-only scan of the open inventory page. Check the result and enter it "
+        "manually before running. Daily training requires a snapshot.",
+    ),
+    "trainingWeekly": (
+        "两个周本本周剩余次数（0–3，共享）。未核对时留空，规划将跳过周本。",
+        "Remaining clears for the two weekly dungeons this week (0–3, shared). Leave it empty "
+        "when you have not checked: an empty value plans no weekly dungeon at all.",
+    ),
+    "trainingGoalPlan": (
+        "当前培养目标的库存、缺口与规划结果。规划只按缺口与掉落估算场数，"
+        "实际扣费仍以每次回执为准。",
+        "Owned counts, gaps and the plan for the configured goals. Runs are estimated from "
+        "the gaps and the drop table; each real charge still follows its own receipt.",
     ),
 }
 
@@ -186,6 +222,45 @@ class DailyTrainingOptions(QWidget):
         queue_layout.addWidget(self.queue_button, 0)
         self.queue_row = queue_row
         self._add_help_row(form, _tr("队列条目", "Queue entries"), self.queue_row)
+
+        self.goal_checkbox = QCheckBox(_tr("按培养目标规划", "Plan from goals"), self)
+        self.goal_checkbox.setObjectName("trainingGoalMode")
+        self.goal_checkbox.setAccessibleName(_tr("启用培养目标模式", "Enable goal mode"))
+        self.goal_checkbox.stateChanged.connect(self._on_goal_mode_changed)
+        self._add_help_row(form, _tr("培养目标", "Cultivation goals"), self.goal_checkbox)
+
+        self.goals_input = QPlainTextEdit(self)
+        self.goals_input.setObjectName("trainingGoals")
+        self.goals_input.setAccessibleName(_tr("培养目标条目", "Cultivation goal entries"))
+        self.goals_input.setPlaceholderText(_tr(
+            "精炼石=40\n强化石=20@实战锻炼", "精炼石=40\n强化石=20@实战锻炼"))
+        self.goals_input.setFixedHeight(66)
+        self.goals_input.textChanged.connect(self._on_goals_changed)
+        self._add_help_row(form, _tr("目标条目", "Goal entries"), self.goals_input)
+
+        self.inventory_input = QPlainTextEdit(self)
+        self.inventory_input.setObjectName("trainingInventory")
+        self.inventory_input.setAccessibleName(_tr("培养材料库存快照", "Material snapshot"))
+        self.inventory_input.setPlaceholderText(_tr("精炼石=120", "精炼石=120"))
+        self.inventory_input.setFixedHeight(56)
+        self.inventory_input.textChanged.connect(self._on_inventory_changed)
+        self._add_help_row(form, _tr("库存快照", "Snapshot"), self.inventory_input)
+
+        self.weekly_input = QLineEdit(self)
+        self.weekly_input.setObjectName("trainingWeekly")
+        self.weekly_input.setAccessibleName(_tr("周本剩余次数", "Weekly clears left"))
+        self.weekly_input.setPlaceholderText(_tr("留空=未知", "Empty = unknown"))
+        self.weekly_input.textEdited.connect(self._on_weekly_changed)
+        self._add_help_row(form, _tr("周本次数", "Weekly clears"), self.weekly_input)
+
+        self.goal_summary = Label("", "secondary", self, word_wrap=True)
+        self.goal_summary.setObjectName("trainingGoalPlan")
+        self.goal_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self._add_help_row(form, _tr("规划结果", "Plan"), self.goal_summary)
+
+        self._goal_widgets = (
+            self.goals_input, self.inventory_input, self.weekly_input, self.goal_summary,
+        )
 
         self.multiplier_combo = ComboBox(parent=self)
         self.multiplier_combo.setObjectName("trainingMultiplier")
@@ -422,19 +497,39 @@ class DailyTrainingOptions(QWidget):
                 self.queue_checkbox.setChecked(queue_enabled)
             self.queue_summary.setText(self._queue_summary_text(config, queue_enabled))
 
-            _sync_enabled(self.category_combo, self._editing and not queue_enabled)
-            _sync_enabled(self.dungeon_combo,
-                          self._editing and (follow or supported) and not queue_enabled)
-            _sync_enabled(self.mode_combo, self._editing and not queue_enabled)
+            goal_mode = training_goals.enabled(config)
+            if self.goal_checkbox.isChecked() != goal_mode:
+                self.goal_checkbox.setChecked(goal_mode)
+            goals_text = str(config.get(training_goals.TRAINING_GOALS, "") or "")
+            if self.goals_input.toPlainText() != goals_text:
+                self.goals_input.setPlainText(goals_text)
+            inventory_text = str(config.get(training_goals.TRAINING_INVENTORY, "") or "")
+            if self.inventory_input.toPlainText() != inventory_text:
+                self.inventory_input.setPlainText(inventory_text)
+            weekly_value = config.get(training_goals.TRAINING_WEEKLY_REMAINING)
+            weekly_text = "" if weekly_value is None else str(weekly_value)
+            if self.weekly_input.text() != weekly_text:
+                self.weekly_input.setText(weekly_text)
+            self.goal_summary.setText(self._goal_summary_text(config))
+            _sync_enabled(self.goal_checkbox, self._editing)
+            for widget in self._goal_widgets:
+                _sync_enabled(widget, self._editing and goal_mode)
+                _sync_visible(widget, goal_mode)
+                _sync_visible(self._row_titles.get(widget), goal_mode)
+
+            manual = self._editing and not queue_enabled and not goal_mode
+            _sync_enabled(self.category_combo, manual)
+            _sync_enabled(self.dungeon_combo, manual and (follow or supported))
+            _sync_enabled(self.mode_combo, manual)
             fixed = mode == training_options.TRAINING_MODE_FIXED
             _sync_visible(self.runs_input, fixed)
             _sync_visible(self._row_titles[self.runs_input], fixed)
-            _sync_enabled(self.runs_input, self._editing and fixed and not queue_enabled)
+            _sync_enabled(self.runs_input, manual and fixed)
             _sync_enabled(self.multiplier_combo, self._editing)
             _sync_enabled(self.reserve_input, self._editing)
             _sync_enabled(self.timeout_input, self._editing)
-            _sync_enabled(self.queue_checkbox, self._editing)
-            _sync_enabled(self.queue_button, self._editing)
+            _sync_enabled(self.queue_checkbox, self._editing and not goal_mode)
+            _sync_enabled(self.queue_button, self._editing and not goal_mode)
             self.note.setText(self._note_text)
             if follow:
                 self._row_labels[self.dungeon_combo].setText(_tr("培养目标分类", "Goal material"))
@@ -485,6 +580,70 @@ class DailyTrainingOptions(QWidget):
 
     def _on_reserve_changed(self, value) -> None:
         self._commit(training_options.TRAINING_RESERVED_STAMINA, int(value))
+
+    def _on_goal_mode_changed(self, _state: int) -> None:
+        self._commit(training_goals.TRAINING_GOAL_MODE, bool(self.goal_checkbox.isChecked()))
+
+    def _on_goals_changed(self) -> None:
+        if self._loading:
+            return
+        self._commit(training_goals.TRAINING_GOALS, self.goals_input.toPlainText())
+
+    def _on_inventory_changed(self) -> None:
+        if self._loading:
+            return
+        self._commit(training_goals.TRAINING_INVENTORY, self.inventory_input.toPlainText())
+
+    def _on_weekly_changed(self, text: str) -> None:
+        text = text.strip()
+        if text not in ("0", "1", "2", "3"):
+            self.weekly_input.clear()
+            self._commit(training_goals.TRAINING_WEEKLY_REMAINING, "")
+            return
+        self._commit(training_goals.TRAINING_WEEKLY_REMAINING, text)
+
+    def _goal_summary_text(self, config) -> str:
+        """Return the owned/target gaps and the plan for the configured goals."""
+        if not training_goals.enabled(config):
+            return _tr("未启用培养目标模式。", "Goal mode is off.")
+        try:
+            goals = training_goals.parse_goals(
+                config.get(training_goals.TRAINING_GOALS, ""))
+        except training_goals.GoalError as exc:
+            return _tr(str(exc), "Check goal names, counts and dungeon pins.")
+        if not goals:
+            return _tr("请先填写培养目标。", "Add at least one goal first.")
+        snapshot = config.get(training_goals.TRAINING_INVENTORY)
+        if isinstance(snapshot, str) and snapshot.startswith(training_inventory.USED_MARKER):
+            return _tr("库存快照已使用。请核对后删除首行标记。",
+                       "Snapshot used. Recheck inventory and remove the first line.")
+        if not snapshot:
+            return _tr("请填写库存，或从独立历练任务只读扫描已打开的背包。",
+                       "Enter counts or scan the open bag using standalone training.")
+        try:
+            plan = training_goals.configured_plan(config)
+        except (training_goals.GoalError, training_goals.CatalogueError,
+                training_inventory.InventoryError) as exc:
+            return _tr(str(exc), "Check your goals, inventory, weekly count and drop catalogue.")
+        if plan.blocked:
+            return _tr(plan.blocked, "Cannot plan. Check inventory counts for every goal.")
+        pick = lambda pair: _tr(pair[0], pair[1])
+        lines = [_tr("库存/目标：", "Owned/target:")]
+        for gap in plan.gaps:
+            lines.append(f"  {gap.material}: {gap.owned}/{gap.target} " +
+                         _tr(f"缺 {gap.missing}", f"short {gap.missing}"))
+        lines.append(_tr(
+            f"预计 {plan.planned_runs} 场：", f"{plan.planned_runs} planned run(s):"))
+        if plan.entries:
+            lines.append(_tr(f"预计精力 {plan.stamina}，实际按余额和预留执行。",
+                             f"Estimated stamina {plan.stamina}. Balance and reserve apply."))
+        for index, item in enumerate(plan.entries, 1):
+            lines.append(f"  {index}. " + _tr(item.label, f"{item.dungeon} × {item.rounds}"))
+        if plan.weekly_used:
+            lines.append(_tr("含周本，仅预览，无法自动执行。", "Includes weekly runs. Preview only."))
+        for note in plan.notes:
+            lines.append(f"  ! {pick(note)}")
+        return "\n".join(lines)
 
     def _on_queue_enabled_changed(self, _state: int) -> None:
         self._commit(training_queue.TRAINING_QUEUE_ENABLED,

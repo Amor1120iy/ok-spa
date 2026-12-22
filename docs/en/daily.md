@@ -75,6 +75,24 @@ Every entry shares the same stamina budget, reserved stamina, claim multiplier, 
 
 Queue results are included in the training report and run notification, with the queue-wide policy snapshot, the per-entry planning estimate (planned values), each entry's verified rounds, reward receipt, safe-skip marker, and stop reason. This feature currently has offline tests only and has not been verified end to end in the live game; watch one complete run before enabling it.
 
+## Cultivation goals (experimental) {#training-goals}
+
+![Offline goal panel with fictional drop values](../training-goals-preview.png)
+
+Enable **Plan from goals** to override the fixed dungeon and manual queue. Enter one distinct material per line, such as `示例材料=20` or `示例材料=20@实战锻炼`. Use up to 12 materials with targets from 1 to 9999. Enter inventory counts in the same format without dungeon names. Enter zero for confirmed empty stock. Missing, conflicting or malformed counts block execution.
+
+- **Read-only scan** — Open the materials page in the foreground and start standalone training with the snapshot blank. The scan reads the current page twice without clicking or scrolling. It requires both 背包 and 养成材料 and a unique OCR box per item such as `示例材料×4`. It stops on ambiguity, lost focus or mismatched readings. Review the partial counts in the report. The scan never fills the snapshot or starts a battle. Enter verified counts manually before running. Daily training requires a snapshot.
+- **Estimate** — The panel accounts for co-drops and shows expected runs before checking live stamina. Auto uses single claims in goal mode. Explicit 2× doubles the estimated drops and cost. The ordinary queue limits the plan to eight entries of up to eight runs. The existing balance, reserve, receipt and pending-charge checks govern execution. The snapshot is marked before dispatch. Update counts and remove the marker line before another attempt. Completing the queue does not prove actual material gains.
+- **Weekly dungeons** — Enter the shared remaining count from 0 to 3. A blank skips both dungeons. A plan containing a weekly dungeon is preview only and cannot run automatically.
+
+The bundled `src/training_catalogue.json` ships without unverified quantities. Names and costs come from this project's `src/training_reader.py` under AGPL-3.0-or-later. Fill the `dungeons` field only with verified single-claim drops and record sources and licenses in `provenance.sources`. This fictional example illustrates the format only.
+
+```json
+{"实战锻炼": {"drops": {"示例材料": 2}}}
+```
+
+Without matching drops the panel can show a gap but cannot schedule that material. Offline tests only. The inventory layout, weekly counters and drops have not been verified in game. Character recipes, party selection, purchases and recovery items are outside this preview.
+
 ## Run reports
 
 Each run saves a report in `reports/daily/`, keeping up to the 30 most recent reports. It contains the `auto_training` (training), `city_estate`, `daily_rewards` (template rewards), and `daily_extras` (optional sign-in OCR and calibrated mail) modules that actually ran, with per-step results (`training`, `roam` / `pass` / `plan` / `signin` / `mail`) recorded in your chosen order within each run group. Optional section outcomes include `claimed`, `already_done`, `waiting`, and `nothing_confirmed`. A training report records the chosen dungeon, mode, target, verified completed rounds and stamina, reward receipt, and whether it returned to the main screen. After the status line, the message shown after a run contains a "Step results" line that lists the final state of every enabled step in execution order: `completed` (succeeded), `partial` (partly completed), `failed`, `stopped` (the task was stopped), or `skipped` (read-only, not applicable, or not reached); the `steps` field of each module in the JSON report records the same states, and its `reasons` field keeps the failure, blocked, partial, or stopped reason. These results also remain as compact markers beside the matching rows on the **Daily Tasks** page, so you do not have to look back at the end notification; hover over a marker or row to see its reason. Old markers are cleared only when the next run starts.

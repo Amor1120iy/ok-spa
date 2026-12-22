@@ -196,6 +196,7 @@ UID 遮挡框按 16:9 实机截图标定，只覆盖左下角 UID 文本及其�
 | `reports/daily/` | 「日常任务」页的运行报告（启用并实际执行历练时包含该步结果），保留最近 30 份 |
 | `reports/daily/diagnostics/` | 日常奖励、可选章节或自动历练失败时尝试保存的脱敏诊断图片（PNG）与同名说明（JSON），详见[运行报告](daily.md#run-reports) |
 | `reports/training/` | 独立自动历练的运行报告，保留最近 30 份 |
+| `reports/run_stats/` | 侧栏「运行统计」页读取的本地运行记录 `runs.json`（每次一次性任务运行一条摘要），以及导出的 `runs-<时间>.csv`；详见[运行统计](tasks.md#run-stats) |
 | `screenshots/` | 任务停止或需要人工判断时留下的诊断截图（如有）；其中 `screenshots/error/` 保存失败、部分完成或受阻时的带标记截图及其同名 JSON 说明 |
 | `logs/` | 运行日志、诊断记录（`ok-spa-diagnostics.jsonl`、`ok-spa-events.jsonl`）和开发调试信息 |
 

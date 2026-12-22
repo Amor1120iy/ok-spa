@@ -19,6 +19,8 @@ from src.tasks.AutoRedeemCodeTask import AutoRedeemCodeTask
 from src.tasks.AutoResolveTask import AutoResolveTask
 from src.tasks.AutoSkipStoryTask import AutoSkipStoryTask
 from src.tasks.AutoTrainingTask import AutoTrainingTask
+from src.tasks.TaskProfileTask import TaskProfileTask
+from src.tasks.DailyAssistanceTask import DailyAssistanceTask
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +37,8 @@ TASKS = (
     AutoResolveTask,
     AutoSkipStoryTask,
     AutoTrainingTask,
+    TaskProfileTask,
+    DailyAssistanceTask,
 )
 
 
@@ -46,6 +50,24 @@ class TestTaskUiI18n(unittest.TestCase):
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(QLocale("zh_HK")))
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(QLocale("en_US")))
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(None))
+
+    def test_profile_sentences_localize_their_step_names(self):
+        cases = {
+            "training was not confirmed finished; paused for you to check it.":
+                "自动历练未确认完成，已暂停，请核对后再操作。",
+            "coffee is unavailable or already running.": "咖啡工坊不可用或正在运行。",
+            "A · training": "方案 A · 自动历练",
+            "B · estate": "方案 B · 城市地产收益",
+            "The saved progress is corrupt; check it by hand.": "方案进度已损坏，请人工核对。",
+            "Choose a profile and an action first.": "请先选择方案和操作。",
+            "Choose Start or Resume.": "请选择「开始」或「继续」。",
+            "The plan is already complete.": "方案已完成。",
+        }
+        for english, chinese in cases.items():
+            with self.subTest(text=english):
+                self.assertEqual(localize_task_text(english), chinese)
+        # An unknown step key keeps its plan id rather than disappearing.
+        self.assertEqual(localize_task_text("A · mystery"), "方案 A · mystery")
 
     def test_translation_memories_match_their_catalogs(self):
         for locale in ("zh_CN", "en_US"):
@@ -105,6 +127,38 @@ class TestTaskUiI18n(unittest.TestCase):
         for source, expected in cases.items():
             with self.subTest(source=source):
                 self.assertEqual(localize_task_text(source), expected)
+
+    def test_daily_assistance_uses_english_sources(self):
+        cases = {
+            "Start the activity claim from the world.": "请从大世界启动活跃度补领。",
+            "Activity claim result was not confirmed.": "未确认活跃度补领结果。",
+            "Activity check completed.": "活跃度检查完成。",
+            "No free action was confirmed; skipped.": "未确认可用的免费操作，已跳过。",
+            "The page changed; skipped.": "页面发生变化，已跳过。",
+            "Monthly card receipt confirmed.": "已确认月卡奖励回执。",
+            "Dispatch success confirmed.": "已确认派遣成功。",
+            "Action result was not confirmed; verify it manually and do not click again.":
+                "操作结果未确认，请人工核对，不重复点击。",
+            "Select a daily assistance mode.": "请选择日常补领模式。",
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                # The catalog stores English sources; only the Chinese UI
+                # translates them, so a saved report stays readable.
+                self.assertRegex(source, r"^[\x20-\x7e]+$")
+                self.assertEqual(localize_task_text(source), expected)
+
+    def test_daily_assistance_validation_is_localized(self):
+        task = DailyAssistanceTask(Mock(), None)
+        self.assertEqual(task.validate_config("Assistance Mode", "unknown"),
+                         "Unknown assistance mode.")
+        self.assertIsNone(task.validate_config("Assistance Mode", "Monthly Card"))
+        with patch.object(task_ui_i18n, "uses_simplified_chinese_ui", return_value=True):
+            self.assertEqual(task.validate("Assistance Mode", "unknown"),
+                             (False, "未知补领模式。"))
+        with patch.object(task_ui_i18n, "uses_simplified_chinese_ui", return_value=False):
+            self.assertEqual(task.validate("Assistance Mode", "unknown"),
+                             (False, "Unknown assistance mode."))
 
     def test_claim_summary_localizes_catalog_and_dynamic_results(self):
         for base, translated in (
