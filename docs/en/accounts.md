@@ -1,6 +1,6 @@
 # Accounts (optional)
 
-Account rotation is an **opt-in** feature and is off by default. It does one thing: using the game's own saved-login list, it switches from one account to another and then loads that account's own task profile, training goals and material inventory into the task configuration.
+Account rotation is an **opt-in** feature and is off by default. It does one thing: using the game's own saved-login list, it switches from one account to another and then loads that account's own task profile into the task configuration.
 
 It **never stores a password and never types a password or a verification code**, does not bypass the game's login flow, contacts no online service, and never records a full phone number, a full UID or the raw OCR text of the login screen.
 
@@ -18,7 +18,6 @@ Each entry stores only three things that can be matched:
 | UID | Only readable in the open world | Masked only, e.g. `12***89` |
 | Label | The name you give the account in the sidebar | Up to 32 characters |
 | Profile | Planned profile selection to write into the task config (a placeholder today — see Limitations) | `A` or `B` |
-| Training goals | Written to the goals config after a switch (`material=amount`, comma separated) | Text, may be empty |
 
 The first three and last four digits are enough to tell accounts apart inside one phone-number column while being far from the whole number. The UID is read only after the switch, to confirm that the game really landed on the intended account instead of someone else's save.
 
@@ -27,7 +26,7 @@ The first three and last four digits are enough to tell accounts apart inside on
 1. Observe the saved-login list and find the entry matching the stored first-3/last-4 pair; stop when it is absent.
 2. Click that entry, then click confirm only when the confirmation dialog names the same account.
 3. In the open world, read the UID and compare it with the masked value stored on the entry.
-4. Only after they match does the switch count as done, and only then are the account's profile and goals written into the task config; a failed write counts as failure and stops again.
+4. Only after they match does the switch count as done, and only then is the account's profile written into the task config; a failed write counts as failure and stops again.
 
 Anything unexpected **stops the rotation immediately** and that frame sends no input at all: a captcha or agreement screen, a screen that cannot be identified, an empty login list, a confirmation dialog this run did not trigger, several rows showing the same phone mask, more than one confirm button, a UID that cannot be read or does not match, or more than 24 accumulated steps. Once stopped, that frame never falls through to clicking "CLICK TO START" until you deal with it and restart the app.
 
@@ -51,7 +50,7 @@ The new **Accounts** page in the sidebar maintains the entry table:
 
 - Rotation only runs while **Enable account rotation** is checked; with no entries the page asks you to add one first.
 - **Add** asks for the label, the first three digits, the last four digits and the UID, and only appends the entry after validation.
-- **Edit** changes that account's profile and training goals; **Remove** takes it out of the list. The profile field only records a choice for now: no task on the main branch declares `Selected Profile` yet, so a successful switch changes no task's profile until the profile feature lands.
+- **Edit** changes that account's profile; **Remove** takes it out of the list. The profile field only records a choice for now: no task on the main branch declares `Selected Profile` yet, so a successful switch changes no task's profile until the profile feature lands.
 - **Move up** and **Move down** change the rotation order, and **Save** writes `configs/accounts.json`.
 - A corrupt file is backed up as `accounts.corrupt-<time>.json` and the page reports that no account is in use, so an empty list never overwrites it.
 
@@ -59,5 +58,5 @@ The new **Accounts** page in the sidebar maintains the entry table:
 
 - This feature is **experimental**: recognition matches text formats (the phone mask, the confirm button label, the bottom-left UID). Offline tests cover every branch, but real font weight, scaling and interface versions can still make a read fail — a failure only stops the rotation, it never clicks the wrong account.
 - Only accounts already saved inside the game are supported; an account that needs a verification code cannot be switched by this feature.
-- After a successful switch only keys that **already exist** in the task config are written. If the running version has no profile or training goal settings yet, that metadata stays on the entry and no new setting is created — which is also why the profile field is a placeholder.
+- After a successful switch only keys that **already exist** in the task config are written. If the running version has no profile setting yet, that metadata stays on the entry and no new setting is created — which is also why the profile field is a placeholder.
 - The `enabled` flag only accepts a boolean or an explicit `true`/`false` spelling; any other string is treated as off. A non-list `entries` value invalidates the whole file and the page reports it instead of raising.

@@ -4,7 +4,7 @@ The game client keeps its own saved logins; ok-spa never stores or types a
 password or a verification code.  What this module keeps is the minimum needed
 to recognise an account again: the visible part of the phone number (first
 three digits plus the last four), a masked UID, and the per-account task
-metadata (selected profile and training goals/inventory).
+metadata (selected profile).
 
 Nothing here writes a full phone number or a full UID: :func:`mask_uid` reduces
 an entered UID to ``first two + *** + last two`` before it is stored, and
@@ -43,12 +43,9 @@ MAX_LABEL = 32
 PROFILE_CHOICES = ("A", "B")
 
 #: Task-config keys an account can own.  A key is only written when the task
-#: config already declares it, so this keeps working before the plan and goal
-#: features are merged and never invents a setting.
+#: config already declares it, so this keeps working before the plan feature
+#: is merged and never invents a setting.
 PROFILE_KEY = "Selected Profile"
-GOAL_MODE_KEY = "Training Goal Mode"
-GOALS_KEY = "Training Goals"
-INVENTORY_KEY = "Training Inventory Snapshot"
 
 _UID_MASKED = re.compile(r"^\d{2}\*{3}\d{2}$")
 #: Strings a hand-edited file might carry for a boolean; everything else is false.
@@ -111,15 +108,13 @@ class AccountEntry:
     phone_suffix: str
     uid: str
     profile: str = "A"
-    goals: str = ""
-    inventory: str = ""
 
     @property
     def phone(self) -> str:
         return mask_phone(self.phone_prefix, self.phone_suffix)
 
-    def with_metadata(self, profile: str, goals: str, inventory: str) -> "AccountEntry":
-        return replace(self, profile=profile, goals=goals, inventory=inventory)
+    def with_metadata(self, profile: str) -> "AccountEntry":
+        return replace(self, profile=profile)
 
 
 def normalize_entry(payload: Mapping | AccountEntry) -> AccountEntry:
@@ -131,8 +126,6 @@ def normalize_entry(payload: Mapping | AccountEntry) -> AccountEntry:
             "phone_suffix": payload.phone_suffix,
             "uid": payload.uid,
             "profile": payload.profile,
-            "goals": payload.goals,
-            "inventory": payload.inventory,
         }
     if not isinstance(payload, Mapping):
         raise AccountError("账号条目必须是对象")
@@ -147,11 +140,9 @@ def normalize_entry(payload: Mapping | AccountEntry) -> AccountEntry:
     profile = str(payload.get("profile") or "A").strip().upper() or "A"
     if profile not in PROFILE_CHOICES:
         raise AccountError("方案只能是 A 或 B")
-    goals = str(payload.get("goals") or "").strip()
-    inventory = str(payload.get("inventory") or "").strip()
     return AccountEntry(
         label=label, phone_prefix=prefix, phone_suffix=suffix, uid=uid,
-        profile=profile, goals=goals, inventory=inventory,
+        profile=profile,
     )
 
 
@@ -162,8 +153,6 @@ def payload_of(entry: AccountEntry) -> dict:
         "phone_suffix": entry.phone_suffix,
         "uid": entry.uid,
         "profile": entry.profile,
-        "goals": entry.goals,
-        "inventory": entry.inventory,
     }
 
 
@@ -292,9 +281,7 @@ def apply_account(config, entry: AccountEntry) -> tuple[str, ...]:
     """Write one account's metadata into a task config.
 
     Only keys the task config already declares are written, so this works
-    before the plan and goal features land and never adds an unknown setting.
-    Every owned key is written on every switch — an account with no goals
-    clears the goal fields instead of inheriting the previous account's.
+    before the plan feature lands and never adds an unknown setting.
 
     ``Selected Profile`` is currently a stored placeholder: no task on ``main``
     declares it yet, so it is written only once the task-profile feature adds
@@ -304,9 +291,6 @@ def apply_account(config, entry: AccountEntry) -> tuple[str, ...]:
         raise AccountError("任务配置不可用")
     wanted = (
         (PROFILE_KEY, entry.profile),
-        (GOAL_MODE_KEY, bool(entry.goals)),
-        (GOALS_KEY, entry.goals),
-        (INVENTORY_KEY, entry.inventory),
     )
     written = []
     for key, value in wanted:

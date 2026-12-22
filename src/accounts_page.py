@@ -29,7 +29,6 @@ _COLUMNS = (
     ("phone", "手机号前 3 后 4", "Phone (first 3 / last 4)"),
     ("uid", "UID（脱敏）", "UID (masked)"),
     ("profile", "方案", "Profile"),
-    ("goals", "培养目标", "Training goals"),
 )
 
 
@@ -61,12 +60,12 @@ class AccountsPage(CustomTab):
         intro = Label(
             _tr(
                 "只通过游戏内已保存的登录列表切换账号：按手机号前 3 位与后 4 位识别，"
-                "进入大世界后核对 UID 再加载该账号的方案与培养目标。"
+                "进入大世界后核对 UID 再加载该账号的方案。"
                 "本功能默认关闭，不会保存或输入密码、验证码，也不会绕过游戏登录流程；"
                 "多账号自动化可能涉及游戏用户协议与风控，请自行确认合规后再启用。",
                 "Switches accounts only through the game's own saved-login list: it matches the "
                 "first three and last four digits of the phone number, then verifies the UID in "
-                "the open world before loading that account's profile and training goals. "
+                "the open world before loading that account's profile. "
                 "This feature is off by default; it never stores or types a password or a "
                 "verification code and never bypasses the game login flow. Multi-account "
                 "automation may conflict with the game's terms or risk controls, so confirm "
@@ -189,7 +188,7 @@ class AccountsPage(CustomTab):
         self.table.setRowCount(len(self._entries))
         for row, entry in enumerate(self._entries):
             values = (
-                entry.label, entry.phone, entry.uid, entry.profile, entry.goals,
+                entry.label, entry.phone, entry.uid, entry.profile,
             )
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
@@ -253,13 +252,6 @@ class AccountsPage(CustomTab):
             self._set_status(_tr("先选择一个账号。", "Select an account first."))
             return
         entry = self._entries[row]
-        goals, ok = QInputDialog.getText(
-            self.content, _tr("培养目标", "Training goals"),
-            _tr("材料=数量，逗号分隔（留空表示不使用目标规划）", "material=amount, comma separated (empty disables goals)"),
-            text=entry.goals,
-        )
-        if not ok:
-            return
         profile, ok = QInputDialog.getItem(
             self.content, _tr("方案", "Profile"), _tr("方案", "Profile"),
             list(accounts.PROFILE_CHOICES),
@@ -267,7 +259,7 @@ class AccountsPage(CustomTab):
         )
         if not ok:
             return
-        self._entries[row] = entry.with_metadata(profile, goals.strip(), entry.inventory)
+        self._entries[row] = entry.with_metadata(profile)
         self._fill_table()
         self._set_status(_tr("已修改，点击“保存”写入。", "Changed; click Save to store it."))
 

@@ -28,7 +28,7 @@ from src.daily_plan import (
 from src.daily_rewards import DailyRewardsRunner, TaskRewardsSession, report_text
 from src.diagnostic_log import record_diagnostic
 from src.event_log import record_event
-from src import gift_plan, training_goals, training_inventory, training_options, training_queue
+from src import gift_plan, training_options, training_queue
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.task_icons import task_icon
 from src.task_control import is_task_cancel, task_is_disabled
@@ -75,7 +75,6 @@ class AutoDailyTask(AutoEstateTask):
         self.config_description[gift_plan.SWITCH] = "Configure recipients and gift limits in Daily Tasks."
         training_options.configure(self)
         training_queue.configure(self)
-        training_goals.configure(self)
         self.config_description.update({
             "Claim Daily Rewards": "Legacy compatibility setting. It is applied only once "
                                    "during migration to carry an old off state into the "
@@ -147,8 +146,7 @@ class AutoDailyTask(AutoEstateTask):
         for key in (*training_options.SELECTION_KEYS, "Run Auto Training",
                     "Training Mode", "Training Runs", "Training Claim Multiplier",
                     training_options.TRAINING_RESERVED_STAMINA,
-                    "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS,
-                    *training_goals.GOAL_KEYS):
+                    "Training Combat Timeout (s)", *training_queue.QUEUE_KEYS):
             self.config_type.setdefault(key, {})["hidden"] = True
         self._last_estate_run = None
 
@@ -197,8 +195,6 @@ class AutoDailyTask(AutoEstateTask):
             return None
         if key in training_queue.QUEUE_KEYS:
             return training_queue.validation_error(key, value)
-        if key in training_goals.GOAL_KEYS:
-            return training_goals.validation_error(key, value)
         return super().validate_config(key, value)
 
     def _report(self, run):
@@ -364,36 +360,7 @@ class AutoDailyTask(AutoEstateTask):
             training_options.TRAINING_RESERVED_STAMINA,
             training_options.TRAINING_RESERVED_STAMINA_DEFAULT,
         ))
-        if training_goals.enabled(self.config):
-            try:
-                plan = training_goals.configured_plan(self.config)
-            except (training_goals.GoalError, training_goals.CatalogueError,
-                    training_inventory.InventoryError) as exc:
-                return TrainingReport(
-                    outcome="not_applicable", mode="goal", reason=str(exc),
-                ), None
-            if not plan.runnable:
-                reason = ("周本计划仅供预览，未启动历练。" if plan.weekly_used
-                          else plan.blocked or training_goals.plan_text(plan))
-                return TrainingReport(
-                    outcome="not_applicable", mode="goal", reason=reason,
-                ), None
-            # An interrupted queue cannot safely reuse yesterday's counts.
-            key = training_goals.TRAINING_INVENTORY
-            marked = training_inventory.USED_MARKER + "\n" + self.config[key]
-            self.config[key] = marked
-            if self.config.get(key) != marked:
-                return TrainingReport(outcome="blocked", mode="goal",
-                                      reason="无法标记已使用的库存快照。"), None
-            self.log_info(training_goals.plan_text(plan), notify=False)
-            # Auto may double the bill per battle. Use the same single-claim
-            # assumption as the preview unless 2x was explicitly chosen.
-            runner = training_queue.TrainingQueueRunner(
-                TaskRewardsSession(self), plan.entries,
-                multiplier="1x" if multiplier == "auto" else multiplier,
-                combat_timeout=combat_timeout, reserve=reserve,
-            )
-        elif training_queue.enabled(self.config):
+        if training_queue.enabled(self.config):
             try:
                 items = training_queue.read(self.config)
             except training_queue.QueueError as exc:

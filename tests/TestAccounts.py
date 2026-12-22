@@ -151,15 +151,13 @@ class ApplyAccountTests(unittest.TestCase):
     def test_writes_only_declared_keys(self):
         config = {
             accounts.PROFILE_KEY: "A",
-            accounts.GOAL_MODE_KEY: "off",
-            accounts.GOALS_KEY: "",
+            "Unrelated Key": 1,
         }
-        item = entry(profile="B", goals="coin=30", inventory="")
+        item = entry(profile="B")
         written = accounts.apply_account(config, item)
         self.assertEqual(config[accounts.PROFILE_KEY], "B")
-        self.assertIs(config[accounts.GOAL_MODE_KEY], True)
-        self.assertEqual(config[accounts.GOALS_KEY], "coin=30")
-        self.assertEqual(set(written), {accounts.PROFILE_KEY, accounts.GOAL_MODE_KEY, accounts.GOALS_KEY})
+        self.assertEqual(written, (accounts.PROFILE_KEY,))
+        self.assertEqual(config["Unrelated Key"], 1)
 
     def test_undeclared_keys_are_left_alone(self):
         config = {"Some Other Key": 1}
@@ -167,11 +165,13 @@ class ApplyAccountTests(unittest.TestCase):
         self.assertEqual(written, ())
         self.assertEqual(config, {"Some Other Key": 1})
 
-    def test_empty_goals_clear_the_previous_owner_targets(self):
-        config = {accounts.GOAL_MODE_KEY: "on", accounts.GOALS_KEY: "coin=30"}
-        accounts.apply_account(config, entry(goals=""))
-        self.assertIs(config[accounts.GOAL_MODE_KEY], False)
-        self.assertEqual(config[accounts.GOALS_KEY], "")
+    def test_removed_training_goal_keys_are_no_longer_owned(self):
+        config = {"Training Goal Mode": False, "Training Goals": "coin=30",
+                  "Training Inventory Snapshot": ""}
+        written = accounts.apply_account(config, entry())
+        self.assertEqual(written, ())
+        self.assertEqual(config, {"Training Goal Mode": False, "Training Goals": "coin=30",
+                                  "Training Inventory Snapshot": ""})
 
 
 class SessionTests(unittest.TestCase):
@@ -397,7 +397,7 @@ class AccountsPageTest(unittest.TestCase):
             with patch.object(accounts, "AccountBook", return_value=book):
                 page = AccountsPage()
             try:
-                assert page.table.columnCount() == 5, page.table.columnCount()
+                assert page.table.columnCount() == 4, page.table.columnCount()
                 assert page.table.rowCount() == 0, page.table.rowCount()
                 assert page.save_button.parent() is page.content
                 assert page.status_label.parent() is page.content

@@ -188,17 +188,15 @@ class ApplyTests(unittest.TestCase):
     def test_only_tasks_declaring_the_keys_are_touched(self):
         from src import accounts
 
-        declaring = {accounts.PROFILE_KEY: "A", accounts.GOAL_MODE_KEY: False, accounts.GOALS_KEY: ""}
+        declaring = {accounts.PROFILE_KEY: "A"}
         untouched = {"Match Threshold": 0.8}
         executor = _FakeExecutor([_FakeTaskWithConfig(declaring), _FakeTaskWithConfig(untouched)])
         written = rotation.apply_to_tasks(executor, normalize_entry({
             "label": "主号", "phone_prefix": "138", "phone_suffix": "5678",
-            "uid": "123456789", "profile": "B", "goals": "coin=30",
+            "uid": "123456789", "profile": "B",
         }))
         self.assertEqual(len(written), 1)
         self.assertEqual(declaring[accounts.PROFILE_KEY], "B")
-        self.assertEqual(declaring[accounts.GOALS_KEY], "coin=30")
-        self.assertIs(declaring[accounts.GOAL_MODE_KEY], True)
         self.assertEqual(untouched, {"Match Threshold": 0.8})
 
     def test_executor_without_registry_is_harmless(self):
@@ -306,7 +304,7 @@ class LoginRotationTests(unittest.TestCase):
     def test_done_applies_the_account_to_the_executor(self):
         from src import accounts
 
-        config = {accounts.PROFILE_KEY: "A", accounts.GOAL_MODE_KEY: False, accounts.GOALS_KEY: ""}
+        config = {accounts.PROFILE_KEY: "A"}
         executor = _FakeExecutor([_FakeTaskWithConfig(config)])
         session = rotation.LoginRotation(self.state())
         session.session.phase = "confirmed"
@@ -330,7 +328,7 @@ class ApplyGuardTests(unittest.TestCase):
         session = rotation.LoginRotation(self.state())
         session.session.phase = "confirmed"
         session.session.current = item()
-        config = {accounts.GOAL_MODE_KEY: False}
+        config = {accounts.PROFILE_KEY: "A"}
         self.assertEqual(session.session.apply(config).action, STOP)
         self.assertIn("UID", session.session.apply(config).reason)
 
@@ -341,12 +339,10 @@ class ApplyGuardTests(unittest.TestCase):
         session.session.phase = "confirmed"
         session.session.current = item()
         session.session.uid_verified = True
-        config = {accounts.GOAL_MODE_KEY: True, accounts.GOALS_KEY: "x"}
+        config = {accounts.PROFILE_KEY: "A"}
         decision = session.session.apply(config)
         self.assertEqual(decision.action, DONE)
-        # The entry has no goals, so the switch clears the previous owner's.
-        self.assertEqual(config[accounts.GOAL_MODE_KEY], False)
-        self.assertEqual(config[accounts.GOALS_KEY], "")
+        self.assertEqual(config, {accounts.PROFILE_KEY: "A"})
 
     def test_a_failed_config_write_halts_the_rotation(self):
         class Exploding:
