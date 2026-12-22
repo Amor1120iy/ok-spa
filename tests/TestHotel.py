@@ -1610,17 +1610,19 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(result.actions, 0)
         self.assertNotIn(("press", "f"), session.actions)
 
-    def test_approach_scans_with_turns_after_first_hold_until_the_start_prompt(self):
+    def test_approach_keeps_walking_after_first_hold_until_the_start_prompt(self):
         session = FakeSession()
 
         def reader(frame):
             downs = sum(1 for a in session.actions if a == ("down", "w"))
             if downs == 0:
                 return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
-            turns = sum(1 for a in session.actions if a[0] == "turn")
-            if turns >= 2:
-                return room_view(1, 3, "I", doors=(), prompt=False, start=True)
-            return room_view(1, 3, "I", doors=(), prompt=False)
+            if downs == 1:
+                # The floating label fades while the walk is still in
+                # progress.  The next action must keep holding W instead of
+                # turning away to scan for an hourglass prompt.
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            return room_view(1, 3, "I", doors=(), prompt=False, start=True)
 
         combat = Mock()
         combat.run.return_value = SimpleNamespace(
@@ -1637,11 +1639,10 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(result.message, "测试用战斗停止。")
         self.assertEqual(
             [a for a in session.actions if a[0] in ("down", "up")],
-            [("down", "w"), ("up", "w")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
         )
         self.assertEqual(
-            [a for a in session.actions if a[0] == "turn"],
-            [("turn", hotel_engine.SEEK_TURN), ("turn", hotel_engine.SEEK_TURN)],
+            [a for a in session.actions if a[0] == "turn"], [],
         )
         self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
@@ -1662,14 +1663,39 @@ class TestHotelEngine(unittest.TestCase):
             result = engine.run()
         self.assertFalse(result.ok)
         self.assertIn("接近战斗门后仍未出现开战提示", result.message)
-        # One walk plus many search turns: turns must not consume the action
-        # budget or the scan would be cut short.
-        self.assertEqual(result.actions, 1)
+        # The door label is gone, but the player is already approaching the
+        # chosen door: keep walking until the bounded approach timeout rather
+        # than turning away to search for an hourglass prompt.
+        self.assertGreaterEqual(result.actions, 2)
         self.assertEqual(session.saved, ["stop"])
-        turns = [a for a in session.actions if a[0] == "turn"]
-        self.assertTrue(turns)
-        self.assertEqual(set(turns), {("turn", hotel_engine.SEEK_TURN)})
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertEqual(
+            session.actions.count(("down", "w")), result.actions,
+        )
         self.assertNotIn(("press", "f"), session.actions)
+
+    def test_approaching_without_hint_keeps_walking_when_door_disappears(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                1, 3, "III", prompt=False, doors=(),
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        view = room_view(1, 3, "III", prompt=False, doors=())
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
 
     def test_approaching_battle_hint_keeps_walking_without_turning_to_hourglass(self):
         session = FakeSession()

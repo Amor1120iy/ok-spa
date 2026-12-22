@@ -689,22 +689,15 @@ class HotelEngine:
                 self._known_wait = True
                 return None
             if approaching:
-                if hourglass_hint:
-                    # Walking up to an elite/battle door changes the left hint
-                    # from "选择一扇门" to "开启战斗" before the F prompt is
-                    # readable.  The door is still in front of us: keep moving
-                    # toward it instead of turning away to hunt for the
-                    # hourglass, which would make the approach loop forever.
-                    return HotelAction("walk", "继续靠近战斗门", key="w")
-                # The player can walk slightly past the hourglass while the
-                # floating label fades.  Drop the stale badge coordinates and
-                # sweep for the F prompt instead of holding W until the
-                # timeout; if a door label comes back into view above, the
-                # normal alignment branch takes over again.
-                self._door_x = None
-                self._door_seen_at = None
-                self._door_turn_sample = None
-                return HotelAction("turn", "转向寻找沙漏", key=SEEK_TURN)
+                # The floating door label and the left-hand hint can both
+                # disappear while the player is still walking toward the
+                # hourglass.  Once a battle door has been chosen, keep moving
+                # in the aligned direction instead of turning away to hunt for
+                # a hint or a badge; turning here made the player circle in
+                # front of the first door without ever reaching the prompt.
+                # The approach timeout and the prompt/room checks in
+                # _hold_walk still bound this walk.
+                return HotelAction("walk", "继续靠近战斗门", key="w")
             # Use the full-width sweep for a blind search.  Turns do not
             # consume the action budget and there is no turn-count cap.
             return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
