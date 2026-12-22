@@ -441,5 +441,25 @@ class TestGoalValidation(unittest.TestCase):
         self.assertIsNone(training_goals.validation_error("other", 1))
 
 
+class TestGoalConfigEditors(unittest.TestCase):
+    def test_goal_text_settings_use_the_framework_multiline_editor(self):
+        from ok.core.config_schema import build_config_fields
+
+        class Task:
+            default_config = {}
+            config_type = {}
+            config_description = {}
+
+        task = Task()
+        training_goals.configure(task)
+        fields = {field["key"]: field for field in build_config_fields(
+            task.default_config, task.config_description, task.config_type,
+            task.default_config)}
+        self.assertEqual(fields[training_goals.TRAINING_GOALS]["kind"], "multiline")
+        self.assertEqual(fields[training_goals.TRAINING_INVENTORY]["kind"], "multiline")
+        self.assertEqual(fields[training_goals.TRAINING_GOAL_MODE]["kind"], "boolean")
+        self.assertEqual(fields[training_goals.TRAINING_WEEKLY_REMAINING]["kind"], "text")
+
+
 if __name__ == "__main__":
     unittest.main()

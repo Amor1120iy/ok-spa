@@ -3,6 +3,10 @@
 import csv
 import io
 import json
+import os
+import subprocess
+import sys
+import textwrap
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -368,6 +372,49 @@ class TaskIntegrationTest(unittest.TestCase):
             self.assertTrue(callable(getattr(task, "run_scope", None)))
             self.assertTrue(callable(getattr(task, "run_mode", None)))
         self.assertIsInstance(AutoTrainingTask.run, object)
+
+
+class RunStatsPageTest(unittest.TestCase):
+    def test_page_builds_and_refreshes_offscreen(self):
+        # The page is a custom tab created at app startup; constructing it used
+        # to pass the action bar as the Button icon and crash the main window.
+        # Run Qt in a child process: ok-script's theme singleton cannot be
+        # rebuilt in-process after the QApplication is destroyed.
+        script = textwrap.dedent("""\
+            import tempfile
+            from pathlib import Path
+            from PySide6.QtWidgets import QApplication
+            from src import run_stats
+            from src.run_stats_page import RunStatsPage
+
+            app = QApplication([])
+            store = run_stats.RunStatsStore(Path(tempfile.mkdtemp()))
+            page = RunStatsPage(store=store)
+            try:
+                assert page.refresh_button.parent() is page.status.parent()
+                assert page.refresh_button.text(), 'refresh button has no text'
+                assert page.export_button.text(), 'export button has no text'
+                page.refresh()
+                assert page.table.rowCount() == 0, page.table.rowCount()
+                assert page.status.text(), 'status stays empty'
+                record = run_stats.RunRecord(task="Auto Training", scope="A/B",
+                                             started_ts=1.0)
+                assert store.append(record.payload(run_stats.RESULT_COMPLETED, ended_ts=2.0))
+                page.refresh()
+                assert page.table.rowCount() == 1, page.table.rowCount()
+                assert page.table.item(0, 0).text() == "Auto Training"
+            finally:
+                page.deleteLater()
+                app.processEvents()
+        """)
+        env = os.environ.copy()
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

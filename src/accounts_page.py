@@ -48,6 +48,12 @@ class AccountsPage(CustomTab):
 
     # -- layout --------------------------------------------------------------
     def _build_ui(self) -> None:
+        # CustomTab only provides ``view``/``vBoxLayout``; the page's widgets
+        # live in its own content widget (same layout as the other custom tabs).
+        self.content = QWidget(self.view)
+        self.content.setObjectName("accountsContent")
+        self.content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.vBoxLayout.addWidget(self.content, 1)
         root = QVBoxLayout(self.content)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
