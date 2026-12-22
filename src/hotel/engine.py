@@ -621,12 +621,17 @@ class HotelEngine:
                 if boss is not None:
                     return boss
                 return HotelAction("walk_final", "靠近最终目标", key="w")
+            approaching = (
+                self._approach_started_at is not None
+                and self._approach_room == room
+            )
             # Later rooms ask the player to interact with the hourglass before
             # the door-selection prompt returns.  Entering while the camera is
             # still turning can leave the hourglass off-screen, so rotate until
             # the F prompt is visible instead of waiting for a door label.
             hint = view.text(vision.ROOM_START_HINT, scale=view.text_scale)
-            if "开启战斗" in hint and "选择一扇门" not in hint:
+            hourglass_hint = "开启战斗" in hint and "选择一扇门" not in hint
+            if hourglass_hint and not approaching:
                 if self._hourglass_room != room:
                     self._hourglass_room = room
                     self._hourglass_since = now
@@ -645,10 +650,6 @@ class HotelEngine:
                         "进入房间后一直未找到沙漏的开启战斗提示，已停止并保留当前画面。",
                     )
                 return HotelAction("turn", "转向寻找沙漏", key=SEEK_TURN)
-            approaching = (
-                self._approach_started_at is not None
-                and self._approach_room == room
-            )
             if (approaching
                     and now - self._approach_started_at >= APPROACH_TIMEOUT_SECONDS):
                 return HotelAction(
@@ -688,6 +689,13 @@ class HotelEngine:
                 self._known_wait = True
                 return None
             if approaching:
+                if hourglass_hint:
+                    # Walking up to an elite/battle door changes the left hint
+                    # from "选择一扇门" to "开启战斗" before the F prompt is
+                    # readable.  The door is still in front of us: keep moving
+                    # toward it instead of turning away to hunt for the
+                    # hourglass, which would make the approach loop forever.
+                    return HotelAction("walk", "继续靠近战斗门", key="w")
                 # The player can walk slightly past the hourglass while the
                 # floating label fades.  Drop the stale badge coordinates and
                 # sweep for the F prompt instead of holding W until the

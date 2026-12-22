@@ -1671,6 +1671,81 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(set(turns), {("turn", hotel_engine.SEEK_TURN)})
         self.assertNotIn(("press", "f"), session.actions)
 
+    def test_approaching_battle_hint_keeps_walking_without_turning_to_hourglass(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                4, 12, "III", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (4, 12)
+        engine.rooms = [(4, 12)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (4, 12)
+        view = room_view(4, 12, "III", prompt=False, boss_hint=True)
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+
+    def test_walk_to_elite_door_keeps_approaching_after_hint_switches_to_battle(self):
+        session = FakeSession()
+        hold_start = {}
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            ups = sum(1 for a in session.actions if a == ("up", "w"))
+            if downs == 0:
+                return room_view(4, 12, "III", doors=(vision.DOOR_AIM_X,))
+            if downs > ups:
+                hold_start.setdefault(downs, session.time)
+                if downs == 1 and session.time - hold_start[1] >= 2.0:
+                    # The door label drifts off-centre while walking and the
+                    # left hint switches to 「开启战斗」 before the F prompt
+                    # becomes readable.  The task must not turn away here.
+                    return room_view(
+                        4, 12, "III", prompt=False, boss_hint=True,
+                        doors=(1250,),
+                    )
+                if downs >= 2:
+                    return room_view(4, 12, "III", prompt=False, start=True)
+                return room_view(4, 12, "III", doors=(vision.DOOR_AIM_X,))
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns:
+                return room_view(4, 12, "III", prompt=False, start=True)
+            if downs == 1:
+                return room_view(
+                    4, 12, "III", prompt=False, boss_hint=True, doors=(),
+                )
+            return room_view(4, 12, "III", prompt=False, start=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, mode="III", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up", "press")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w"),
+             ("press", "f")],
+        )
+        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        combat.run.assert_called_once()
+
     def test_walk_saves_frame_when_special_page_appears(self):
         session = FakeSession()
         counter = {"n": 0}
