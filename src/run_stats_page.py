@@ -34,7 +34,7 @@ def _duration(value):
 
 def _amounts(amounts):
     if not amounts:
-        return ""
+        return UNKNOWN
     parts = []
     for name, amount in amounts.items():
         parts.append(f"{name}: {UNKNOWN}" if amount is None else f"{name}: {amount:g}")
