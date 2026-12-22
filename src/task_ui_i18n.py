@@ -183,6 +183,41 @@ def _format(fmt: str):
     return lambda match: fmt.format(**match.groupdict())
 
 
+# Profiles validate their own cycle settings and their import files, so those
+# sentences are assembled at runtime from a key, a task name or a range.
+_rule(
+    r"(?P<field>.+?) must be an integer between (?P<low>-?\d+) and (?P<high>-?\d+)\.",
+    lambda m: f"{_field_zh(m['field'])}必须是 {m['low']} 到 {m['high']} 之间的整数。",
+)
+_rule(
+    r"The profile file names an unknown task: (?P<task>[^.]*)\.",
+    lambda m: f"方案文件包含未知任务：{m['task']}。",
+)
+_rule(
+    r"The settings for (?P<task>[^.]*) have an invalid shape\.",
+    lambda m: f"{m['task']} 的设置格式无效。",
+)
+_rule(
+    r"(?P<task>[^.:]+) carries a setting that cannot be imported: (?P<key>[^.]*)\.",
+    lambda m: f"{m['task']} 包含不允许导入的设置：{m['key']}。",
+)
+_rule(
+    r"The (?P<key>[^.]*) setting of (?P<task>[^.]*) has the wrong type or content\.",
+    lambda m: f"{m['task']} 的设置 {_field_zh(m['key'])}类型或内容无效。",
+)
+_rule(
+    r"The (?P<key>[^.]*) setting of (?P<task>[^.]*) is invalid: (?P<problem>.*)\.",
+    lambda m: f"{m['task']} 的 {_field_zh(m['key'])}无效：{m['problem']}。",
+)
+_rule(
+    r"These imported settings were refused by the task: (?P<keys>.*)\.",
+    lambda m: f"以下导入设置被任务拒绝：{m['keys']}。",
+)
+_rule(
+    r"The profile resource ledger cannot be read or is corrupt \((?P<error>[^)]*)\)\.",
+    lambda m: f"方案资源账本无法读取或已损坏（{m['error']}）。",
+)
+
 # Config validators produce field names and ranges dynamically.  Complete
 # catalog sentences take precedence, so these cover newly added or changed
 # options without duplicating each static translation here.
