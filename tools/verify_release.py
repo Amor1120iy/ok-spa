@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -127,6 +128,73 @@ def _check_file_entry(dist, entry, label, result, expected_version=None):
     return path, size
 
 
+LAUNCHER_MEMBER = "pyappify-launcher.exe"
+
+
+def launcher_manifest_problem(data):
+    """Return why a Windows application manifest is unacceptable, or None."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        return f"manifest XML is not parseable ({exc})"
+    levels = [node for node in root.iter()
+              if node.tag.rsplit("}", 1)[-1] == "requestedExecutionLevel"]
+    if not levels:
+        return "manifest has no requestedExecutionLevel"
+    level = levels[0]
+    requested = level.get("level")
+    if requested != "requireAdministrator":
+        return f"requestedExecutionLevel is {requested!r}, expected 'requireAdministrator'"
+    if (level.get("uiAccess") or "false").strip().lower() != "false":
+        return "requestedExecutionLevel uiAccess must be false"
+    return None
+
+
+def verify_launcher_manifest(data):
+    """Read the native launcher's manifest resource without executing it."""
+    if sys.platform != "win32":
+        raise ValueError("launcher manifest check requires Windows")
+    import ctypes
+    from ctypes import wintypes
+    from tempfile import TemporaryDirectory
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.LoadLibraryExW.argtypes = (wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD)
+    kernel32.LoadLibraryExW.restype = wintypes.HMODULE
+    kernel32.FindResourceW.argtypes = (wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p)
+    kernel32.FindResourceW.restype = ctypes.c_void_p
+    kernel32.LoadResource.argtypes = (wintypes.HMODULE, ctypes.c_void_p)
+    kernel32.LoadResource.restype = ctypes.c_void_p
+    kernel32.LockResource.argtypes = (ctypes.c_void_p,)
+    kernel32.LockResource.restype = ctypes.c_void_p
+    kernel32.SizeofResource.argtypes = (wintypes.HMODULE, ctypes.c_void_p)
+    kernel32.SizeofResource.restype = wintypes.DWORD
+    kernel32.FreeLibrary.argtypes = (wintypes.HMODULE,)
+    kernel32.FreeLibrary.restype = wintypes.BOOL
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "verify-launcher.exe"
+        path.write_bytes(data)
+        handle = kernel32.LoadLibraryExW(str(path), None, 2)  # LOAD_LIBRARY_AS_DATAFILE
+        if not handle:
+            raise ValueError("cannot read the launcher executable as a data file")
+        try:
+            resource = kernel32.FindResourceW(handle, 1, 24)  # RT_MANIFEST
+            if not resource:
+                raise ValueError("launcher has no manifest resource")
+            size = kernel32.SizeofResource(handle, resource)
+            pointer = kernel32.LockResource(kernel32.LoadResource(handle, resource))
+            if not pointer or not size:
+                raise ValueError("launcher manifest resource is empty")
+            manifest = ctypes.string_at(pointer, size)
+        finally:
+            kernel32.FreeLibrary(handle)
+    problem = launcher_manifest_problem(manifest)
+    if problem:
+        raise ValueError(problem)
+    return True
+
+
 def _verify_full_archive(archive, index_version, result):
     try:
         with zipfile.ZipFile(archive) as package:
@@ -181,6 +249,17 @@ def _verify_full_archive(archive, index_version, result):
                         f"full package: {rel!r} is {len(data)} bytes but the manifest says {size}")
                 if sha is not None and sha256_bytes(data).lower() != sha.lower():
                     result.problems.append(f"full package: {rel!r} size/sha256 does not match its content")
+                if rel == LAUNCHER_MEMBER:
+                    if sys.platform == "win32":
+                        try:
+                            verify_launcher_manifest(data)
+                            result.summary.append(
+                                "full package: launcher manifest requires administrator and disables uiAccess")
+                        except ValueError as exc:
+                            result.problems.append(f"full package: launcher manifest: {exc}")
+                    else:
+                        result.warnings.append(
+                            "full package: launcher manifest check skipped on non-Windows")
             for name in names:
                 if not name.startswith(prefix) or name == manifest_name:
                     continue

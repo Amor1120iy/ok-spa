@@ -84,7 +84,7 @@ At startup, before ok-script initializes, ok-spa checks screen-capture support. 
 .\.venv\Scripts\python.exe -m mkdocs build --strict
 ```
 
-`tools/check.py` runs these checks together. Tests must run offline:
+`tools/check.py` runs these checks together. The GitHub Actions `Tests` workflow runs the same three checks on pushes and pull requests touching relevant paths (with concurrency cancellation and a 25-minute timeout), and the `Build` workflow also runs the i18n and strict documentation checks before packaging. On Windows, the release verifier `tools/verify_release.py` also reads the UAC manifest of `pyappify-launcher.exe` inside the full package and requires `requireAdministrator` with `uiAccess=false`, parsing the resource read-only without executing the EXE. Tests must run offline:
 
 - Use `TaskTestCase` with real screenshots from `tests/images/`; replace input, frame sources, OCR, and waits with mocks or fakes.
 - Never send real game keyboard or mouse input from a unit test, and do not depend on a running game.

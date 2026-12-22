@@ -356,6 +356,35 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("[FAIL] full package: ok-spa-win32-Global-full.zip is missing", stdout.getvalue())
 
+    def test_launcher_manifest_parser_requires_admin_and_no_ui_access(self):
+        good = (
+            b'<assembly xmlns="urn:schemas-microsoft-com:asm.v1">'
+            b'<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security>'
+            b'<requestedPrivileges><requestedExecutionLevel level="requireAdministrator" '
+            b'uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>'
+        )
+        self.assertIsNone(vr.launcher_manifest_problem(good))
+        self.assertIn("requireAdministrator",
+                      vr.launcher_manifest_problem(good.replace(b"requireAdministrator", b"asInvoker")))
+        self.assertIn("uiAccess",
+                      vr.launcher_manifest_problem(good.replace(b'uiAccess="false"', b'uiAccess="true"')))
+        self.assertIn("requestedExecutionLevel",
+                      vr.launcher_manifest_problem(b"<assembly/>"))
+        self.assertIn("parseable", vr.launcher_manifest_problem(b"<broken"))
+
+    @unittest.skipUnless(sys.platform == "win32", "launcher manifest check runs on Windows")
+    def test_launcher_manifest_failure_is_reported_for_full_package(self):
+        from unittest.mock import patch
+        self.fx.files[vr.LAUNCHER_MEMBER] = b"MZ fake launcher"
+        self.fx.manifest = manifest_bytes(VERSION, self.fx.files)
+        members = {PREFIX + rel: data for rel, data in self.fx.files.items()}
+        members[PREFIX + "pyappify-package.json"] = self.fx.manifest
+        self.fx.rebuild_full(members=members)
+        with patch.object(vr, "verify_launcher_manifest",
+                          side_effect=ValueError("requestedExecutionLevel is 'asInvoker'")):
+            result = self.fx.verify()
+        self.assertProblem(result, "launcher manifest: requestedExecutionLevel is 'asInvoker'")
+
     def test_path_helpers(self):
         self.assertIsNone(vr.relative_path_problem("src/app.py"))
         self.assertIsNotNone(vr.relative_path_problem("..\\x"))

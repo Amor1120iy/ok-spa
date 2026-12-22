@@ -9,6 +9,32 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def pinned_action(value):
+    """Return (action, revision) for a workflow `uses:` value.
+
+    A revision is either a readable tag (`v2`) or a 40/64 character commit SHA
+    whose tag the workflow records in a trailing comment.
+    """
+    action, _, revision = value.partition("@")
+    return action.strip(), revision.strip()
+
+
+def action_uses(workflow_text, action):
+    """Every `uses:` entry for one action, with its original workflow line."""
+    lines = []
+    for raw in workflow_text.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            continue
+        if not line.startswith("uses:"):
+            continue
+        value = line[len("uses:"):].split(" #", 1)[0].strip()
+        found, revision = pinned_action(value)
+        if found == action:
+            lines.append((revision, raw))
+    return lines
+
+
 class TestReleasePackaging(unittest.TestCase):
     def test_profiles_use_the_release_git_repository(self):
         config = yaml.safe_load((ROOT / "pyappify.yml").read_text(encoding="utf-8"))
@@ -82,8 +108,15 @@ class TestReleasePackaging(unittest.TestCase):
             Loader=yaml.BaseLoader,
         )
         steps = workflow["jobs"]["build"]["steps"]
+        raw_workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+        release_uses = action_uses(raw_workflow, "softprops/action-gh-release")
+        self.assertEqual(len(release_uses), 1, release_uses)
+        revision, raw_line = release_uses[0]
+        if revision != "v2":
+            self.assertRegex(revision, r"^[0-9a-f]{40}$")
+            self.assertIn("# v2", raw_line)
         release_index = next(
-            i for i, step in enumerate(steps) if step.get("uses") == "softprops/action-gh-release@v2"
+            i for i, step in enumerate(steps) if step.get("uses") == "softprops/action-gh-release@" + revision
         )
         trigger_index = next(
             i for i, step in enumerate(steps) if step.get("name") == "Trigger MirrorChyanUploading"
