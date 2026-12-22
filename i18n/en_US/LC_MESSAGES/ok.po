@@ -1919,3 +1919,54 @@ msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee la
 
 msgid "Invalid profile option."
 msgstr "Invalid profile option."
+
+msgid "Use supported task names only, without duplicates."
+msgstr "Use supported task names only, without duplicates."
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "Coffee or Card Game must be the last step."
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "The saved progress cannot be read; check it by hand."
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "The saved progress is corrupt; check it by hand."
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "The saved progress conflicts with the plan; check it by hand."
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "The task order or settings changed; restore the original plan."
+
+msgid "The plan is already complete."
+msgstr "The plan is already complete."
+
+msgid "There is no saved progress to resume."
+msgstr "There is no saved progress to resume."
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "Check the previous step result first, then choose Confirm and Skip."
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "Skipped a step that needed a human check; nothing new was run."
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "Progress exists: resume instead of replaying finished steps."
+
+msgid "Choose Start or Resume."
+msgstr "Choose Start or Resume."
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "Check the pending charges, the connection and the open world, then retry."
+
+msgid "The plan is complete."
+msgstr "The plan is complete."
+
+msgid "Choose a profile and an action first."
+msgstr "Choose a profile and an action first."
+
+msgid "A"
+msgstr "A"
+
+msgid "B"
+msgstr "B"

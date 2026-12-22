@@ -1700,3 +1700,54 @@ msgstr "可填 estate、daily、training、redvine 或 coffee。卡牌或咖啡�
 
 msgid "Invalid profile option."
 msgstr "方案选项无效。"
+
+msgid "Use supported task names only, without duplicates."
+msgstr "请使用已支持的任务名，且不要重复。"
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "咖啡或红藤卡牌只能放在方案末尾。"
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "无法读取方案进度，请人工核对。"
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "方案进度已损坏，请人工核对。"
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "方案进度与当前方案不一致，请人工核对。"
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "任务顺序或设置已变化，请恢复原方案。"
+
+msgid "The plan is already complete."
+msgstr "方案已完成。"
+
+msgid "There is no saved progress to resume."
+msgstr "没有可恢复的进度。"
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "请先核对上一步的结果，再选择「确认并跳过」。"
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "已跳过需要人工核对的项目，未执行新任务。"
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "存在方案进度时请选择继续，不能重放已完成步骤。"
+
+msgid "Choose Start or Resume."
+msgstr "请选择「开始」或「继续」。"
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "请先核对扣费记录、连接和大世界画面，再重试。"
+
+msgid "The plan is complete."
+msgstr "方案已完成。"
+
+msgid "Choose a profile and an action first."
+msgstr "请先选择方案和操作。"
+
+msgid "A"
+msgstr "方案 A"
+
+msgid "B"
+msgstr "方案 B"

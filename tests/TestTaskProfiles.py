@@ -11,6 +11,52 @@ from src.tasks.AutoEstateTask import AutoEstateTask
 from src.tasks.TaskProfileTask import TaskProfileTask
 
 
+class _StopBeforeRun(RuntimeError):
+    pass
+
+
+class TestProfileStepForeground(TestCase):
+    """A step must be brought forward the way a one-time run is."""
+
+    def test_a_step_prepares_the_window_between_the_plan_and_the_child(self):
+        task = TaskProfileTask.__new__(TaskProfileTask)
+        task._executor = Mock()
+        task._executor.method = "wgc"
+        task._executor.onetime_tasks = []
+        task._enabled = True
+        task.config = {
+            "Selected Profile": "A",
+            "Plan A": "estate",
+            "Profile Action": "Start",
+        }
+        task.info_set = Mock()
+        task.info = {}
+        estate = AutoEstateTask(Mock(), None)
+        estate.running = False
+        estate.config = {"Read Only (No Claim)": True}
+        task._executor.onetime_tasks = [estate]
+
+        prepared = []
+
+        def stop(executor):
+            prepared.append(executor)
+            raise _StopBeforeRun
+
+        with patch("src.tasks.TaskProfileTask.prepare_foreground", stop), patch(
+            "src.tasks.TaskProfileTask.default_ledger"
+        ), patch("src.tasks.TaskProfileTask.TaskRewardsSession"), patch(
+            "src.tasks.TaskProfileTask.RewardsReader"
+        ), patch("src.tasks.TaskProfileTask.execute") as execute:
+            def fake_execute(path, profile, steps, settings, action, ready, run_step):
+                run_step(steps[0])
+                return "done"
+
+            execute.side_effect = fake_execute
+            with self.assertRaises(_StopBeforeRun):
+                task._run_plan()
+        self.assertEqual(prepared, [task._executor])
+
+
 class TestTaskProfiles(TestCase):
     def setUp(self):
         temp = TemporaryDirectory()

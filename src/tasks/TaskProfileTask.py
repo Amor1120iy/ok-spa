@@ -1,6 +1,7 @@
 """Run snapshots of the selected task settings on the existing executor thread."""
 from copy import deepcopy
 
+from src.compat.ok_script.task_runner import app_of, prepare_foreground
 from src.daily_rewards import TaskRewardsSession
 from src.daily_rewards_reader import RewardsReader, gray, normalize_frame
 from src.pending_charges import default_ledger
@@ -47,14 +48,14 @@ class TaskProfileTask(ForegroundGuard, MyBaseTask):
         profile = self.config.get("Selected Profile")
         action = self.config.get("Profile Action")
         if profile not in ("A", "B") or action not in ("Start", "Resume", "Confirm and Skip"):
-            raise ProfileError("请先选择方案和操作")
+            raise ProfileError("Choose a profile and an action first.")
         steps = parse_plan(self.config.get("Plan " + profile))
         registered = {type(task).__name__: task for task in self.executor.onetime_tasks}
         selected = {}
         for step in steps:
             task = registered.get(TASKS[step])
             if not task or task.enabled or task.running:
-                raise ProfileError(f"{step} 不可用或正在运行")
+                raise ProfileError(f"{step} is unavailable or already running.")
             selected[step] = task
         settings = {name: deepcopy(dict(task.config)) for name, task in selected.items()}
         ledger = default_ledger()
@@ -87,11 +88,17 @@ class TaskProfileTask(ForegroundGuard, MyBaseTask):
                 def enabled(self):
                     return parent.enabled and parent.executor.method is method
 
-            child = Step(self.executor, self._app)
+            child = Step(self.executor, app_of(self))
             child.config = deepcopy(settings[step])
             child.info = self.info
             self.info_set("Task Result", f"{profile} · {step}")
-            return child.enabled and child.run()
+            if not child.enabled:
+                return False
+            # A one-time run brings the window forward before its first frame
+            # (TaskExecutor._prepare_task_for_run); the step must do the same or
+            # a window lost between two steps makes ready() fail the plan.
+            prepare_foreground(self.executor)
+            return child.run()
 
         path = ledger.path.parent / f"profile-{profile}.json"
         return execute(path, profile, steps, settings, action, ready, run_step)

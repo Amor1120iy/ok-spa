@@ -17,9 +17,9 @@ class ProfileError(RuntimeError):
 def parse_plan(text):
     steps = tuple(part.strip() for part in str(text).split(","))
     if len(set(steps)) != len(steps) or any(step not in TASKS for step in steps):
-        raise ProfileError("请使用已支持的任务名，且不要重复")
+        raise ProfileError("Use supported task names only, without duplicates.")
     if any(step in ("coffee", "redvine") for step in steps[:-1]):
-        raise ProfileError("咖啡或卡牌只能放在方案末尾")
+        raise ProfileError("Coffee or Card Game must be the last step.")
     return steps
 
 
@@ -42,42 +42,42 @@ def execute(path: Path, profile, steps, settings, action, ready, run_step):
         try:
             old = json.loads(path.read_text("utf-8"))
         except (ValueError, OSError) as exc:
-            raise ProfileError("无法读取进度，请人工核对") from exc
+            raise ProfileError("The saved progress cannot be read; check it by hand.") from exc
         if (not isinstance(old, dict) or type(old.get("pending")) is not bool
                 or type(old.get("next")) is not int or old["next"] < 0
                 or type(old.get("done")) is not bool or not isinstance(old.get("plan"), str)):
-            raise ProfileError("进度损坏，请人工核对")
+            raise ProfileError("The saved progress is corrupt; check it by hand.")
         if old["done"] and old["pending"]:
-            raise ProfileError("进度冲突，请人工核对")
+            raise ProfileError("The saved progress conflicts with the plan; check it by hand.")
         if not old["done"]:
             unfinished = True
             if old["plan"] != signature or old["next"] >= len(steps):
-                raise ProfileError("任务顺序或设置已变化，请恢复原方案")
+                raise ProfileError("The task order or settings changed; restore the original plan.")
             state = old
         elif action != "Start":
-            raise ProfileError("方案已完成")
+            raise ProfileError("The plan is already complete.")
     elif action != "Start":
-        raise ProfileError("没有可恢复的进度")
+        raise ProfileError("There is no saved progress to resume.")
 
     if state["pending"]:
         if action != "Confirm and Skip":
-            raise ProfileError("请核对上一步结果，再选择确认并跳过")
+            raise ProfileError("Check the previous step result first, then choose Confirm and Skip.")
         state["next"] += 1
         state.update(pending=False, done=state["next"] == len(steps))
         save(path, state)
-        return "已跳过人工核对的步骤，未执行新任务"
+        return "Skipped a step that needed a human check; nothing new was run."
     if action == "Confirm and Skip" or (action == "Start" and unfinished):
-        raise ProfileError("存在进度时请选择继续，不能重放已完成步骤")
+        raise ProfileError("Progress exists: resume instead of replaying finished steps.")
     if action not in ("Start", "Resume"):
-        raise ProfileError("请选择开始或继续")
+        raise ProfileError("Choose Start or Resume.")
     for index in range(state["next"], len(steps)):
         step = steps[index]
         if not ready():
-            raise ProfileError("请核对待核记录、连接和大世界画面后重试")
+            raise ProfileError("Check the pending charges, the connection and the open world, then retry.")
         state.update(pending=True, done=False)
         save(path, state)
         if run_step(step) is not True:
-            raise ProfileError(f"{step} 未确认完成，已暂停，请核对后再操作")
+            raise ProfileError(f"{step} was not confirmed finished; paused for you to check it.")
         state.update(next=index + 1, pending=False, done=index + 1 == len(steps))
         save(path, state)
-    return "方案已完成"
+    return "The plan is complete."
