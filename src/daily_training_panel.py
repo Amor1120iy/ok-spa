@@ -32,8 +32,9 @@ _FIELD_HELP = {
         "Training dungeon category.",
     ),
     "trainingDungeon": (
-        "当前分类中要挑战的具体副本。",
-        "Dungeon to clear in the selected category.",
+        "当前分类中要挑战的具体副本。选择「跟随培养目标刷取」时，这里改为选择培养目标页上的材料分类。",
+        "Dungeon to clear in the selected category. With 跟随培养目标刷取 selected, "
+        "this row picks the material category shown on the training-goal page instead.",
     ),
     "trainingMode": (
         "历练的结束方式：刷到体力不足，或完成固定轮数。",
@@ -109,6 +110,14 @@ _FIELD_HELP = {
     ),
 }
 
+_GOAL_MATERIAL_HELP = (
+    "选择培养目标页上要刷取的材料分类（通用材料、阅历材料或手法钻研材料）。"
+    "任务会读取该分类下消耗体力的副本并自动排除不消耗体力的任务。",
+    "Material category to farm on the training-goal page (通用材料, 阅历材料 or "
+    "手法钻研材料). The task reads the stamina-consuming dungeon under that category "
+    "and excludes tasks that cost no stamina.",
+)
+
 
 def _sync_enabled(widget, enabled: bool) -> None:
     enabled = bool(enabled)
@@ -156,6 +165,8 @@ class DailyTrainingOptions(QWidget):
         )
         self._help_tips: list[tuple[HelpCue, str]] = []
         self._row_titles: dict[QWidget, QWidget] = {}
+        self._cues: dict[QWidget, HelpCue] = {}
+        self._row_labels: dict[QWidget, QLabel] = {}
 
         self.category_combo = ComboBox(parent=self)
         self.category_combo.setObjectName("trainingDungeonCategory")
@@ -385,10 +396,15 @@ class DailyTrainingOptions(QWidget):
         title_line.addStretch(1)
         form.addRow(title_row, widget)
         self._row_titles[widget] = title_row
+        self._cues[widget] = cue
+        self._row_labels[widget] = label
         self._help_tips.append((cue, tip))
 
     def _sync_help_tips(self) -> None:
+        follow = self.category_combo.currentText() == training_options.FOLLOW_GOAL
         for cue, field_tip in self._help_tips:
+            if follow and cue is self._cues.get(self.dungeon_combo):
+                field_tip = _tr(*_GOAL_MATERIAL_HELP)
             tip = merge_help(field_tip, self._lock_reason)
             cue.setToolTip(tip)
             cue.setAccessibleName(tip)
@@ -421,9 +437,17 @@ class DailyTrainingOptions(QWidget):
             if self.category_combo.currentIndex() != category_index:
                 self.category_combo.setCurrentIndex(category_index)
 
+            follow = category == training_options.FOLLOW_GOAL
             supported = category in training_options.SUPPORTED_CATEGORIES
-            dungeons = ((training_options.CHOOSE, *training_options.dungeons_in(category))
-                        if supported else (training_options.CHOOSE,))
+            if follow:
+                dungeons = (training_options.GOAL_CHOOSE, *training_options.GOAL_MATERIALS)
+                field_key = training_options.FOLLOW_GOAL
+                placeholder = training_options.GOAL_CHOOSE
+            else:
+                dungeons = ((training_options.CHOOSE, *training_options.dungeons_in(category))
+                            if supported else (training_options.CHOOSE,))
+                field_key = category
+                placeholder = training_options.CHOOSE
             desired_dungeons = list(dungeons)
             current_dungeons = [
                 self.dungeon_combo.itemText(index)
@@ -434,7 +458,8 @@ class DailyTrainingOptions(QWidget):
             if current_dungeons != desired_dungeons:
                 self.dungeon_combo.clear()
                 self.dungeon_combo.addItems(desired_dungeons)
-            selected_dungeon = config.get(category, training_options.CHOOSE) if supported else training_options.CHOOSE
+            selected_dungeon = (config.get(field_key, placeholder)
+                                if follow or supported else placeholder)
             dungeon_index = self.dungeon_combo.findText(str(selected_dungeon))
             dungeon_index = max(0, dungeon_index)
             if self.dungeon_combo.currentIndex() != dungeon_index:
@@ -494,7 +519,7 @@ class DailyTrainingOptions(QWidget):
 
             manual = self._editing and not queue_enabled and not goal_mode
             _sync_enabled(self.category_combo, manual)
-            _sync_enabled(self.dungeon_combo, manual and supported)
+            _sync_enabled(self.dungeon_combo, manual and (follow or supported))
             _sync_enabled(self.mode_combo, manual)
             fixed = mode == training_options.TRAINING_MODE_FIXED
             _sync_visible(self.runs_input, fixed)
@@ -506,6 +531,12 @@ class DailyTrainingOptions(QWidget):
             _sync_enabled(self.queue_checkbox, self._editing and not goal_mode)
             _sync_enabled(self.queue_button, self._editing and not goal_mode)
             self.note.setText(self._note_text)
+            if follow:
+                self._row_labels[self.dungeon_combo].setText(_tr("培养目标分类", "Goal material"))
+                self.dungeon_combo.setAccessibleName(_tr("培养目标分类", "Goal material"))
+            else:
+                self._row_labels[self.dungeon_combo].setText(_tr("具体副本", "Dungeon"))
+                self.dungeon_combo.setAccessibleName(_tr("具体副本", "Training dungeon"))
             self._sync_help_tips()
         finally:
             self._loading = False
@@ -528,6 +559,8 @@ class DailyTrainingOptions(QWidget):
         category = self.category_combo.currentText()
         if category in training_options.SUPPORTED_CATEGORIES:
             self._commit(category, str(self.dungeon_combo.currentText()))
+        elif category == training_options.FOLLOW_GOAL:
+            self._commit(training_options.FOLLOW_GOAL, str(self.dungeon_combo.currentText()))
 
     def _on_mode_changed(self, _index: int) -> None:
         value = self.mode_combo.currentData()

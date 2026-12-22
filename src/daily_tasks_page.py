@@ -63,6 +63,7 @@ def _default_display_config() -> dict:
     })
     config.update(training_options.TRAINING_DEFAULTS)
     config.update(training_queue.TRAINING_QUEUE_DEFAULTS)
+    config[training_options.FOLLOW_GOAL] = training_options.GOAL_CHOOSE
     config.update(training_goals.TRAINING_GOAL_DEFAULTS)
     for category in training_options.SUPPORTED_CATEGORIES:
         config[category] = training_options.CHOOSE
@@ -334,7 +335,7 @@ class DailyTasksPage(CustomTab):
                 return not training_queue.read(config)
             except training_queue.QueueError:
                 return True
-        return training_options.selected(config) is None
+        return training_options.selection(config) is None
 
     def _selected_step(self, task=None):
         task = self._task if task is None else task

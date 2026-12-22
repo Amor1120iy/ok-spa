@@ -269,18 +269,21 @@ def _vine_step(frame, hit):
     if not hud:
         return None
 
-    marker = _vine_marker(hit)
-    if not marker:
-        return None
-    key = hit("vine_nav_key", 911, 527, 989, 604, threshold=.80)
-    prompt = hit("vine_nav_prompt", 992, 521, 1186, 611, threshold=.85)
-    if key or prompt:
-        if (key and prompt and abs(key[1] - prompt[1]) <= 5
-                and 122 <= prompt[0] - key[0] <= 143
-                and (frame[544:587, 1012:1147, :3].min(axis=2) > 175).sum() >= 200):
+    # The prompt is anchored to the table's projection, so camera angle can move
+    # it well away from the centre calibration. Locate the text first, then
+    # validate the key and its bright glyphs relative to that actual position.
+    prompt = hit("vine_nav_prompt", 0, 0, 1920, 1080, threshold=.85)
+    if prompt:
+        x, y = prompt
+        key = hit("vine_nav_key", x - 190, y - 55, x - 80, y + 55, threshold=.80)
+        top, left = max(0, y - 21), max(0, x - 68)
+        if (key and abs(key[1] - y) <= 5
+                and 122 <= x - key[0] <= 143
+                and (frame[top:top + 43, left:left + 135, :3].min(axis=2) > 175).sum() >= 200):
             return "interact", "f"
         return None
-    if marker[1] >= 202:
+    marker = _vine_marker(hit)
+    if marker and marker[1] >= 202:
         return "approach", "w"
     return None
 

@@ -92,6 +92,53 @@ class TestActivityObserve(unittest.TestCase):
     def frame(self):
         return np.zeros((1080, 1920, 3), dtype=np.uint8)
 
+    def paste_template(self, frame, templates, name, center):
+        patch = templates[name]
+        height, width = patch.shape[:2]
+        left = round(center[0] - width / 2)
+        top = round(center[1] - height / 2)
+        frame[top:top + height, left:left + width] = patch
+        return round(left + width / 2), round(top + height / 2)
+
+    def vine_scene(self, key_center=(800, 575), prompt_center=(938, 575), marker=True):
+        frame = self.frame()
+        templates = activity_nav.load_templates()
+        centers = {"hud_h": self.paste_template(frame, templates, "hud_h", (335, 50))}
+        if marker:
+            centers["vine_nav_cards"] = self.paste_template(
+                frame, templates, "vine_nav_cards", (900, 130))
+            centers["vine_nav_title"] = self.paste_template(
+                frame, templates, "vine_nav_title", (900, 180))
+        centers["vine_nav_key"] = self.paste_template(
+            frame, templates, "vine_nav_key", key_center)
+        centers["vine_nav_prompt"] = self.paste_template(
+            frame, templates, "vine_nav_prompt", prompt_center)
+        return frame, centers
+
+    def test_vine_interact_follows_prompt_shifted_left_by_camera(self):
+        frame, centers = self.vine_scene()
+        # Issue #37: both prompts sit left of the old fixed key/prompt boxes.
+        self.assertLess(centers["vine_nav_key"][0], 911)
+        self.assertLess(centers["vine_nav_prompt"][0], 992)
+        hit = activity_nav.make_hit(frame)
+        self.assertEqual(
+            activity_nav.observe("vine", frame, hit, local_only=True),
+            ("interact", "f"),
+        )
+
+    def test_vine_interact_does_not_require_navigation_marker(self):
+        frame, _ = self.vine_scene(marker=False)
+        hit = activity_nav.make_hit(frame)
+        self.assertEqual(
+            activity_nav.observe("vine", frame, hit, local_only=True),
+            ("interact", "f"),
+        )
+
+    def test_vine_interact_rejects_misaligned_key_at_shifted_prompt(self):
+        frame, _ = self.vine_scene(key_center=(820, 575))
+        hit = activity_nav.make_hit(frame)
+        self.assertIsNone(activity_nav.observe("vine", frame, hit, local_only=True))
+
     def test_coffee_ready_requires_key_and_prompt_alignment(self):
         frame = self.frame()
         frame[544:587, 1012:1147] = 220

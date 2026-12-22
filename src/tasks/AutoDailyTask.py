@@ -405,19 +405,22 @@ class AutoDailyTask(AutoEstateTask):
                 combat_timeout=combat_timeout, reserve=reserve,
             )
         else:
-            dungeon = training_options.selected(self.config)
-            if dungeon is None:
+            selection = training_options.selection(self.config)
+            if selection is None:
                 return TrainingReport(
                     outcome="not_applicable", mode=mode,
                     reason=("Choose a training dungeon category and a dungeon before running; "
                             "no click was sent."),
                 ), None
+            kind, value = selection
+            dungeon, goal_material = (value, None) if kind == "dungeon" else (None, value)
             runner = TrainingRunner(
                 TaskRewardsSession(self), mode=mode,
                 limit_runs=int(self.config.get(
                     "Training Runs", training_options.TRAINING_DEFAULTS["Training Runs"])),
                 multiplier=multiplier, dungeon=dungeon,
                 combat_timeout=combat_timeout, reserve=reserve,
+                goal_material=goal_material,
             )
         report = runner.run()
         if report.outcome in ("not_applicable", "skipped"):

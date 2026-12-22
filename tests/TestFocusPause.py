@@ -73,6 +73,7 @@ class FakeExecutor:
         self.pause_calls = []
         self.start_calls = []
         self.sleep_calls = []
+        self.basic_options = {"Trigger Interval": 1}
         self.controller = None
         self.device_manager = SimpleNamespace(
             hwnd_window=SimpleNamespace(is_foreground=lambda: True)
@@ -104,6 +105,13 @@ class FakeExecutor:
     def next_frame(self, time_out=6):
         self.time.value += min(float(time_out), 0.1)
         return object()
+
+    def trigger_sleep(self):
+        if interval := self.basic_options.get("Trigger Interval", 1):
+            self.sleep(interval / 1000)
+
+    def next_task(self):
+        return None, False, False
 
 
 class PauseControllerTests(unittest.TestCase):

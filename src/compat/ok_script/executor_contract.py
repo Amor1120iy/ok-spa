@@ -12,6 +12,12 @@ ok-script 3.0.31 exposes no public way to:
   with ``types.MethodType`` and keeps its own ``_automation_clock`` /
   ``_automation_clock_hooks`` attributes (these two are project-added, not
   upstream fields).
+* keep the trigger scheduler responsive during a pause.  ok-script 3.0.31's
+  ``next_task`` calls ``trigger_sleep`` between polls, and ``trigger_sleep``
+  delegates to the framework ``sleep`` which blocks until unpause.  While
+  paused that strands the executor thread behind its job queue.  The same
+  clock adapter therefore also wraps ``trigger_sleep`` and ``next_task`` so
+  scheduler delays end on pause and no trigger task is started while paused.
 * stop only the enabled one-time tasks and stay manually paused.
   ``TaskExecutor.stop()`` sets ``exit_event`` and shuts the whole application
   down, and ``Task.unpause()`` calls ``executor.start()`` again.  The only
@@ -49,10 +55,13 @@ _EXECUTOR_ATTRIBUTES = (
     "onetime_tasks",
     "trigger_tasks",
     "debug_mode",
+    "basic_options",
 )
 _EXECUTOR_METHODS = (
     "sleep",
     "next_frame",
+    "trigger_sleep",
+    "next_task",
     "pause",
     "start",
     "blocked_by_pause",
@@ -109,6 +118,8 @@ def executor_contract_issues(executor):
     exit_event = getattr(executor, "exit_event", None)
     if exit_event is not None and not callable(getattr(exit_event, "is_set", None)):
         issues.append("executor.exit_event.is_set() is missing")
+    elif exit_event is not None and not callable(getattr(exit_event, "wait", None)):
+        issues.append("executor.exit_event.wait() is missing")
     current_task = getattr(executor, "current_task", None)
     if current_task is not None:
         issue = _attribute_issue(current_task, "executor.current_task", "paused")

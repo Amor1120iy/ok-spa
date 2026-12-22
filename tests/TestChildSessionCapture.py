@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import io
 import socket
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,7 +13,7 @@ from ok.device.DeviceManager import DeviceManager
 from ok.device.capture_methods import child_session, update
 from ok.device.capture_methods.child_session import ChildSessionCaptureMethod, ChildSessionWindow
 
-from src.child_session_capture import install_child_session_capture
+from src.child_session_capture import WINDOW_SNAPSHOT_STALE_AFTER, install_child_session_capture
 
 
 class TestChildSessionCapture(unittest.TestCase):
@@ -196,3 +197,74 @@ class TestChildSessionCapture(unittest.TestCase):
         self.assertIsNone(fresh.do_get_frame())
         new_socket.close.assert_called_once()
         self.control.close.assert_not_called()
+
+    def _snapshot_window(self):
+        """Create a patched window whose refresher publishes one window_info."""
+        reply = {"exists": True, "foreground": True, "width": 1920, "height": 1080}
+        control = Mock(project_dir="snapshot-project")
+        control.call.return_value = dict(reply)
+        window = ChildSessionWindow(control, self.exit_event)
+        self.addCleanup(window.stop)
+        deadline = time.monotonic() + 2
+        while window._ok_spa_info_snapshot is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertIsNotNone(window._ok_spa_info_snapshot, "refresher never published a window snapshot")
+        return window, control
+
+    def test_main_thread_window_state_comes_from_the_refresher_snapshot(self):
+        window, control = self._snapshot_window()
+        block = threading.Event()
+        main_thread_calls = []
+
+        def slow_call(cmd, *args, **kwargs):
+            if threading.current_thread() is threading.main_thread():
+                main_thread_calls.append(cmd)
+            block.wait(2)
+            return {"exists": False}
+
+        control.call.side_effect = slow_call
+        started = time.monotonic()
+        self.assertTrue(window.is_foreground())
+        self.assertTrue(window.exists)
+        self.assertEqual(window.width, 1920)
+        self.assertEqual(window.height, 1080)
+        self.assertLess(time.monotonic() - started, 1.0)
+        # The UI thread read the published snapshot and never asked the agent.
+        self.assertEqual(main_thread_calls, [])
+        self.assertTrue(window.is_foreground())
+
+    def test_stale_window_snapshot_is_treated_as_unknown(self):
+        window, control = self._snapshot_window()
+        window.stop()
+        window._ok_spa_window_refresh_thread.join(2)
+        self.assertFalse(window._ok_spa_window_refresh_thread.is_alive())
+        window._ok_spa_info_snapshot = (
+            {"exists": True, "foreground": True, "width": 1920, "height": 1080},
+            time.monotonic() - WINDOW_SNAPSHOT_STALE_AFTER - 1,
+        )
+        calls = control.call.call_count
+        self.assertFalse(window.is_foreground())
+        self.assertFalse(window.exists)
+        self.assertEqual(window.width, 0)
+        self.assertEqual(control.call.call_count, calls)
+
+    def test_explicit_refresh_still_asks_the_agent_synchronously(self):
+        window, control = self._snapshot_window()
+        window.stop()
+        window._ok_spa_window_refresh_thread.join(2)
+        fresh = {"exists": True, "foreground": False, "width": 1280, "height": 720}
+        control.call.return_value = fresh
+        self.assertEqual(window.info(refresh=True), fresh)
+        control.call.assert_called_with("window_info")
+        self.assertIs(window.info(), fresh)
+
+    def test_stop_ends_the_window_refresher(self):
+        window, control = self._snapshot_window()
+        thread = window._ok_spa_window_refresh_thread
+        self.assertTrue(thread.is_alive())
+        window.stop()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        calls = control.call.call_count
+        self.assertTrue(window.is_foreground())
+        self.assertEqual(control.call.call_count, calls)

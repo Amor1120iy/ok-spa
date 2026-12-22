@@ -1540,6 +1540,80 @@ class AdaptiveWaitTests(RunnerTestBase):
         self.assertIn("警告：出牌结果等待已超过60秒，继续低频观察（不会重复出牌）", self.s.texts())
         self.assertNotIn("异常", self.s.texts())
 
+    def test_exhausted_final_discard_without_readable_zero_confirms_once_after_normal_wait(self):
+        old_lines = [
+            L("回合5/14", 900, 150), L("出牌4", 1400, 250), L("弃牌1", 400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        common_new_lines = [
+            L("回合5/14", 900, 150), L("出牌4", 1400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+        for exhausted_label in (L("弃牌", 400, 250), None):
+            with self.subTest(exhausted_label=exhausted_label):
+                self.s = FakeSession(state_dir=self.tmp)
+                fake = self.s
+                r = self.new_runner(mode="pilot")
+                r.st.update(plays=4, disc=0)
+                new_lines = [dict(item) for item in common_new_lines]
+                if exhausted_label is not None:
+                    new_lines.insert(2, dict(exhausted_label))
+                # The local count is already zero after the final discard.
+                # OCR only drops the digit once the discard animation ends.
+                fake.ocr_handler = lambda frame: [
+                    dict(item) for item in (old_lines if fake.clock < 0.6 else new_lines)
+                ]
+
+                fake.click(*DISC_BTN, 0.2)
+                r._settle_action("discard")
+
+                self.assertEqual(len(fake.clicks), 1)
+                self.assertGreaterEqual(fake.clock, 0.2 + runner._DISCARD_SETTLE)
+                self.assertLess(fake.clock, 0.2 + runner._DISCARD_SETTLE + runner._ACTION_POLL)
+                self.assertEqual(r._next_lines, new_lines)
+                self.assertIn("弃牌次数已耗尽，最后一次弃牌按0次确认", fake.texts())
+                self.assertNotIn("仍在等待结果", fake.texts())
+                self.assertNotIn("警告", fake.texts())
+                self.assertNotIn("异常", fake.texts())
+
+    def test_missing_discard_counter_is_not_success_while_plays_remain_or_table_is_unconfirmed(self):
+        table_without_counter = [
+            L("回合5/14", 900, 150), L("出牌4", 1400, 250),
+            L("对方", 1700, 300), L("回合", 500, 150),
+        ]
+
+        class _StopWatching(Exception):
+            pass
+
+        for remaining, lines in (
+            (1, table_without_counter),
+            (0, [L("回合5/14", 900, 150), L("出牌4", 1400, 250)]),
+            (0, [L("回合5/14", 900, 150), L("出牌3", 1400, 250),
+                 L("对方", 1700, 300), L("回合", 500, 150)]),
+        ):
+            with self.subTest(remaining=remaining, lines=[item["t"] for item in lines]):
+                self.s = FakeSession(state_dir=self.tmp)
+                fake = self.s
+                r = self.new_runner(mode="pilot")
+                r.st.update(plays=4 if remaining == 0 else 3, disc=remaining)
+
+                def still_unconfirmed(frame):
+                    if fake.clock >= 65.0:
+                        raise _StopWatching
+                    return [dict(item) for item in lines]
+
+                fake.ocr_handler = still_unconfirmed
+                fake.click(*DISC_BTN, 0.2)
+                with self.assertRaises(_StopWatching):
+                    r._settle_action("discard")
+
+                self.assertEqual(len(fake.clicks), 1)
+                self.assertGreaterEqual(fake.clock, 65.0)
+                self.assertIsNone(r._next_lines)
+                self.assertNotIn("弃牌次数已耗尽", fake.texts())
+                self.assertIn("警告：弃牌结果等待已超过60秒", fake.texts())
+                self.assertNotIn("异常", fake.texts())
+
     def test_unconfirmed_play_is_not_retried_by_campaign_and_user_stop_still_works(self):
         r = self.new_runner(mode="campaign")
         r.st.update(plays=0, disc=2)

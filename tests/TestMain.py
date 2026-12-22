@@ -120,9 +120,14 @@ class TestOkSpaTasks(TaskTestCase):
         )
 
     def test_target_config(self):
-        # 辅助战斗和需要切换界面的鼠标点击依赖真实前台输入，不能再用
-        # PostMessage 作为全局默认交互方式。
-        self.assertEqual(config['windows']['interaction'], ['Pynput', 'PyDirect'])
+        # 辅助战斗和需要切换界面的鼠标点击依赖真实前台输入，默认仍是
+        # Pynput/PyDirect；第三项是按 Els 方案移植的光标同步后台点击
+        # （CursorSyncBackground），需要用户显式选择，不改变默认行为。
+        interactions = config['windows']['interaction']
+        self.assertEqual(interactions[:2], ['Pynput', 'PyDirect'])
+        self.assertEqual(
+            interactions[2].__name__, 'CursorSyncBackground'
+        )
         self.assertEqual(config['windows']['capture_method'][0], 'WGC')
         # 子会话后台运行（ok-script 内置 ChildSession）：存在该键界面才显示
         # 「Child Session」页并开放 ChildSession 连接方式；默认连接仍是宿主前台。

@@ -44,7 +44,8 @@ class TestTaskSettingsPanel(unittest.TestCase):
         from src import training_options
         self.assertEqual(
             public_keys,
-            visible_keys | set(training_options.SUPPORTED_CATEGORIES),
+            visible_keys | {training_options.FOLLOW_GOAL}
+            | set(training_options.SUPPORTED_CATEGORIES),
         )
         self.assertEqual(options.category_combo.count(), len(training_options.TRAINING_DUNGEON_CATEGORIES))
 
@@ -279,7 +280,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
 
             # AutoTrainingTask uses the exact same training control as Daily
             # Tasks, enabled for editing here and reloadable after Reset.
-            category = training_options.TRAINING_DUNGEON_CATEGORIES[1]
+            category = training_options.SUPPORTED_CATEGORIES[0]
             assert category in training_options.SUPPORTED_CATEGORIES
             dungeon = training_options.dungeons_in(category)[0]
             train_defaults = {
@@ -312,7 +313,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
             assert training_help == {
                 'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
-                'trainingDungeonHelp': '当前分类中要挑战的具体副本。',
+                'trainingDungeonHelp': '当前分类中要挑战的具体副本。选择「跟随培养目标刷取」时，这里改为选择培养目标页上的材料分类。',
                 'trainingModeHelp': '历练的结束方式：刷到体力不足，或完成固定轮数。',
                 'trainingRunsHelp': '固定轮数模式下要完成的历练轮数。',
                 'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',
@@ -381,7 +382,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
             }
             assert english_training == {
                 'trainingDungeonCategoryHelp': 'Training dungeon category.',
-                'trainingDungeonHelp': 'Dungeon to clear in the selected category.',
+                'trainingDungeonHelp': 'Dungeon to clear in the selected category. With 跟随培养目标刷取 selected, this row picks the material category shown on the training-goal page instead.',
                 'trainingModeHelp': 'How training ends: until stamina runs out or after a fixed number of runs.',
                 'trainingRunsHelp': 'Number of runs to complete in Fixed number of runs mode.',
                 'trainingMultiplierHelp': 'Reward claim multiplier: Auto, 1×, or 2×.',

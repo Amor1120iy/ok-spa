@@ -82,6 +82,26 @@ def is_background_interaction(interaction):
     return _is_backend(interaction, "post_message")
 
 
+def is_cursor_sync_interaction(interaction):
+    """Whether ``interaction`` is ok-spa's cursor-synchronised background backend.
+
+    It subclasses ok-script's ``PostMessageInteraction`` (so it is also a
+    background interaction) and adds a real-cursor move around the posted
+    click.  Training category tabs accept that click without raising the game
+    window; other experimental backends still do not.
+    """
+    if interaction is None:
+        return False
+    try:
+        from src.compat.ok_script.cursor_sync import CursorSyncBackground
+    except Exception:
+        return False
+    try:
+        return isinstance(interaction, CursorSyncBackground)
+    except Exception:
+        return False
+
+
 def is_child_session_interaction(interaction):
     """Whether ``interaction`` is the ChildSession backend.
 

@@ -23,6 +23,7 @@ from src.pending_charges import (PendingChargeError, PendingChargeLedger,
 from src.task_control import is_task_cancel, task_is_disabled
 from src.training_budget import TrainingBudget, TrainingBudgetError
 from src.training_flow import TrainingFlow, TrainingSkip, TrainingTargetUnavailable
+from src.training_options import GOAL_MATERIALS
 from src.training_reader import TRAINING_DUNGEON_OPTIONS, TrainingReader, TrainingReceipt
 
 
@@ -86,13 +87,23 @@ class TrainingRunner(DailyRewardsRunner):
 
     def __init__(self, session, *, mode="until_empty", limit_runs=3, multiplier="auto",
                  unit=30, reserve=0, dungeon=None, combat_timeout=270.0, poll=.20,
-                 stability_timeout=8.0, journal=None, skip_unavailable=False):
+                 stability_timeout=8.0, journal=None, skip_unavailable=False,
+                 goal_material=None):
         task = getattr(session, "task", None)
         if task is None:
             raise ValueError("TrainingRunner needs a session with a task for input and OCR")
-        if dungeon not in TRAINING_DUNGEON_OPTIONS:
+        if dungeon is None:
+            # 跟随培养目标刷取：具体副本在运行时从培养目标总览读取。
+            if goal_material not in GOAL_MATERIALS:
+                raise ValueError("Choose a supported training dungeon or training goal category first")
+        elif dungeon not in TRAINING_DUNGEON_OPTIONS:
             raise ValueError("Choose a supported training dungeon first")
         self.selected_dungeon = dungeon
+        self.goal_material = goal_material if dungeon is None else None
+        # Follow-goal mode may offer several stamina-consuming dungeons under
+        # the chosen material; they are resolved on entering the panel and
+        # rotated run by run.
+        self.goal_dungeons = []
         # Kept for backwards-compatible constructor calls; the real bill is
         # always read from the reward page and checked against the budget.
         del unit
@@ -109,6 +120,7 @@ class TrainingRunner(DailyRewardsRunner):
         self.flow = TrainingFlow(
             task, session, dungeon, self._check,
             combat_guard=self._combat_guard, clock=self._clock,
+            goal_material=self.goal_material,
         )
 
     def _combat_guard(self, *, owned_controls=()):
@@ -118,6 +130,18 @@ class TrainingRunner(DailyRewardsRunner):
     def _note(self, text):
         self.report.notes.append(text)
         self.session.log(text)
+
+    def _next_goal_target(self):
+        """Dungeon for the next planned run, rotating in page order."""
+        if not self.goal_dungeons:
+            return None
+        return self.goal_dungeons[self.budget.confirmed_runs % len(self.goal_dungeons)]
+
+    def _switch_goal_target(self, dungeon):
+        self.selected_dungeon = dungeon
+        self.flow.target = dungeon
+        self._note(
+            f"跟随培养目标「{self.goal_material}」：按顺序轮换到消耗体力的任务「{dungeon}」")
 
     def _release(self):
         try:
@@ -320,6 +344,8 @@ class TrainingRunner(DailyRewardsRunner):
             "reserve": self.budget.reserve,
             "confirmed_runs": self.report.confirmed_runs,
             "started_battles": self.report.started_battles,
+            "goal_material": self.goal_material,
+            "goal_dungeons": list(self.goal_dungeons),
         }
         context = getattr(self.flow, "diagnostic_context", None)
         if callable(context):
@@ -347,6 +373,14 @@ class TrainingRunner(DailyRewardsRunner):
                 raise RewardsError(block_reason, code="pending_review")
             self._check()
             list_view = self.flow.goto_list()
+            if self.goal_material:
+                self.selected_dungeon = self.flow.target
+                self.goal_dungeons = list(
+                    getattr(self.flow, "goal_dungeons", None) or [self.selected_dungeon])
+                self.report.dungeon = "、".join(self.goal_dungeons)
+                self._note(
+                    f"跟随培养目标「{self.goal_material}」：只刷取消耗体力的任务"
+                    f"「{self.report.dungeon}」(free/no-cost tasks are excluded)")
             baseline = list_view.energy
             retry_from = None
             in_panel = True
@@ -407,6 +441,9 @@ class TrainingRunner(DailyRewardsRunner):
                     self._note(
                         "Training · reserve enabled; re-reading stamina from the training "
                         "list instead of using the Retry button")
+                    next_dungeon = self._next_goal_target()
+                    if next_dungeon is not None and next_dungeon != self.selected_dungeon:
+                        self._switch_goal_target(next_dungeon)
                     list_view = self.flow.goto_list()
                     in_panel = True
                     baseline = list_view.energy
@@ -427,6 +464,18 @@ class TrainingRunner(DailyRewardsRunner):
                         f"cannot pay the next selected bill with {self.budget.reserve} reserved; "
                         "stopped before the next fight.",
                         code="training_budget")
+                next_dungeon = self._next_goal_target()
+                if next_dungeon is not None and next_dungeon != self.selected_dungeon:
+                    # 同一材料分类下有多个消耗体力的副本：结算页的「再来一次」
+                    # 只会重复当前副本，因此退出结算后按页面顺序换到下一个副本。
+                    self._exit_result(result)
+                    in_panel = False
+                    retry_from = None
+                    self._switch_goal_target(next_dungeon)
+                    list_view = self.flow.goto_list()
+                    in_panel = True
+                    baseline = list_view.energy
+                    continue
                 self._note("Training · using the result page's retry button for the next planned run")
                 retry_from = result
                 baseline = available_after
