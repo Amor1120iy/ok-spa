@@ -90,6 +90,10 @@ SHOP_BUY = (1580, 965, 1743, 1015)
 # Post-battle and settlement pages captured from the full-run recording.
 SETTLEMENT_INTERACTION = (900, 510, 1320, 605)
 MODAL_ABANDON = (550, 715, 690, 800)
+MODAL_SINGLE = (790, 715, 1140, 800)
+MODAL_DOUBLE = (1140, 715, 1480, 800)
+MODAL_SINGLE_POINT = (960, 761)
+MODAL_DOUBLE_POINT = (1303, 761)
 REWARD_POPUP_TITLE = (840, 170, 1080, 290)
 REWARD_CLOSE_HINT = (800, 950, 1120, 1025)
 REWARD_BLANK_POINT = (300, 800)
@@ -988,13 +992,29 @@ def reshape_action(view: FrameView) -> HotelAction | None:
     return HotelAction("press", RESHAPE_CONFIRM_LABEL, key="f")
 
 
-def lodging_bonus_action(view: FrameView) -> HotelAction | None:
-    """Decline the optional stamina-for-reward offer and nothing else."""
+def lodging_bonus_action(
+    view: FrameView, reward: str = "decline",
+) -> HotelAction | None:
+    """Choose the configured final lodging reward, or decline it."""
     if view.text(MODAL_TITLE, scale=view.text_scale) != "住宿激励":
         return None
-    if "放弃" not in view.text(MODAL_ABANDON, scale=view.text_scale):
-        return None
-    return HotelAction("click", "住宿激励：放弃（不消耗精力）", (615, 755))
+    if reward == "decline":
+        if "放弃" not in view.text(MODAL_ABANDON, scale=view.text_scale):
+            return None
+        return HotelAction("click", "住宿激励：放弃（不消耗精力）", (615, 755))
+    if reward == "single":
+        if "单倍" not in view.text(MODAL_SINGLE, scale=view.text_scale):
+            return None
+        return HotelAction(
+            "click", "住宿激励：单倍领取（消耗60精力）", MODAL_SINGLE_POINT,
+        )
+    if reward == "double":
+        if "双倍" not in view.text(MODAL_DOUBLE, scale=view.text_scale):
+            return None
+        return HotelAction(
+            "click", "住宿激励：双倍领取（消耗120精力）", MODAL_DOUBLE_POINT,
+        )
+    raise ValueError(f"住宿激励选项无效：{reward}")
 
 
 def reward_popup_action(view: FrameView) -> HotelAction | None:
@@ -1016,7 +1036,7 @@ def settlement_action(view: FrameView) -> HotelAction | None:
     if "交互后结算本局" not in hint:
         return None
     interaction = view.text(SETTLEMENT_INTERACTION, scale=view.text_scale)
-    if "领取奖励" not in interaction:
+    if "领取奖励" not in interaction and "退房离店" not in interaction:
         return None
     return HotelAction("press", "领取本局结算奖励", key="f")
 
