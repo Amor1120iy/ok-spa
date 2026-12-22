@@ -34,7 +34,7 @@ HUD_LOSS_GRACE_SECONDS = 0.35
 # a lost fight; defeat/aborted still stop immediately and the overall fight
 # timeout below remains the upper bound.
 RESULT_TIMEOUT_SECONDS = 20.0
-FIGHT_TIMEOUT_SECONDS = 240.0
+FIGHT_TIMEOUT_SECONDS = 900.0
 POLL_SECONDS = 0.08
 PROMPT_COOLDOWN_SECONDS = 0.8
 
