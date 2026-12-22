@@ -157,6 +157,17 @@ class TestGeneratedWrapper(unittest.TestCase):
                 source = handle.read()
             self.assertIn("install_agent_safety(__file__)", source)
             self.assertIn("from ok.child_session.agent import main", source)
+            self.assertIn("SetProcessDpiAwareness(2)", source)
+            self.assertIn("SetProcessDPIAware()", source)
+            # DPI awareness must be set before ok-script can read window sizes.
+            self.assertLess(
+                source.index("SetProcessDpiAwareness(2)"),
+                source.index("install_agent_safety(__file__)"),
+            )
+            self.assertLess(
+                source.index("SetProcessDpiAwareness(2)"),
+                source.index("from ok.child_session.agent import main"),
+            )
             compile(source, path, "exec")
             first_mtime = os.stat(path).st_mtime_ns
             self.assertEqual(safety.write_agent_wrapper(folder), path)

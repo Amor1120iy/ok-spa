@@ -32,6 +32,8 @@ logger = Logger.get_logger(__name__)
 SHIPPING_EXE_NAME = 'SilverPalaceClient-Win64-Shipping.exe'
 LAUNCHER_EXE_NAME = 'Launcher.exe'
 LAUNCHER_UI_EXE_NAME = 'SilverPalaceLauncherCN.exe'
+LAUNCHER_UI_EXE_NAMES = (LAUNCHER_UI_EXE_NAME, 'SilverPalaceLauncherGlobal.exe')
+_LAUNCHER_UI_EXE_NAMES_CASEFOLD = frozenset(name.casefold() for name in LAUNCHER_UI_EXE_NAMES)
 GAME_WINDOW_CLASS = 'UnrealWindow'
 LAUNCHER_WINDOW_TITLE = '白银之城'
 START_BUTTON_TEXT = '开始游戏'
@@ -610,7 +612,7 @@ def _default_install_roots() -> list[str]:
         base = os.environ.get(env_name)
         if not base:
             continue
-        for name in ('SilverPalaceLauncherCN', 'SilverPalace', 'Silver Palace'):
+        for name in ('SilverPalaceLauncherCN', 'SilverPalaceLauncherGlobal', 'SilverPalace', 'Silver Palace'):
             roots.append(os.path.join(base, name))
     return roots
 
@@ -628,9 +630,10 @@ def _launcher_in_install_root(root: str) -> str | None:
             for entry in entries:
                 if not entry.is_dir():
                     continue
-                candidate = os.path.join(entry.path, LAUNCHER_UI_EXE_NAME)
-                if os.path.isfile(candidate):
-                    return candidate
+                for ui_name in LAUNCHER_UI_EXE_NAMES:
+                    candidate = os.path.join(entry.path, ui_name)
+                    if os.path.isfile(candidate):
+                        return candidate
     except OSError:
         pass
     return None
@@ -648,7 +651,7 @@ def normalize_launcher_exe(raw: str | os.PathLike | None) -> str | None:
         basename = os.path.basename(path).casefold()
         if basename == LAUNCHER_EXE_NAME.casefold():
             return path
-        if basename == LAUNCHER_UI_EXE_NAME.casefold():
+        if basename in _LAUNCHER_UI_EXE_NAMES_CASEFOLD:
             parent = os.path.dirname(path)
             for candidate in (os.path.join(os.path.dirname(parent), LAUNCHER_EXE_NAME),
                               os.path.join(parent, LAUNCHER_EXE_NAME)):
@@ -672,6 +675,19 @@ def normalize_launcher_exe(raw: str | os.PathLike | None) -> str | None:
     return None
 
 
+def is_launcher_process(name: str | None, exe: str | None = '') -> bool:
+    """Whether a process name/path belongs to the CN or Global official launcher."""
+    normalized_name = (name or '').casefold()
+    normalized_exe = (exe or '').casefold()
+    return (
+        normalized_name in _LAUNCHER_UI_EXE_NAMES_CASEFOLD
+        or (
+            normalized_name == LAUNCHER_EXE_NAME.casefold()
+            and 'silverpalace' in normalized_exe
+        )
+    )
+
+
 def _launcher_process_ids() -> set[int]:
     pids: set[int] = set()
     try:
@@ -679,11 +695,9 @@ def _launcher_process_ids() -> set[int]:
         for process in psutil.process_iter(['name', 'pid', 'exe']):
             try:
                 info = process.info
-                name = (info.get('name') or '').casefold()
+                name = info.get('name') or ''
                 exe = info.get('exe') or ''
-                if name == LAUNCHER_UI_EXE_NAME.casefold():
-                    pids.add(info['pid'])
-                elif name == LAUNCHER_EXE_NAME.casefold() and 'silverpalace' in exe.casefold():
+                if is_launcher_process(name, exe):
                     pids.add(info['pid'])
             except Exception:
                 continue
@@ -701,14 +715,15 @@ def running_launcher_exe() -> str | None:
     try:
         for process in psutil.process_iter(['name', 'exe']):
             info = process.info
-            name = (info.get('name') or '').casefold()
+            name = info.get('name') or ''
             exe = info.get('exe') or ''
-            if name == LAUNCHER_UI_EXE_NAME.casefold():
+            if not is_launcher_process(name, exe):
+                continue
+            if name.casefold() in _LAUNCHER_UI_EXE_NAMES_CASEFOLD:
                 return os.path.abspath(exe) if exe and os.path.isfile(exe) else ''
-            if name == LAUNCHER_EXE_NAME.casefold() and 'silverpalace' in exe.casefold():
-                if exe and os.path.isfile(exe):
-                    return os.path.abspath(exe)
-                return ''
+            if exe and os.path.isfile(exe):
+                return os.path.abspath(exe)
+            return ''
     except Exception as e:
         logger.debug(f'failed to inspect running launcher process: {e}')
     return None

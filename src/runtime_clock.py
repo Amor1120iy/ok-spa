@@ -5,6 +5,11 @@ paused.  That is useful for interactive jobs, but a focus pause must not turn
 a still-valid screenshot timeout into an immediate failure.  The helpers here
 make only the project's long-running task timing pause-aware; framework jobs
 that explicitly ignore pause are left alone.
+
+The executor's scheduler also sleeps for its trigger interval between task
+polls.  That delay is not task work: it must return when a pause begins so the
+executor can reach its job queue and its paused wait instead of freezing inside
+the framework's pause-blocking ``sleep``.
 """
 from __future__ import annotations
 
@@ -152,6 +157,8 @@ def install_executor_clock(executor, clock):
         return True
     original_sleep = executor.sleep
     original_next_frame = executor.next_frame
+    original_trigger_sleep = executor.trigger_sleep
+    original_next_task = executor.next_task
     exit_event = getattr(executor, "exit_event", None)
     if not callable(original_sleep) or not callable(original_next_frame) or exit_event is None:
         logger.error(
@@ -198,6 +205,60 @@ def install_executor_clock(executor, clock):
             if remaining <= 1e-4 or self.exit_event.is_set():
                 return None
 
+    def scheduler_paused(self):
+        return not getattr(self, "debug_mode", False) and (
+            timing_paused(executor=self) or self.blocked_by_pause()
+        )
+
+    class SchedulerPaused(Exception):
+        pass
+
+    trigger_poll = threading.local()
+
+    def active_trigger_sleep(self):
+        interval = self.basic_options.get("Trigger Interval", 1)
+        if not interval:
+            return None
+        delay = float(interval) / 1000.0
+        if delay <= 0:
+            return None
+        if getattr(self, "debug_mode", False):
+            return original_sleep(delay)
+        deadline = time.monotonic() + delay
+        while True:
+            if self.exit_event.is_set():
+                return original_sleep(0)
+            if scheduler_paused(self):
+                if getattr(trigger_poll, "active", False):
+                    raise SchedulerPaused()
+                return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 1e-4:
+                return None
+            # Poll briefly so a focus/manual pause ends this scheduler-only
+            # delay promptly; exit_event wakes the wait immediately on stop.
+            self.exit_event.wait(min(remaining, 0.05))
+
+    def active_next_task(self):
+        if scheduler_paused(self):
+            # execute() will wait while paused and remain free to pop
+            # exclusive MCP jobs; do not advance trigger timers meanwhile.
+            return None, False, False
+        previous_index = self.trigger_task_index
+        trigger_poll.active = True
+        try:
+            result = original_next_task()
+        except SchedulerPaused:
+            # The trigger delay was interrupted by a pause.  Keep the cycle
+            # position so a resume starts with the normal trigger interval.
+            self.trigger_task_index = previous_index
+            return None, False, False
+        finally:
+            trigger_poll.active = False
+        if scheduler_paused(self):
+            return None, False, False
+        return result
+
     # Only publish the project-added attributes once the hooks are in place,
     # and roll back partial assignment if ok-script rejects any of them.
     mutations = []
@@ -206,6 +267,10 @@ def install_executor_clock(executor, clock):
         executor.sleep = MethodType(active_sleep, executor)
         mutations.append(("next_frame", getattr(executor, "next_frame", _MISSING)))
         executor.next_frame = MethodType(active_next_frame, executor)
+        mutations.append(("trigger_sleep", getattr(executor, "trigger_sleep", _MISSING)))
+        executor.trigger_sleep = MethodType(active_trigger_sleep, executor)
+        mutations.append(("next_task", getattr(executor, "next_task", _MISSING)))
+        executor.next_task = MethodType(active_next_task, executor)
         mutations.append(("_automation_clock", getattr(executor, "_automation_clock", _MISSING)))
         executor._automation_clock = clock
         mutations.append(

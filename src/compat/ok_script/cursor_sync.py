@@ -1,0 +1,588 @@
+"""光标同步后台交互后端（参考 Els00Qan/ok-sp 的后台方案）。
+
+ok-script 自带的 ``PostMessageInteraction`` 只投递窗口消息：部分 UMG 按钮/卡片
+只播放点击音却不触发，因为游戏按真实光标位置与鼠标状态处理 UI。Els 的
+``ok-sp`` 实测出两件事：
+
+1. 对按钮/卡片这类 UMG 控件，先把真实光标移动到目标点，再向窗口投递
+   ``WM_MOUSEMOVE`` 与按键消息，点击才生效；点击结束后把光标还给用户
+   （仅当光标仍停在目标点且用户没有按键时）。
+2. 游戏客户端会按应用激活状态过滤后台鼠标消息，投递按键前需要向目标窗口
+   发送 ``WM_ACTIVATEAPP(TRUE, 前台线程 id)`` 伪装激活，结束后恢复。
+
+本类继承 ``PostMessageInteraction``，因此键盘、滚轮、长按等仍走框架原有的
+纯窗口消息路径；只覆盖 ``click``（光标同步点击）与 ``mouse_down`` /
+``mouse_up``（长按期间维持应用激活状态）。``is_background_interaction`` 会把
+本类识别为后台后端，任务守卫不再要求游戏位于 OS 前台。
+
+前台回落（仿 Els 的 ``perform``）：实测游戏窗口已经在前台时，再向它投递
+``WM_LBUTTONDOWN``/``WM_LBUTTONUP`` 反而不会被客户端当成点击（自动历练的
+“进入历练”按钮就卡在这里）。因此当 ``GetForegroundWindow`` 就是游戏时，
+``click`` / ``mouse_down`` / ``mouse_up`` / ``scroll``
+改用 Els 的前台路径：``SetCursorPos`` 到目标点，确认光标就位、用户没有占用
+输入且目标未被遮挡，再用 ``mouse_event`` 发真实鼠标按键/滚轮；只有游戏不在
+前台时才投递窗口消息并伪装 ``WM_ACTIVATEAPP``。这样同一后端在“后台点菜单”
+和“导航切回前台后点按钮/按住战斗”两种状态下都能工作。
+
+导航例外（仿 Els）：游戏在后台会忽略镜头/移动消息，镜头也只认真实鼠标的
+相对位移。因此自动历练与旅馆的转视角、按住移动键由 ``navigation.py``、
+``camera_control.py``、``hotel/adapter.py`` 和 ``training_flow.py`` 在动作前
+把游戏窗口切回真实前台并使用真实鼠标/键盘，完成后游戏保持在前台；菜单点击
+与战斗按键仍走本类的后台路径。详见 ``src/compat/ok_script/navigation.py``。
+
+激活状态复位（实测）：后台点击伪造的 ``WM_ACTIVATE(WA_ACTIVE)`` 会让引擎
+认为窗口已经激活（并清掉“激活时重新捕获鼠标”的标记），而结束时只补发
+``WM_ACTIVATEAPP(FALSE)`` 没有对应的失活流程。此后真正把游戏切回前台时，
+引擎可能不再捕获鼠标，表现为光标常显、镜头不跟随，要 Alt+Tab 出去再回来
+才恢复。因此本类记录自己伪造过窗口激活，在每次后台点击结束以及切回真实
+前台之前，按真实失活的顺序补发 ``WM_ACTIVATE(WA_INACTIVE)``，让随后的真实
+激活与 Alt+Tab 回来时一样。
+
+消息顺序（实测）：只把伪造激活/撤销用 ``PostMessage`` 放进队列时，游戏在
+后台被节流，队列里的撤销消息可能晚于 ``SetForegroundWindow`` 触发的真实
+激活才被处理，把刚切回前台的窗口又置为失活（现象仍是光标常显、镜头不跟随，
+手动 Alt+Tab 出去再回来才恢复）。所以伪造的 ``WM_ACTIVATE(WA_ACTIVE)``、
+``WM_ACTIVATEAPP(TRUE/FALSE)`` 与撤销的 ``WM_ACTIVATE(WA_INACTIVE)`` 全部
+改为 ``SendMessageTimeout`` 同步送达：鼠标/键盘消息总是在伪造激活被处理
+之后才投递，切回真实前台也一定发生在撤销被处理之后。
+
+核实依据（ok-script==3.0.31）：``BaseInteraction`` 没有提供“移动真实光标后
+再向目标窗口投递消息”的能力，也没有后台输入的应用激活状态管理；这是项目级
+适配，统一收敛在 ``src/compat/ok_script``，契约守卫见
+``tests/TestCursorSyncBackground.py``。
+
+已知边界（沿用并记录实测结论）：
+
+- 后台状态下的纯窗口消息（本后端的键盘、长按、滚轮）不会移动光标；需要光标
+  同步的 UMG 点击由 ``click`` 负责。
+- 历练界面点击（``src/foreground_click.py``）对本后端放行：后台分支只检查
+  任务停止、用户占用输入与窗口可见，不再要求游戏位于 OS 前台或把窗口提到
+  前台，然后经框架 ``task.move`` + ``task.click`` 完成一次点击（游戏在前台
+  时 ``task.click`` 会走真实鼠标回落）。普通 ``PostMessageInteraction`` 与
+  其他后端仍被拒绝。
+- 后台方案会短暂移动真实光标，不能在用户正在操作鼠标/键盘时抢占；检测到
+  用户按键或光标被移走时本次点击直接放弃（返回 False），不会把光标拉回。
+- 前台回落只在“目标点确实属于游戏窗口且游戏仍是前台窗口”时按下真实鼠标；
+  中途用户切走窗口或按键占用输入会放弃本次点击（可能已经按下，会在
+  ``finally`` 里释放）。
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+import win32api
+import win32con
+import win32gui
+import win32process
+
+from ok.device.interaction_methods import PostMessageInteraction
+from ok.util.logger import Logger
+
+logger = Logger.get_logger(__name__)
+
+WM_ACTIVATEAPP = 0x001C
+
+#: 同步投递伪造激活/撤销消息时的等待上限（毫秒）。游戏在后台被节流时，
+#: 一帧可能要几十到几百毫秒才处理一次消息。
+ACTIVATION_MESSAGE_TIMEOUT_MS = 1000
+
+# 用户正在使用的输入：鼠标键、X 键、Shift/Ctrl/Alt、左右 Win。
+_USER_INPUT_VKS = (
+    0x01, 0x02, 0x04, 0x05, 0x06,  # LBUTTON/RBUTTON/MBUTTON/XBUTTON1/XBUTTON2
+    0x10, 0x11, 0x12,              # SHIFT/CONTROL/MENU
+    0x5B, 0x5C,                    # LWIN/RWIN
+)
+
+# key -> (按下消息, 按下时的 wParam 鼠标键掩码, 抬起消息)
+_BUTTONS = {
+    "left": (win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, win32con.WM_LBUTTONUP),
+    "middle": (win32con.WM_MBUTTONDOWN, win32con.MK_MBUTTON, win32con.WM_MBUTTONUP),
+    "right": (win32con.WM_RBUTTONDOWN, win32con.MK_RBUTTON, win32con.WM_RBUTTONUP),
+}
+
+
+def _cursor_pos():
+    return win32api.GetCursorPos()
+
+
+def _set_cursor_pos(point):
+    win32api.SetCursorPos((int(point[0]), int(point[1])))
+
+
+def _user_input_held():
+    """只读探测用户是否正按着鼠标键/修饰键（不注入、不吞输入）。"""
+    try:
+        return any(win32api.GetAsyncKeyState(vk) & 0x8000 for vk in _USER_INPUT_VKS)
+    except Exception:
+        # 探测失败时按“用户占用”处理，宁可不点也不抢光标。
+        return True
+
+
+_REAL_BUTTON_FLAGS = {
+    "left": (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP),
+    "middle": (win32con.MOUSEEVENTF_MIDDLEDOWN, win32con.MOUSEEVENTF_MIDDLEUP),
+    "right": (win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP),
+}
+
+
+def _real_button(down, key):
+    """用真实鼠标输入按下/抬起一个按键（只在前台回落里使用）。"""
+    flags = _REAL_BUTTON_FLAGS[key][0 if down else 1]
+    win32api.mouse_event(flags, 0, 0, 0, 0)
+
+
+def _real_wheel(scroll_amount):
+    """用真实滚轮输入滚动（只在前台回落里使用）。"""
+    win32api.mouse_event(
+        win32con.MOUSEEVENTF_WHEEL, 0, 0, int(win32con.WHEEL_DELTA * scroll_amount), 0
+    )
+
+
+def _point_hits_window(root_hwnd, screen_x, screen_y):
+    """目标屏幕点当前是否真的落在游戏窗口上（只读探针，测试可替换）。"""
+    try:
+        from src.compat.ok_script import window_probe
+
+        return bool(window_probe.point_hits_window(root_hwnd, screen_x, screen_y))
+    except Exception:
+        return False
+
+
+class CursorSyncBackground(PostMessageInteraction):
+    """后台窗口消息 + 光标同步点击；在连接方式下拉中显示为类名。"""
+
+    #: 光标移到目标后的稳定时间（秒），让 UMG 处理悬停状态。
+    SETTLE_SECONDS = 0.03
+    #: 点击结束后的短暂停顿，让窗口处理抬起消息后再归还光标。
+    AFTER_UP_SECONDS = 0.02
+
+    def __init__(self, capture, hwnd_window):
+        super().__init__(capture, hwnd_window)
+        self._state_lock = threading.RLock()
+        self._cursor_lock = threading.Lock()
+        self._held_mouse_keys: set[str] = set()
+        # 其中哪些是按下的真实鼠标键（前台回落）而不是投递的窗口消息。
+        self._held_real_keys: set[str] = set()
+        # 是否已经向游戏投递了 WM_ACTIVATEAPP(TRUE) 且尚未恢复。
+        self._spoofed_app_state = False
+        # 是否向游戏伪造投递过 WM_ACTIVATE(WA_ACTIVE) 且尚未撤销。
+        self._spoofed_window_activation = False
+        # 最近一次 click 是否真正投递了按下/抬起（None 表示尚未尝试）。
+        self.last_click_succeeded = None
+
+    # ---- 应用激活状态伪装 ------------------------------------------------
+    def _game_is_foreground(self):
+        try:
+            fg = win32gui.GetForegroundWindow()
+            if not fg:
+                return False
+            candidates = {int(self.hwnd)}
+            for attr in ("hwnd", "top_hwnd"):
+                value = getattr(self.hwnd_window, attr, None)
+                if value:
+                    candidates.add(int(value))
+            return int(fg) in candidates
+        except Exception:
+            return False
+
+    def _send_activation_message(self, message, wparam, hwnd=None, lparam=0):
+        """同步向目标窗口发送一条激活相关消息（不改变真实系统焦点）。
+
+        用 ``SendMessageTimeout`` 而不是 ``PostMessage``：保证消息已被游戏
+        窗口过程处理后才继续，伪造激活/撤销与随后的真实激活顺序才确定。
+        """
+        try:
+            target = int(hwnd or self.hwnd)
+            if not target or not win32gui.IsWindow(target):
+                return False
+            win32gui.SendMessageTimeout(
+                target,
+                message,
+                int(wparam),
+                int(lparam),
+                win32con.SMTO_ABORTIFHUNG | win32con.SMTO_BLOCK,
+                ACTIVATION_MESSAGE_TIMEOUT_MS,
+            )
+            return True
+        except Exception:
+            logger.debug(f"send activation message 0x{message:x} failed")
+            return False
+
+    def _send_app_state(self, active):
+        """同步向目标窗口发送 WM_ACTIVATEAPP；不改变真实系统焦点。"""
+        try:
+            target = int(self.hwnd)
+            if not target or not win32gui.IsWindow(target):
+                return False
+            if self._game_is_foreground():
+                # 游戏真的在前台，不需要也无法伪装。
+                return False
+            fg = win32gui.GetForegroundWindow()
+            if not fg:
+                return False
+            _thread, fg_tid = win32process.GetWindowThreadProcessId(fg)
+            if not fg_tid:
+                return False
+            return self._send_activation_message(
+                WM_ACTIVATEAPP, 1 if active else 0, hwnd=target, lparam=int(fg_tid)
+            )
+        except Exception:
+            logger.debug("send WM_ACTIVATEAPP failed")
+            return False
+
+    def activate(self, hwnd=None):
+        """覆盖框架的 PostMessage 激活：同步发送，游戏真在前台时不发。"""
+        if self._game_is_foreground():
+            return False
+        return self._send_activation_message(
+            win32con.WM_ACTIVATE, win32con.WA_ACTIVE, hwnd=hwnd
+        )
+
+    def deactivate(self, hwnd=None):
+        """覆盖框架的失活：同步发送 ``WM_ACTIVATE(WA_INACTIVE)``。"""
+        return self._send_activation_message(
+            win32con.WM_ACTIVATE, win32con.WA_INACTIVE, hwnd=hwnd
+        )
+
+    def _app_state_enter(self):
+        with self._state_lock:
+            if not self._spoofed_app_state and self._send_app_state(True):
+                self._spoofed_app_state = True
+
+    def _app_state_exit(self):
+        with self._state_lock:
+            if self._held_mouse_keys:
+                return
+            if not self._spoofed_app_state and not self._spoofed_window_activation:
+                return
+            # 期间用户把游戏切回前台时，真正的激活已生效，不能再发 FALSE。
+            if not self._game_is_foreground():
+                if self._spoofed_app_state:
+                    self._send_app_state(False)
+                self._release_spoofed_window_activation()
+            self._spoofed_app_state = False
+            self._spoofed_window_activation = False
+
+    def try_activate(self, force=False):
+        """记录框架是否向目标窗口伪造投递了 ``WM_ACTIVATE(WA_ACTIVE)``。"""
+        before = self._activated_hwnds
+        super().try_activate(force)
+        if (
+            self._activated_hwnds
+            and self._activated_hwnds != before
+            and not self._game_is_foreground()
+        ):
+            self._spoofed_window_activation = True
+
+    def on_visible(self, visible):
+        # 真实的前后台切换已经发生，之前伪造的窗口激活被真实状态取代。
+        super().on_visible(visible)
+        self._spoofed_window_activation = False
+
+    def _release_spoofed_window_activation(self):
+        """撤销伪造的窗口激活：仿真实失活补发 ``WM_ACTIVATE(WA_INACTIVE)``。
+
+        只发送 ``WM_ACTIVATE(WA_ACTIVE)`` 会让引擎走“激活”流程并清掉激活时
+        重新捕获鼠标的标记，却没有对应的失活流程；之后真正切回前台时引擎可能
+        不再捕获鼠标（光标常显、镜头不跟随）。这里按真实失活的顺序补发消息，
+        让引擎回到“后台但曾在鼠标捕获中失活”的干净状态。消息同步送达。
+        返回是否发送了消息。
+        """
+        if not self._spoofed_window_activation:
+            return False
+        self._spoofed_window_activation = False
+        # 下一次后台输入需要重新投递 WA_ACTIVE。
+        self._activated_hwnds = ()
+        if self._game_is_foreground():
+            return False
+        base_hwnd = self.hwnd_window.hwnd
+        current_hwnd = self.hwnd
+        hwnds = (base_hwnd,) if current_hwnd == base_hwnd else (base_hwnd, current_hwnd)
+        sent = False
+        for hwnd in hwnds:
+            if not hwnd:
+                continue
+            try:
+                if self.deactivate(hwnd=hwnd):
+                    sent = True
+            except Exception:
+                logger.debug("send WM_ACTIVATE(WA_INACTIVE) failed")
+        return sent
+
+    def release_spoofed_activation(self):
+        """切回真实前台之前，撤销后台点击伪造的应用/窗口激活状态。
+
+        按真实“失活→激活”的顺序同步发送 ``WM_ACTIVATEAPP(FALSE)`` 与
+        ``WM_ACTIVATE(WA_INACTIVE)``，返回后再让调用方切回真实前台。
+        """
+        with self._state_lock:
+            if self._game_is_foreground():
+                # 真实激活已经发生，之前的伪造状态被取代，不需要也不能再补发消息。
+                self._spoofed_app_state = False
+                self._spoofed_window_activation = False
+                self._activated_hwnds = ()
+                return False
+            sent = False
+            if self._spoofed_app_state:
+                sent = self._send_app_state(False) or sent
+                self._spoofed_app_state = False
+            sent = self._release_spoofed_window_activation() or sent
+        return sent
+
+    # ---- 长按（战斗连击等）-----------------------------------------------
+    def _hold_point(self):
+        """长按的默认位置：画面中心（与 Els 的后台普攻一致）。"""
+        try:
+            width = int(self.capture.width)
+            height = int(self.capture.height)
+            if width > 0 and height > 0:
+                return width // 2, height // 2
+        except Exception:
+            pass
+        return 0, 0
+
+    def _client_screen_point(self, x, y, *, activate):
+        """把画面坐标换算成 (顶层客户区 lParam, 屏幕坐标, 顶层窗口句柄)。"""
+        long_position = self.update_mouse_pos(x, y, activate=activate)
+        base = self.hwnd_window.top_hwnd if self.hwnd_window.top_hwnd else self.hwnd_window.hwnd
+        base_x, base_y = self.bg_mouse_pos
+        goal = win32gui.ClientToScreen(int(base), (int(base_x), int(base_y)))
+        return long_position, (int(goal[0]), int(goal[1])), int(base)
+
+    def _foreground_ready(self, goal, base):
+        """前台回落按下前的守卫：游戏仍在前台、光标就位、目标未被遮挡。"""
+        if not self._game_is_foreground():
+            return False
+        if not self._cursor_ready(goal):
+            return False
+        return _point_hits_window(base, goal[0], goal[1])
+
+    def move(self, x, y, down_btn=0):
+        # 游戏已在前台时不再投递 WM_ACTIVATE：真实激活已生效，多余的激活消息
+        # 只会干扰客户端状态；光标同步移动本身仍保留。
+        if self._game_is_foreground():
+            long_position = self.update_mouse_pos(x, y, activate=False)
+            self.post(win32con.WM_MOUSEMOVE, down_btn, long_position)
+            return long_position
+        return super().move(x, y, down_btn=down_btn)
+
+    def scroll(self, x, y, scroll_amount):
+        if not self._game_is_foreground():
+            return super().scroll(x, y, scroll_amount)
+        # 前台回落：真实滚轮只作用于光标所在窗口，所以先把光标放到目标点。
+        if x <= 0 or y <= 0:
+            x, y = getattr(self, "bg_mouse_pos", (0, 0))
+        try:
+            _long, goal, base = self._client_screen_point(x, y, activate=False)
+        except Exception as exc:
+            logger.warning(f"foreground scroll skipped: cannot resolve screen point ({exc})")
+            return
+        with self._cursor_lock:
+            if _user_input_held():
+                return
+            try:
+                old = _cursor_pos()
+            except Exception:
+                old = None
+            try:
+                _set_cursor_pos(goal)
+                time.sleep(self.SETTLE_SECONDS)
+                if not self._foreground_ready(goal, base):
+                    return
+                _real_wheel(scroll_amount)
+            except Exception as exc:
+                logger.warning(f"foreground scroll failed ({type(exc).__name__}: {exc})")
+            finally:
+                self._restore_cursor(old, goal)
+
+    def mouse_down(self, x=-1, y=-1, name=None, key="left"):
+        if key not in _BUTTONS:
+            raise ValueError(f"unsupported mouse button: {key}")
+        if x == -1 or y == -1:
+            # 任务用 mouse_down(key="left") 表示“在当前位置按住”。纯窗口消息
+            # 下没有真实光标位置可用，固定按在画面中心，避免落到上一个按钮上。
+            x, y = self._hold_point()
+        if self._game_is_foreground():
+            # 前台回落：把真实光标放到目标点（默认画面中心）再按下真实鼠标键。
+            try:
+                _long, goal, base = self._client_screen_point(x, y, activate=False)
+            except Exception as exc:
+                logger.warning(f"foreground mouse_down skipped: cannot resolve screen point ({exc})")
+                return False
+            with self._state_lock:
+                if key in self._held_mouse_keys:
+                    return True
+                if _user_input_held():
+                    return False
+                try:
+                    _set_cursor_pos(goal)
+                    time.sleep(self.SETTLE_SECONDS)
+                    if not self._foreground_ready(goal, base):
+                        return False
+                    _real_button(True, key)
+                except Exception as exc:
+                    logger.warning(f"foreground mouse_down failed ({type(exc).__name__}: {exc})")
+                    return False
+                self._held_real_keys.add(key)
+                self._held_mouse_keys.add(key)
+                return True
+        with self._state_lock:
+            if not self._held_mouse_keys:
+                self._app_state_enter()
+            super().mouse_down(x, y, name=name, key=key)
+            self._held_mouse_keys.add(key)
+
+    def mouse_up(self, key="left"):
+        with self._state_lock:
+            if key in self._held_real_keys:
+                try:
+                    _real_button(False, key)
+                except Exception:
+                    logger.warning("foreground mouse_up failed")
+                finally:
+                    self._held_real_keys.discard(key)
+                    self._held_mouse_keys.discard(key)
+                return
+            super().mouse_up(key=key)
+            self._held_mouse_keys.discard(key)
+            self._app_state_exit()
+
+    # ---- 光标同步点击 ----------------------------------------------------
+    def click(self, x=-1, y=-1, move_back=False, name=None, down_time=0.01, move=True, key="left"):
+        button = _BUTTONS.get(key)
+        if button is None:
+            raise ValueError(f"unsupported mouse button: {key}")
+        btn_down, btn_mk, btn_up = button
+        # 从“未成功”开始：任何提前放弃或异常路径都保持 False，只有投递完成
+        # 按下与抬起后才置 True，调用方可据此区分“点了但界面没变”和“根本没点”。
+        self.last_click_succeeded = False
+        # 先按框架原有逻辑把画面坐标换算为目标窗口的客户区坐标，并确定本次
+        # 实际接收消息的窗口（可能是一个子窗口）。
+        foreground = self._game_is_foreground()
+        long_position = self.update_mouse_pos(x, y, activate=not foreground)
+        try:
+            # update_mouse_pos 把顶层窗口客户区坐标保存在 bg_mouse_pos，并把
+            # 子窗口客户区坐标放进 mouse_pos；换算屏幕点时必须用顶层窗口，否则
+            # 目标落在子窗口时坐标会偏移。
+            base = self.hwnd_window.top_hwnd if self.hwnd_window.top_hwnd else self.hwnd_window.hwnd
+            base_x, base_y = self.bg_mouse_pos
+            goal = win32gui.ClientToScreen(int(base), (int(base_x), int(base_y)))
+        except Exception as exc:
+            logger.warning(f"cursor-sync click skipped: cannot resolve screen point ({exc})")
+            return False
+
+        if foreground:
+            return self._foreground_click(goal, long_position, key, down_time, int(base))
+
+        with self._cursor_lock:
+            # 用户正在按键/用鼠标时绝不动他的光标，直接放弃本次点击。
+            if _user_input_held():
+                return False
+            try:
+                old = _cursor_pos()
+            except Exception:
+                old = None
+            self._app_state_enter()
+            try:
+                _set_cursor_pos(goal)
+                time.sleep(self.SETTLE_SECONDS)
+                if not self._cursor_ready(goal):
+                    return False
+                # SetCursorPos 本身不会刷新 Unreal UMG 的指针状态，必须补一条
+                # WM_MOUSEMOVE，游戏才会把随后的按键当成落在该控件上。
+                self.post(win32con.WM_MOUSEMOVE, 0, long_position)
+                time.sleep(self.AFTER_UP_SECONDS)
+                if not self._cursor_ready(goal):
+                    return False
+                self.post(btn_down, btn_mk, long_position)
+                try:
+                    time.sleep(max(0.0, float(down_time)))
+                finally:
+                    # 无论按下期间发生什么（含任务停止/异常）都要抬起按钮。
+                    self.post(btn_up, 0, long_position)
+                time.sleep(self.AFTER_UP_SECONDS)
+                self.last_click_succeeded = True
+                return True
+            except Exception as exc:
+                logger.warning(f"cursor-sync click failed ({type(exc).__name__}: {exc})")
+                return False
+            finally:
+                self._restore_cursor(old, goal)
+                self._app_state_exit()
+
+    def _foreground_click(self, goal, long_position, key, down_time, base):
+        """游戏在前台时用真实鼠标点击（投递的按键消息会被客户端忽略）。"""
+        with self._cursor_lock:
+            if _user_input_held():
+                return False
+            try:
+                old = _cursor_pos()
+            except Exception:
+                old = None
+            pressed = False
+            try:
+                _set_cursor_pos(goal)
+                time.sleep(self.SETTLE_SECONDS)
+                if not self._foreground_ready(goal, base):
+                    return False
+                # 与后台路径一致：SetCursorPos 本身不会刷新 UMG 指针状态，
+                # 补一条 WM_MOUSEMOVE 让控件先进入悬停。
+                self.post(win32con.WM_MOUSEMOVE, 0, long_position)
+                time.sleep(self.AFTER_UP_SECONDS)
+                if not self._foreground_ready(goal, base):
+                    return False
+                _real_button(True, key)
+                pressed = True
+                try:
+                    time.sleep(max(0.0, float(down_time)))
+                finally:
+                    # 无论按下期间发生什么（含任务停止/异常）都要抬起按钮。
+                    _real_button(False, key)
+                    pressed = False
+                time.sleep(self.AFTER_UP_SECONDS)
+                self.last_click_succeeded = True
+                return True
+            except Exception as exc:
+                logger.warning(f"foreground click failed ({type(exc).__name__}: {exc})")
+                return False
+            finally:
+                if pressed:
+                    try:
+                        _real_button(False, key)
+                    except Exception:
+                        logger.warning("foreground click release failed")
+                self._restore_cursor(old, goal)
+
+    def _cursor_ready(self, goal):
+        """光标仍在目标点且用户没有正在按键时才允许点击/继续。"""
+        try:
+            return tuple(_cursor_pos()) == tuple(goal) and not _user_input_held()
+        except Exception:
+            return False
+
+    def _restore_cursor(self, old, goal):
+        """只在光标仍停在我们放的位置、且用户没有按键时归还光标。"""
+        if old is None:
+            return
+        try:
+            if tuple(_cursor_pos()) == tuple(goal) and not _user_input_held():
+                _set_cursor_pos(old)
+        except Exception:
+            logger.debug("cursor restore failed")
+
+    # ---- 生命周期 --------------------------------------------------------
+    def on_destroy(self):
+        # 兜底：交互后端销毁时释放仍按着的按钮并恢复应用激活状态。
+        with self._state_lock:
+            for key in list(self._held_mouse_keys):
+                try:
+                    if key in self._held_real_keys:
+                        _real_button(False, key)
+                    else:
+                        super().mouse_up(key=key)
+                except Exception:
+                    logger.debug("release held button on destroy failed")
+            self._held_mouse_keys.clear()
+            self._held_real_keys.clear()
+            self._app_state_exit()

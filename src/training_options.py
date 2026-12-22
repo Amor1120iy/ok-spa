@@ -2,10 +2,14 @@
 
 ok-script natively supports a parent drop-down whose selected value reveals
 child rows through ``config_type[parent]['sub_configs']``.  The parent picks
-the game's training category or stays at ``NOT_SELECTED``; only the matching
-category row is shown, and its value is the dungeon the runner selects in the
-game's own training list.  ``NOT_SELECTED`` is the default and refuses to run
-so the user always makes an explicit choice.
+the game's training category, follows the current training goal, or stays at
+``NOT_SELECTED``; only the matching child row is shown.  For a normal
+category the child value is the dungeon the runner selects in the game's own
+training list.  For ``FOLLOW_GOAL`` the child row picks one of the material
+categories shown on the training-goal overview page, and the runner reads
+that page to find which stamina-consuming dungeon currently supplies it.
+``NOT_SELECTED`` is the default and refuses to run so the user always makes
+an explicit choice.
 
 The child config keys are the Simplified Chinese category names because they
 are also the labels shown above each dungeon drop-down.  Dungeon values stay
@@ -18,6 +22,11 @@ from src.training_reader import TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS
 TRAINING_DUNGEON_CATEGORY = "Training Dungeon Category"
 CHOOSE = "请选择副本"
 NOT_SELECTED = "暂未选择"
+FOLLOW_GOAL = "跟随培养目标刷取"
+GOAL_CHOOSE = "请选择培养目标分类"
+# Material categories listed on the training-goal overview page (templates
+# 38/39), in the order the game shows them.
+GOAL_MATERIALS = ("通用材料", "阅历材料", "手法钻研材料")
 
 TRAINING_MODE_UNTIL_EMPTY = "Until Stamina Runs Out"
 TRAINING_MODE_FIXED = "Fixed Number of Runs"
@@ -47,9 +56,9 @@ SUPPORTED_CATEGORIES = tuple(
     group for group, names in TRAINING_GROUPS.items()
     if names and all(name in TRAINING_DUNGEON_OPTIONS for name in names)
 )
-TRAINING_DUNGEON_CATEGORIES = (NOT_SELECTED,) + SUPPORTED_CATEGORIES
+TRAINING_DUNGEON_CATEGORIES = (NOT_SELECTED,) + SUPPORTED_CATEGORIES + (FOLLOW_GOAL,)
 # The parent row first, then every child row that can appear beneath it.
-SELECTION_KEYS = (TRAINING_DUNGEON_CATEGORY,) + SUPPORTED_CATEGORIES
+SELECTION_KEYS = (TRAINING_DUNGEON_CATEGORY, FOLLOW_GOAL) + SUPPORTED_CATEGORIES
 
 CATEGORY_HELP = (
     "暂未选择 does not run. Pick a category to show that category's dungeon list below, "
@@ -63,6 +72,15 @@ DUNGEON_HELP = (
     "Training Mode below to run until stamina is insufficient or for a fixed number of "
     "completed runs, and Training Claim Multiplier to choose single or doubled rewards. "
     "It never buys stamina or changes your team."
+)
+GOAL_HELP = (
+    "跟随培养目标刷取 reads the training-goal overview page and runs every "
+    "stamina-consuming dungeon that currently supplies the chosen material "
+    "category (通用材料, 阅历材料 or 手法钻研材料), rotating through them in the "
+    "order shown on the page. Cards without a stamina cost are skipped, and the "
+    "task stops without spending stamina when the page cannot be read, the "
+    "category has no stamina-consuming dungeon, or a stamina-consuming task is "
+    "not supported."
 )
 
 
@@ -78,9 +96,18 @@ def configure(task):
     task.config_type[TRAINING_DUNGEON_CATEGORY] = {
         "type": "drop_down",
         "options": list(TRAINING_DUNGEON_CATEGORIES),
-        "sub_configs": {group: [group] for group in SUPPORTED_CATEGORIES},
+        "sub_configs": {
+            FOLLOW_GOAL: [FOLLOW_GOAL],
+            **{group: [group] for group in SUPPORTED_CATEGORIES},
+        },
     }
     task.config_description[TRAINING_DUNGEON_CATEGORY] = CATEGORY_HELP
+    task.default_config[FOLLOW_GOAL] = GOAL_CHOOSE
+    task.config_type[FOLLOW_GOAL] = {
+        "type": "drop_down",
+        "options": [GOAL_CHOOSE, *GOAL_MATERIALS],
+    }
+    task.config_description[FOLLOW_GOAL] = GOAL_HELP
     for group in SUPPORTED_CATEGORIES:
         task.default_config[group] = CHOOSE
         task.config_type[group] = {
@@ -88,6 +115,30 @@ def configure(task):
             "options": [CHOOSE, *dungeons_in(group)],
         }
         task.config_description[group] = DUNGEON_HELP
+
+
+def goal_material(config):
+    """Return the chosen training-goal material category, or None."""
+    if config.get(TRAINING_DUNGEON_CATEGORY, NOT_SELECTED) != FOLLOW_GOAL:
+        return None
+    value = config.get(FOLLOW_GOAL)
+    if isinstance(value, str) and value in GOAL_MATERIALS:
+        return value
+    return None
+
+
+def selection(config):
+    """Return ``("dungeon", name)``, ``("goal", material)`` or None.
+
+    ``None`` means nothing runnable is selected yet.  Follow-goal mode only
+    yields a selection once a material category is chosen.
+    """
+    category = config.get(TRAINING_DUNGEON_CATEGORY, NOT_SELECTED)
+    if category == FOLLOW_GOAL:
+        material = goal_material(config)
+        return ("goal", material) if material else None
+    dungeon = selected(config)
+    return ("dungeon", dungeon) if dungeon else None
 
 
 def selected(config):
@@ -98,7 +149,7 @@ def selected(config):
     instead of silently falling back to a game-side selection.
     """
     category = config.get(TRAINING_DUNGEON_CATEGORY, NOT_SELECTED)
-    if category == NOT_SELECTED:
+    if category == NOT_SELECTED or category == FOLLOW_GOAL:
         return None
     if not isinstance(category, str) or category not in SUPPORTED_CATEGORIES:
         return None
@@ -112,8 +163,13 @@ def validation_error(key, value):
     """Return an error message for an invalid picker value, else None."""
     if key == TRAINING_DUNGEON_CATEGORY:
         if value not in TRAINING_DUNGEON_CATEGORIES:
-            return ("Training Dungeon Category must be 暂未选择 or a supported "
-                    "dungeon category.")
+            return ("Training Dungeon Category must be 暂未选择, 跟随培养目标刷取 or a "
+                    "supported dungeon category.")
+        return None
+    if key == FOLLOW_GOAL:
+        if value not in (GOAL_CHOOSE, *GOAL_MATERIALS):
+            return ("Training goal material must be 请选择培养目标分类 or one of the "
+                    "training goal's material categories.")
         return None
     if key in SUPPORTED_CATEGORIES:
         if value not in (CHOOSE, *dungeons_in(key)):

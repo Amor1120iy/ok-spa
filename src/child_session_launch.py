@@ -707,11 +707,9 @@ class ChildSessionGameLauncher:
             described = _describe_process(launcher_pid)
             if described is not None:
                 name, _cmdline, exe = described
-                from src.quick_launch import LAUNCHER_EXE_NAME, LAUNCHER_UI_EXE_NAME
+                from src.quick_launch import is_launcher_process
 
-                is_launcher = (name == LAUNCHER_UI_EXE_NAME.lower()
-                               or (name == LAUNCHER_EXE_NAME.lower() and 'silverpalace' in exe))
-                if is_launcher:
+                if is_launcher_process(name, exe):
                     if _kill_process(launcher_pid):
                         log.warning(
                             f'ended the unresponsive official launcher started by the helper (pid {launcher_pid})')

@@ -4,6 +4,7 @@ import os
 
 from src.quick_launch import game_launch_option
 from src.screenshot_privacy import privacy_mask_option
+from src.compat.ok_script.cursor_sync import CursorSyncBackground
 
 
 def _runtime_version():
@@ -67,10 +68,14 @@ config = {
         # 同时限定窗口类名：否则框架会对所有可见顶层窗口调用 psutil 读进程信息，
         # 一旦有残留窗口属于已退出进程就会每 0.2 秒刷出大量错误日志。
         'hwnd_class': 'UnrealWindow',
-        # 默认使用 Pynput，回退到 PyDirect。真机验证表明 PostMessage 只能可靠地
+        # 默认使用 Pynput，回退到 PyDirect。真机验证表明纯 PostMessage 只能可靠地
         # 发送部分键盘输入和普通点击，无法切换历练分类页签，也会让依赖真实前台输入
-        # 的辅助战斗失效；因此恢复原来的前台键鼠方案，不再把它作为默认交互方式。
-        'interaction': ['Pynput', 'PyDirect'],
+        # 的辅助战斗失效；因此默认仍是前台键鼠。
+        # CursorSyncBackground 是参考 Els00Qan/ok-sp 实现的后台后端：键盘/长按走
+        # 窗口消息，UMG 点击先同步真实光标再投递消息，点击后归还光标。它会短暂
+        # 移动真实光标；AutoTraining 的历练界面点击已接入该后端（不要求游戏在前台），
+        # 纯 PostMessage 仍被拒绝。
+        'interaction': ['Pynput', 'PyDirect', CursorSyncBackground],
         # 默认截图方式：优先 WGC 按窗口句柄后台抓取画面，失败时回退 GetWindowDC/BitBlt。
         # 注意：BitBlt 回退在游戏被遮挡时可能拿到旧帧；WGC 不可用的机器需保持游戏可见。
         'capture_method': ['WGC', 'BitBlt_RenderFull', 'BitBlt'],

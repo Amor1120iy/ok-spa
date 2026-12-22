@@ -113,6 +113,56 @@ class TestQuickLaunch(unittest.TestCase):
         self.assertEqual(os.path.normcase(ql.normalize_launcher_exe(other)),
                          os.path.normcase(ui_exe))
 
+    def test_normalize_global_launcher_paths_and_default_install_root(self):
+        global_install = os.path.join(self.temp.name, 'SilverPalaceLauncherGlobal')
+        os.makedirs(global_install)
+        global_entry = os.path.join(global_install, ql.LAUNCHER_EXE_NAME)
+        with open(global_entry, 'wb') as f:
+            f.write(b'MZ')
+        global_ui = os.path.join(global_install, 'SilverPalaceLauncherGlobal.exe')
+        with open(global_ui, 'wb') as f:
+            f.write(b'MZ')
+
+        self.assertEqual(os.path.normcase(ql.normalize_launcher_exe(global_ui)),
+                         os.path.normcase(global_entry))
+        self.assertEqual(os.path.normcase(ql.normalize_launcher_exe(global_install)),
+                         os.path.normcase(global_entry))
+        with patch.dict(os.environ, {'ProgramFiles': self.temp.name}):
+            self.assertIn(os.path.normcase(global_install),
+                          [os.path.normcase(path) for path in ql._default_install_roots()])
+
+        versioned = os.path.join(self.temp.name, 'GlobalOnly')
+        version_dir = os.path.join(versioned, '2.1.0')
+        os.makedirs(version_dir)
+        versioned_ui = os.path.join(version_dir, 'SilverPalaceLauncherGlobal.exe')
+        with open(versioned_ui, 'wb') as f:
+            f.write(b'MZ')
+        self.assertEqual(os.path.normcase(ql.normalize_launcher_exe(versioned)),
+                         os.path.normcase(versioned_ui))
+
+    def test_launcher_process_scan_recognizes_global_and_cn_ui_processes(self):
+        global_install = os.path.join(self.temp.name, 'SilverPalaceLauncherGlobal')
+        os.makedirs(global_install)
+        global_ui = os.path.join(global_install, 'SilverPalaceLauncherGlobal.exe')
+        with open(global_ui, 'wb') as f:
+            f.write(b'MZ')
+        other_ui = os.path.join(self.temp.name, 'Other.exe')
+        with open(other_ui, 'wb') as f:
+            f.write(b'MZ')
+        processes = [
+            SimpleNamespace(info={'name': 'SilverPalaceLauncherGlobal.exe', 'pid': 13988, 'exe': global_ui}),
+            SimpleNamespace(info={'name': ql.LAUNCHER_UI_EXE_NAME, 'pid': 13989, 'exe': self.ui_exe}),
+            SimpleNamespace(info={'name': ql.LAUNCHER_EXE_NAME, 'pid': 16144, 'exe': global_ui}),
+            SimpleNamespace(info={'name': ql.LAUNCHER_EXE_NAME, 'pid': 999, 'exe': other_ui}),
+            SimpleNamespace(info={'name': 'SilverPalaceLauncherGlobalHelper.exe', 'pid': 1000, 'exe': global_ui}),
+        ]
+        fake_psutil = SimpleNamespace(process_iter=lambda attrs: iter(processes))
+        with patch.dict(sys.modules, {'psutil': fake_psutil}):
+            self.assertEqual(ql._launcher_process_ids(), {13988, 13989, 16144})
+            self.assertEqual(os.path.normcase(ql.running_launcher_exe()), os.path.normcase(global_ui))
+            fake_psutil.process_iter = lambda attrs: iter([processes[1]])
+            self.assertEqual(os.path.normcase(ql.running_launcher_exe()), os.path.normcase(self.ui_exe))
+
     @patch.object(ql, '_registry_install_roots', return_value=[])
     @patch.object(ql, '_default_install_roots', return_value=[])
     @patch.object(ql, 'running_launcher_exe', return_value=None)
@@ -1036,6 +1086,37 @@ class TestQuickLaunch(unittest.TestCase):
              patch.dict(sys.modules, {'win32gui': fake_gui, 'win32process': fake_process}):
             self.assertEqual(ql.find_launcher_window(), 303)
         self.assertEqual(hidden, [(101, 0)])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows window APIs')
+    def test_find_and_reuse_visible_global_launcher_window(self):
+        processes = [SimpleNamespace(info={
+            'name': 'SilverPalaceLauncherGlobal.exe', 'pid': 13988,
+            'exe': r'D:\SilverPalace\SilverPalaceLauncherGlobal\SilverPalaceLauncherGlobal.exe',
+        })]
+        fake_psutil = SimpleNamespace(process_iter=lambda attrs: iter(processes))
+        windows = {404: 13988}
+        fake_gui = SimpleNamespace(
+            EnumWindows=lambda callback, _: [callback(hwnd, None) for hwnd in windows],
+            GetClassName=lambda hwnd: 'Qt693QWindowOwnDCIcon',
+            GetWindowText=lambda hwnd: '白银之城Global',
+            GetWindowRect=lambda hwnd: (242, 179, 1538, 915),
+            IsWindowVisible=lambda hwnd: True,
+        )
+        fake_process = SimpleNamespace(GetWindowThreadProcessId=lambda hwnd: (0, windows[hwnd]))
+        fake_modules = {
+            'psutil': fake_psutil, 'win32gui': fake_gui, 'win32process': fake_process,
+        }
+        with patch.dict(sys.modules, fake_modules):
+            self.assertEqual(ql.find_launcher_window(), 404)
+            with patch.object(ql, 'resolve_launcher_exe', return_value=r'D:\SilverPalace\SilverPalaceLauncherGlobal\Launcher.exe'), \
+                    patch.object(ql, 'launch_launcher') as launch, \
+                    patch.object(ql, '_wait_for_start_button', return_value=(
+                            404, ql.LauncherButton('开始游戏', 1, 1, 2, 2))), \
+                    patch.object(ql, 'click_start_button', return_value=True), \
+                    patch.object(ql, '_wait_for_game_process', return_value=True), \
+                    patch.object(ql, '_game_process_ids', return_value=set()):
+                self.assertEqual(ql.launch_via_official_launcher(), 404)
+                launch.assert_not_called()
 
     @unittest.skipUnless(os.name == 'nt', 'Windows window APIs')
     def test_restore_game_window_restores_minimized_window(self):

@@ -974,7 +974,7 @@ class TestDailyTasksPage(unittest.TestCase):
                 training_help = {cue.objectName(): cue.toolTip() for cue in training_cues}
                 assert training_help == {
                     'trainingDungeonCategoryHelp': '要挑战的历练副本分类。',
-                    'trainingDungeonHelp': '当前分类中要挑战的具体副本。',
+                    'trainingDungeonHelp': '当前分类中要挑战的具体副本。选择「跟随培养目标刷取」时，这里改为选择培养目标页上的材料分类。',
                     'trainingModeHelp': '历练的结束方式：刷到体力不足，或完成固定轮数。',
                     'trainingRunsHelp': '固定轮数模式下要完成的历练轮数。',
                     'trainingMultiplierHelp': '领取历练奖励时的倍率：自动、单倍或双倍。',

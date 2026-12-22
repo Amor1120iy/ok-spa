@@ -1,7 +1,8 @@
 """Offline tests for the opt-in Auto Training port.
 
-No game input is sent: page frames are composed from copied public UI
-templates, OCR is a region-sized fake, and complete-flow tests use mocks.
+No game input is sent: page frames include a real diagnostic screenshot and
+compositions of copied public UI templates, OCR is a region-sized fake, and
+complete-flow tests use mocks.
 """
 import json
 import sys
@@ -18,25 +19,31 @@ from ok.device.interaction_methods import (
     PynputInteraction as FrameworkPynputInteraction,
 )
 
+from src.activity_nav import make_hit
 from src.daily import ModuleResult
 from src.daily_rewards import RewardsError
 from src.daily_rewards_reader import gray
 from src.foreground_click import (ForegroundClickError, click_training_point,
                                   normalized_to_raw_point)
+from src.compat.ok_script.cursor_sync import CursorSyncBackground
 from src.tasks.AutoDailyTask import AutoDailyTask
 from src.tasks.AutoTrainingTask import AutoTrainingTask
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.pending_charges import PendingChargeLedger
 from src import training_queue
-from src.training_options import (CHOOSE, NOT_SELECTED, SUPPORTED_CATEGORIES,
+from src.training_options import (CHOOSE, FOLLOW_GOAL, GOAL_CHOOSE, GOAL_MATERIALS,
+                                  NOT_SELECTED, SUPPORTED_CATEGORIES,
                                   TRAINING_DUNGEON_CATEGORY, dungeons_in)
 from src.training_budget import TrainingBudget, TrainingBudgetError, TrainingCharge
-from src.training_flow import (Scene, TrainingSkip, TrainingTargetUnavailable, _REWARD_ALIGN_PX,
+from src.training_flow import (Scene, TrainingSkip, TrainingTargetUnavailable, _GoalWord,
+                               _REWARD_ALIGN_PX,
                                _REWARD_PROMPT_WAIT, _REWARD_SEARCH_TURNS,
                                _REWARD_TURN_LIMIT, _TURN_STEPS, _Word,
-                               _difficulty, _energy, _reward_marker,
-                               _same_view, _turn_anchor_x, normalize_frame,
-                               recognize, TrainingFlow)
+                               _difficulty, _energy, _goal_choice, _goal_layout,
+                               _goal_shift, _goal_scroll_step, _goal_words,
+                               _reward_marker,
+                               _same_view, _stamina_cost, _turn_anchor_x, goal_scene,
+                               normalize_frame, recognize, TrainingFlow)
 from src.training_reader import (TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS,
                                  TrainingBill, TrainingDetail,
                                  TrainingReader, TrainingReceipt, parse_bill,
@@ -482,6 +489,27 @@ class TestTrainingFlowRecognition(unittest.TestCase):
 
         self.assertEqual((view.page, view.point, view.energy),
                          ("prep", (352, 716), 240))
+
+    def test_f2_real_training_overview_opens_each_unselected_category(self):
+        raw = cv2.imread("tests/images/training_overview_16x9.png", cv2.IMREAD_COLOR)
+        self.assertIsNotNone(raw)
+        self.assertEqual(raw.shape[:2], (1440, 2560))
+        frame = normalize_frame(raw)
+        hit = make_hit(frame)
+        expected_points = {
+            "日常筹备": (350, 424),
+            "潜质探索": (351, 520),
+            "行装整顿": (350, 617),
+            "手法积累": (352, 716),
+        }
+
+        for group, expected_point in expected_points.items():
+            with self.subTest(group=group), \
+                    patch("src.training_flow._balance", return_value=240):
+                view = recognize(frame, object(), hit,
+                                 target=TRAINING_GROUPS[group][0])
+            self.assertEqual((view.page, view.point, view.energy),
+                             ("prep", expected_point, 240))
 
     def test_f2_training_overview_has_a_direct_exercise_card(self):
         frame = np.zeros((1080, 1920, 3), np.uint8)
@@ -2113,6 +2141,25 @@ class _FakePyDirectInteraction(FrameworkPyDirectInteraction):
         self.events.append(("click", *self.capture.get_abs_cords(x, y), key, down_time))
 
 
+class _FakeCursorSyncInteraction(CursorSyncBackground):
+    """Cursor-sync background backend type with its OS input replaced."""
+
+    def __init__(self, capture):
+        self.capture = capture
+        self.events = []
+        self.last_click_succeeded = None
+        self.result = True
+
+    def move(self, x, y):
+        self.events.append(("move", x, y))
+
+    def click(self, x=-1, y=-1, move_back=False, name=None, down_time=0.01,
+              move=True, key="left"):
+        self.events.append(("click", x, y, key, down_time))
+        self.last_click_succeeded = self.result
+        return self.result
+
+
 class _ForegroundTrainingTask:
     """Task double exposing ok-script's public move/click surface."""
 
@@ -2156,8 +2203,10 @@ class TestTrainingForegroundClick(unittest.TestCase):
                                  brings_to_front=brings_to_front)
         capture = SimpleNamespace(
             get_abs_cords=Mock(side_effect=lambda x, y: (x + 1000, y + 200)))
-        backend_cls = (_FakePyDirectInteraction if backend == "pydirect"
-                       else _FakePynputInteraction)
+        backend_cls = {
+            "pydirect": _FakePyDirectInteraction,
+            "cursor_sync": _FakeCursorSyncInteraction,
+        }.get(backend, _FakePynputInteraction)
         interaction = backend_cls(capture)
         task = _ForegroundTrainingTask(interaction, window)
         task.stopped = stopped
@@ -2311,6 +2360,51 @@ class TestTrainingForegroundClick(unittest.TestCase):
         self.assertEqual(task.moves, [])
         self.assertEqual(task.clicks, [])
         self.assertEqual(window.bring_calls, 0)
+
+    def test_cursor_sync_background_clicks_without_foreground_focus_or_occlusion(self):
+        task, interaction, window, capture, gui, held = self.make_click(
+            backend="cursor_sync", foreground=False)
+        self.click(task, gui, held)
+
+        self.assertEqual(task.moves, [(352, 716)])
+        self.assertEqual(task.clicks, [(352, 716, 0.10, 0.35)])
+        self.assertEqual(interaction.events, [
+            ("move", 352, 716), ("click", 352, 716, "left", 0.10),
+        ])
+        self.assertEqual(window.bring_calls, 0)
+        gui.WindowFromPoint.assert_not_called()
+        capture.get_abs_cords.assert_not_called()
+
+    def test_cursor_sync_background_click_still_checks_stop_input_and_window(self):
+        task, interaction, window, capture, gui, held = self.make_click(
+            backend="cursor_sync", foreground=False, held=("鼠标左键",))
+        with self.assertRaisesRegex(ForegroundClickError, "用户正在使用输入"):
+            self.click(task, gui, held)
+        self.assertEqual(interaction.events, [])
+        self.assertEqual(task.clicks, [])
+
+        task, interaction, window, capture, gui, held = self.make_click(
+            backend="cursor_sync", foreground=False, stopped=True)
+        with self.assertRaisesRegex(ForegroundClickError, "任务已停止"):
+            self.click(task, gui, held)
+        self.assertEqual(interaction.events, [])
+
+        task, interaction, window, capture, gui, held = self.make_click(
+            backend="cursor_sync", foreground=False)
+        gui.IsIconic.return_value = True
+        with self.assertRaisesRegex(ForegroundClickError, "隐藏或最小化"):
+            self.click(task, gui, held)
+        self.assertEqual(interaction.events, [])
+
+    def test_cursor_sync_background_reports_an_aborted_click(self):
+        task, interaction, window, capture, gui, held = self.make_click(
+            backend="cursor_sync", foreground=False)
+        interaction.result = False
+        with self.assertRaisesRegex(ForegroundClickError, "光标同步点击被放弃"):
+            self.click(task, gui, held)
+        self.assertEqual(interaction.events, [
+            ("move", 352, 716), ("click", 352, 716, "left", 0.10),
+        ])
 
     def test_source_has_no_raw_win32_mouse_injection(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "foreground_click.py").read_text(
@@ -2481,9 +2575,15 @@ class TestAutoTrainingIntegration(unittest.TestCase):
         self.assertEqual(task.validate_config("Training Mode", "Fixed Number of Runs"), None)
         self.assertEqual(task.validate_config(TRAINING_DUNGEON_CATEGORY, NOT_SELECTED), None)
         self.assertEqual(task.config_type[TRAINING_DUNGEON_CATEGORY]["options"],
-                         [NOT_SELECTED, *SUPPORTED_CATEGORIES])
+                         [NOT_SELECTED, *SUPPORTED_CATEGORIES, FOLLOW_GOAL])
         self.assertEqual(task.config_type[TRAINING_DUNGEON_CATEGORY]["sub_configs"],
-                         {group: [group] for group in SUPPORTED_CATEGORIES})
+                         {FOLLOW_GOAL: [FOLLOW_GOAL],
+                          **{group: [group] for group in SUPPORTED_CATEGORIES}})
+        self.assertEqual(task.config_type[FOLLOW_GOAL]["options"],
+                         [GOAL_CHOOSE, *GOAL_MATERIALS])
+        self.assertEqual(task.default_config[FOLLOW_GOAL], GOAL_CHOOSE)
+        self.assertIsNone(task.validate_config(FOLLOW_GOAL, GOAL_MATERIALS[0]))
+        self.assertIsNotNone(task.validate_config(FOLLOW_GOAL, "不存在的材料"))
         self.assertNotIn("重案回顾", task.config_type[TRAINING_DUNGEON_CATEGORY]["options"])
         self.assertNotIn("Training Dungeon", task.default_config)
         for group in SUPPORTED_CATEGORIES:
@@ -2566,7 +2666,8 @@ class TestAutoTrainingTask(unittest.TestCase):
         task = AutoTrainingTask(Mock(), None)
         self.assertEqual(task.name, "Auto Training")
         self.assertEqual(set(task.default_config), {
-            TRAINING_DUNGEON_CATEGORY, *SUPPORTED_CATEGORIES, "Training Mode", "Training Runs",
+            TRAINING_DUNGEON_CATEGORY, FOLLOW_GOAL, *SUPPORTED_CATEGORIES,
+            "Training Mode", "Training Runs",
             "Training Claim Multiplier", "Training Reserved Stamina",
             "Training Combat Timeout (s)", training_queue.TRAINING_QUEUE_ENABLED,
             training_queue.TRAINING_QUEUE,
@@ -2577,7 +2678,8 @@ class TestAutoTrainingTask(unittest.TestCase):
         self.assertIn("Fixed Number of Runs", task.config_type["Training Mode"]["options"])
         self.assertIn("Auto", task.config_type["Training Claim Multiplier"]["options"])
         self.assertEqual(task.config_type[TRAINING_DUNGEON_CATEGORY]["sub_configs"],
-                         {group: [group] for group in SUPPORTED_CATEGORIES})
+                         {FOLLOW_GOAL: [FOLLOW_GOAL],
+                          **{group: [group] for group in SUPPORTED_CATEGORIES}})
         first_category = SUPPORTED_CATEGORIES[0]
         other_category = SUPPORTED_CATEGORIES[1]
         self.assertEqual(task.config_type[first_category]["options"],
@@ -2668,6 +2770,498 @@ class TestAutoTrainingTask(unittest.TestCase):
         self.assertEqual(kwargs["code"], "training_not_applicable")
         self.assertEqual(kwargs["details"]["status"], "failed")
         self.assertEqual(kwargs["details"]["outcome"], "not_applicable")
+
+
+class TestTrainingGoalFollow(unittest.TestCase):
+    """跟随培养目标刷取：按培养目标页的材料分类只刷消耗体力的任务。"""
+
+    @staticmethod
+    def _w(text, x, y):
+        return _GoalWord(text, x, y)
+
+    def _words38(self):
+        # Real 1920x1080 template 38: 通用材料→资金筹集 30, 阅历材料→实战锻炼 30.
+        return [
+            self._w("培养还需获取资源", 651, 317),
+            self._w("通用材料", 600, 353),
+            self._w("资金筹集", 656, 448), self._w("30", 1373, 448),
+            self._w("前往", 1523, 447),
+            self._w("阅历材料", 600, 549),
+            self._w("实战锻炼", 656, 646), self._w("30", 1373, 646),
+            self._w("前往", 1523, 646),
+            self._w("更换培养目标", 1473, 832),
+        ]
+
+    def _words39(self):
+        # Real 1920x1080 template 39 after scrolling: two free tasks (no cost
+        # digits), then 手法钻研材料→英雄的道路 30.
+        return [
+            self._w("于采集区获取", 684, 434), self._w("前往", 1523, 435),
+            self._w("大世界击败", 650, 578), self._w("【狼人】类敌人后获取", 760, 578),
+            self._w("前往", 1523, 579),
+            self._w("手法钻研材料", 620, 679),
+            self._w("英雄的道路", 669, 772), self._w("30", 1373, 772),
+            self._w("前往", 1523, 772),
+            self._w("更换培养目标", 1473, 832),
+        ]
+
+    def test_picker_offers_follow_goal_and_the_three_material_categories(self):
+        task = AutoTrainingTask(Mock(), None)
+        info = task.config_type[TRAINING_DUNGEON_CATEGORY]
+        self.assertEqual(info["options"], [NOT_SELECTED, *SUPPORTED_CATEGORIES, FOLLOW_GOAL])
+        self.assertEqual(info["sub_configs"][FOLLOW_GOAL], [FOLLOW_GOAL])
+        self.assertEqual(task.config_type[FOLLOW_GOAL],
+                         {"type": "drop_down", "options": [GOAL_CHOOSE, *GOAL_MATERIALS]})
+        self.assertEqual(GOAL_MATERIALS, ("通用材料", "阅历材料", "手法钻研材料"))
+        self.assertEqual(task.default_config[FOLLOW_GOAL], GOAL_CHOOSE)
+        self.assertEqual(task.default_config[TRAINING_DUNGEON_CATEGORY], NOT_SELECTED)
+        self.assertIsNone(task.validate_config(TRAINING_DUNGEON_CATEGORY, FOLLOW_GOAL))
+        self.assertIsNotNone(task.validate_config(TRAINING_DUNGEON_CATEGORY, GOAL_MATERIALS[0]))
+        for material in GOAL_MATERIALS:
+            self.assertIsNone(task.validate_config(FOLLOW_GOAL, material))
+        self.assertIsNotNone(task.validate_config(FOLLOW_GOAL, "不存在的材料"))
+        self.assertIsNotNone(task.validate_config(FOLLOW_GOAL, CHOOSE))
+        # The category tabs' own dungeon lists stay untouched.
+        for group in SUPPORTED_CATEGORIES:
+            self.assertEqual(task.config_type[group]["options"], [CHOOSE, *dungeons_in(group)])
+
+    def test_selection_requires_a_material_and_runner_gets_follow_goal_arguments(self):
+        from src.training_options import goal_material, selected, selection
+
+        task = AutoTrainingTask(Mock(), None)
+        task.config = dict(task.default_config)
+        task.config[TRAINING_DUNGEON_CATEGORY] = FOLLOW_GOAL
+        # Follow-goal chosen but no material yet: nothing runnable, no fallback.
+        self.assertIsNone(selection(task.config))
+        self.assertIsNone(selected(task.config))
+        self.assertIsNone(goal_material(task.config))
+        with patch("src.tasks.AutoDailyTask.TrainingRunner") as factory, \
+                patch("src.tasks.AutoDailyTask.TaskRewardsSession"):
+            report, result = task._run_training()
+        factory.assert_not_called()
+        self.assertIsNone(result)
+        self.assertEqual(report.outcome, "not_applicable")
+
+        task.config[FOLLOW_GOAL] = "阅历材料"
+        self.assertEqual(selection(task.config), ("goal", "阅历材料"))
+        self.assertEqual(goal_material(task.config), "阅历材料")
+        # A follow-goal selection never masquerades as a fixed dungeon.
+        self.assertIsNone(selected(task.config))
+        training = Mock()
+        training.run.return_value = TrainingReport(
+            outcome="completed", mode="until_empty", dungeon="实战锻炼")
+        with patch("src.tasks.AutoDailyTask.TrainingRunner", return_value=training) as factory, \
+                patch("src.tasks.AutoDailyTask.TaskRewardsSession"):
+            report, result = task._run_training()
+        self.assertIsNone(factory.call_args.kwargs["dungeon"])
+        self.assertEqual(factory.call_args.kwargs["goal_material"], "阅历材料")
+        self.assertEqual(report.outcome, "completed")
+        self.assertIsNotNone(result)
+
+    def test_runner_accepts_follow_goal_only_with_a_supported_material(self):
+        session = FakeSession(world(), task=FakeOcrTask([]))
+        with self.assertRaises(ValueError):
+            TrainingRunner(session, goal_material=None, stability_timeout=.03, poll=.001,
+                           journal=PendingChargeLedger())
+        with self.assertRaises(ValueError):
+            TrainingRunner(session, goal_material="不存在的材料", stability_timeout=.03,
+                           poll=.001, journal=PendingChargeLedger())
+        runner = TrainingRunner(session, goal_material="手法钻研材料", stability_timeout=.03,
+                                poll=.001, journal=PendingChargeLedger())
+        self.assertIsNone(runner.selected_dungeon)
+        self.assertEqual(runner.goal_material, "手法钻研材料")
+        self.assertIsNone(runner.flow.target)
+        self.assertEqual(runner.flow.goal_material, "手法钻研材料")
+
+    def test_runner_reports_the_dungeon_resolved_from_the_training_goal(self):
+        session = FakeSession(world(), task=FakeOcrTask([]))
+        runner = TrainingRunner(session, goal_material="通用材料", stability_timeout=.03,
+                                poll=.001, combat_timeout=12, journal=PendingChargeLedger())
+        flow = _FakeTrainingFlow([90])
+        original = flow.goto_list
+
+        def goto_list():
+            flow.target = "资金筹集"
+            return original()
+
+        flow.goto_list = goto_list
+        runner.flow = flow
+        report = runner.run()
+        self.assertEqual(report.dungeon, "资金筹集")
+        self.assertEqual(report.outcome, "completed")
+        self.assertTrue(any("跟随培养目标「通用材料」" in note for note in report.notes))
+        self.assertTrue(any("资金筹集" in note for note in report.notes))
+
+    def _goal_runner(self, flow, *, material="阅历材料", mode="fixed", limit_runs=3,
+                     multiplier="1x", reserve=0, dungeons=("实战锻炼", "重力实验")):
+        session = FakeSession(world(), task=FakeOcrTask([]))
+        runner = TrainingRunner(
+            session, goal_material=material, mode=mode, limit_runs=limit_runs,
+            multiplier=multiplier, reserve=reserve, stability_timeout=.03, poll=.001,
+            combat_timeout=12, journal=PendingChargeLedger())
+        flow.target = None
+        flow.goal_dungeons = []
+        original = flow.goto_list
+        visited = []
+
+        def goto_list():
+            if flow.target is None:
+                flow.goal_dungeons = list(dungeons)
+                flow.target = flow.goal_dungeons[0]
+            visited.append(flow.target)
+            return original()
+
+        flow.goto_list = goto_list
+        runner.flow = flow
+        return runner, flow, visited
+
+    def test_runner_rotates_through_every_stamina_dungeon_under_the_goal_material(self):
+        flow = _FakeTrainingFlow([150])
+        runner, flow, visited = self._goal_runner(flow, mode="fixed", limit_runs=3,
+                                                  multiplier="1x")
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertTrue(report.returned_home)
+        self.assertEqual(report.confirmed_runs, 3)
+        self.assertEqual(report.confirmed_points, 90)
+        self.assertEqual(report.dungeon, "实战锻炼、重力实验")
+        self.assertEqual(visited, ["实战锻炼", "重力实验", "实战锻炼"])
+        names = [call[0] for call in flow.calls]
+        self.assertEqual(names.count("enter"), 3)
+        self.assertEqual(names.count("retry"), 0)
+        self.assertEqual(names.count("exit_result"), 3)
+        self.assertTrue(any("轮换到消耗体力的任务「重力实验」" in note for note in report.notes))
+        self.assertTrue(any("轮换到消耗体力的任务「实战锻炼」" in note for note in report.notes))
+
+    def test_runner_rotates_until_stamina_cannot_pay_the_next_stamina_task(self):
+        flow = _FakeTrainingFlow([90, 60, 30])
+        runner, flow, visited = self._goal_runner(flow, mode="until_empty",
+                                                  multiplier="1x")
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertTrue(report.returned_home)
+        self.assertEqual(report.confirmed_runs, 3)
+        self.assertEqual(report.confirmed_points, 90)
+        self.assertEqual(report.dungeon, "实战锻炼、重力实验")
+        self.assertEqual(visited, ["实战锻炼", "重力实验", "实战锻炼"])
+        names = [call[0] for call in flow.calls]
+        self.assertEqual(names.count("enter"), 3)
+        self.assertEqual(names.count("retry"), 0)
+        self.assertEqual(names.count("exit_result"), 3)
+
+    def test_runner_keeps_retrying_the_only_stamina_dungeon_under_the_material(self):
+        flow = _FakeTrainingFlow([150])
+        runner, flow, visited = self._goal_runner(flow, mode="fixed", limit_runs=3,
+                                                  multiplier="1x", dungeons=("英雄的道路",))
+        report = runner.run()
+        self.assertEqual(report.outcome, "completed")
+        self.assertEqual(report.confirmed_runs, 3)
+        self.assertEqual(report.dungeon, "英雄的道路")
+        self.assertEqual(visited, ["英雄的道路"])
+        names = [call[0] for call in flow.calls]
+        self.assertEqual(names.count("enter"), 1)
+        self.assertEqual(names.count("retry"), 2)
+        self.assertEqual(names.count("exit_result"), 1)
+        self.assertFalse(any("轮换到消耗体力的任务" in note for note in report.notes))
+
+    def test_stamina_cost_structure_on_real_templates_38_and_39(self):
+        cases = (
+            ("38", {448: True, 646: True}),
+            ("39", {435: False, 579: False, 773: True}),
+        )
+        for name, rows in cases:
+            frame = cv2.imread(f"ok_templates/{name}.png", cv2.IMREAD_COLOR)
+            self.assertIsNotNone(frame)
+            self.assertEqual(frame.shape[:2], (1080, 1920))
+            for y, expected in rows.items():
+                with self.subTest(template=name, y=y):
+                    self.assertIs(_stamina_cost(frame, y), expected)
+            # 1280x720 is the minimum supported 16:9 resolution; frames are
+            # normalised to the 1920x1080 reference before the structure check.
+            small = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+            normalized = normalize_frame(small)
+            self.assertEqual(normalized.shape[:2], (1080, 1920))
+            for y, expected in rows.items():
+                with self.subTest(template=name, y=y, scale="1280x720"):
+                    self.assertIs(_stamina_cost(normalized, y), expected)
+        self.assertIs(_stamina_cost(np.zeros((1080, 1920, 3), np.uint8), 448), False)
+
+    def test_goal_scene_recognises_overview_and_unselected_tab(self):
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        points = {
+            "training_heading": (664, 239),
+            "training_catalog_active": (270, 314),
+            "training_target": (656, 317),
+        }
+
+        def hit(name, *args, **kwargs):
+            return points.get(name)
+
+        with patch("src.training_flow._balance", return_value=240):
+            self.assertEqual(goal_scene(frame, object(), hit), Scene("goal", (349, 326), 240))
+            del points["training_target"]
+            with patch("src.training_flow._read",
+                       return_value=[_Word("培养还需获取资源", .34, .29)]):
+                self.assertEqual(goal_scene(frame, object(), hit), Scene("goal", (349, 326), 240))
+            with patch("src.training_flow._read", return_value=[]):
+                self.assertEqual(goal_scene(frame, object(), hit).page, "goal_tab")
+            points["training_catalog_active"] = (270, 520)
+            self.assertEqual(goal_scene(frame, object(), hit).page, "goal_tab")
+            del points["training_heading"]
+            self.assertEqual(goal_scene(frame, object(), hit).page, "unknown")
+
+    def test_goal_words_maps_ocr_boxes_back_to_1920x1080_panel_coordinates(self):
+        boxes = [
+            SimpleNamespace(name=" 手法 钻研材料 ", x=100, y=330, width=140, height=28),
+            SimpleNamespace(name="", x=0, y=0, width=10, height=10),
+        ]
+        task = FakeOcrTask(boxes)
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        words = _goal_words(task, frame)
+        self.assertEqual(len(words), 1)
+        self.assertEqual(words[0].text, "手法钻研材料")
+        self.assertAlmostEqual(words[0].x, 520 + 100 + 70)
+        self.assertAlmostEqual(words[0].y, 334 + 330 + 14)
+        self.assertEqual(task.calls[0][0], (538, 1120, 3))
+        self.assertEqual(task.calls[0][1], .80)
+
+    def test_goal_layout_groups_titles_with_buttons_and_material_headers(self):
+        headers, cards = _goal_layout(self._words38())
+        self.assertEqual(headers, [("通用材料", 353), ("阅历材料", 549)])
+        self.assertEqual([(owner, title, point) for owner, title, point, _y in cards], [
+            ("通用材料", "资金筹集", (1523, 447)),
+            ("阅历材料", "实战锻炼", (1523, 646)),
+        ])
+        headers, cards = _goal_layout(self._words39())
+        self.assertEqual(headers, [("手法钻研材料", 679)])
+        self.assertEqual([(owner, title, point) for owner, title, point, _y in cards], [
+            (None, "于采集区获取", (1523, 435)),
+            (None, "大世界击败【狼人】类敌人后获取", (1523, 579)),
+            ("手法钻研材料", "英雄的道路", (1523, 772)),
+        ])
+        # A row clipped at the panel edge is skipped until a later scroll.
+        clipped = _goal_layout([self._w("通用材料", 600, 353),
+                                self._w("资金筹集", 656, 858), self._w("前往", 1523, 858)])
+        self.assertEqual(clipped[1], [])
+
+    def test_goal_choice_collects_every_supported_stamina_consuming_task(self):
+        self.assertEqual(_goal_choice("阅历材料", [("实战锻炼", True)]), (["实战锻炼"], ""))
+        # Several paid tasks under one material are all farmed, in page order.
+        self.assertEqual(
+            _goal_choice("阅历材料", [("实战锻炼", True), ("重力实验", True)]),
+            (["实战锻炼", "重力实验"], ""))
+        # Free tasks are excluded even when they sit under the same material.
+        self.assertEqual(
+            _goal_choice("通用材料", [("资金筹集", True), ("于采集区获取", False),
+                                      ("大世界击败【狼人】类敌人后获取", False)]),
+            (["资金筹集"], ""))
+        self.assertEqual(
+            _goal_choice("阅历材料", [("于采集区获取", False), ("实战锻炼", True),
+                                      ("大世界击败【狼人】类敌人后获取", False),
+                                      ("重力实验", True)]),
+            (["实战锻炼", "重力实验"], ""))
+        # Repeated sightings from overlapping scroll steps are de-duplicated.
+        self.assertEqual(
+            _goal_choice("阅历材料", [("实战锻炼", True), ("重力实验", True),
+                                      ("实战锻炼", True)]),
+            (["实战锻炼", "重力实验"], ""))
+        dungeon, reason = _goal_choice("通用材料", [("于采集区获取", False)])
+        self.assertIsNone(dungeon)
+        self.assertIn("只有不消耗体力的任务", reason)
+        self.assertIn("已自动排除", reason)
+        dungeon, reason = _goal_choice("通用材料", [("资金筹集", True), ("不存在的任务", True)])
+        self.assertIsNone(dungeon)
+        self.assertIn("不在自动历练支持的副本中", reason)
+        self.assertIn("不存在的任务", reason)
+        dungeon, reason = _goal_choice("通用材料", [("不存在的任务", True)])
+        self.assertIsNone(dungeon)
+        self.assertIn("不在自动历练支持的副本中", reason)
+        dungeon, reason = _goal_choice("通用材料", [])
+        self.assertIsNone(dungeon)
+        self.assertIn("没有可刷取的副本", reason)
+
+    def _goal_flow(self, material):
+        session = _FlowSession()
+        flow = TrainingFlow(SimpleNamespace(), session, None, lambda: None,
+                            sleep=lambda seconds: None, goal_material=material)
+        return flow, session
+
+    def test_resolve_goal_scans_from_top_and_picks_stamina_task_under_material(self):
+        frames38, frames39 = object(), object()
+        words = [self._words38(), self._words39()]
+        stamina = {646: True, 435: False, 579: False, 772: True}
+
+        # 阅历材料: 实战锻炼 is on template 38; the free tasks below it (39) are
+        # collected as non-stamina and excluded, so 实战锻炼 still wins.
+        flow, session = self._goal_flow("阅历材料")
+        flow._capture = Mock(side_effect=[frames38, frames39])
+        with patch("src.training_flow._goal_words", side_effect=words), \
+                patch("src.training_flow._stamina_cost",
+                      side_effect=lambda frame, y: stamina[y]):
+            self.assertEqual(flow._resolve_goal(), ["实战锻炼"])
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.scrolls, [(620.0, 400.0, 12), (620.0, 400.0, -1)])
+
+        # 手法钻研材料: header is below the fold on 38; read on 39 and stop
+        # once the same page repeats.
+        flow, session = self._goal_flow("手法钻研材料")
+        flow._capture = Mock(side_effect=[frames38, frames39, frames39, frames39])
+        with patch("src.training_flow._goal_words",
+                   side_effect=[self._words38(), self._words39(),
+                                self._words39(), self._words39()]), \
+                patch("src.training_flow._stamina_cost",
+                      side_effect=lambda frame, y: stamina[y]):
+            self.assertEqual(flow._resolve_goal(), ["英雄的道路"])
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.scrolls[0], (620.0, 400.0, 12))
+        self.assertTrue(all(count == -1 for _x, _y, count in session.scrolls[1:]))
+
+    def test_goal_shift_measures_how_far_common_cards_moved_up(self):
+        before = [(None, "资金筹集", (1523, 447), 447),
+                  (None, "实战锻炼", (1523, 646), 646)]
+        after = [(None, "资金筹集", (1523, 407), 407),
+                 (None, "实战锻炼", (1523, 606), 606)]
+        self.assertEqual(_goal_shift(before, after), 40)
+        self.assertIsNone(_goal_shift(
+            before, [(None, "于采集区获取", (1523, 500), 500)]))
+
+    def test_goal_scroll_step_scrolls_several_notches_from_the_measured_shift(self):
+        # One notch moved 40 px: scroll 7 notches (~280 px) per OCR round.
+        self.assertEqual(_goal_scroll_step(40, 1), 7)
+        self.assertEqual(_goal_scroll_step(280, 7), 7)
+        # One notch moved 150 px: two notches stay under the 300 px cap.
+        self.assertEqual(_goal_scroll_step(150, 1), 2)
+        self.assertEqual(_goal_scroll_step(300, 2), 2)
+        # A large per-notch movement, or no measurement, never speeds up blindly.
+        self.assertEqual(_goal_scroll_step(200, 1), 1)
+        self.assertEqual(_goal_scroll_step(None, 3), 3)
+        self.assertEqual(_goal_scroll_step(0, 3), 3)
+        # Very small notches are capped at 8 notches per round.
+        self.assertEqual(_goal_scroll_step(10, 1), 8)
+
+    def test_resolve_goal_scrolls_several_notches_per_ocr_round_after_measuring(self):
+        entries = [
+            ("通用材料", 600, 353), ("资金筹集", 656, 448), ("30", 1350, 448),
+            ("前往", 1523, 447),
+            ("阅历材料", 600, 549), ("实战锻炼", 656, 646), ("30", 1350, 646),
+            ("前往", 1523, 646),
+            ("于采集区获取", 684, 787), ("前往", 1523, 787),
+            ("大世界击败【狼人】类敌人后获取", 700, 931), ("前往", 1523, 931),
+            ("手法钻研材料", 600, 1032), ("英雄的道路", 656, 1125), ("30", 1350, 1125),
+            ("前往", 1523, 1125),
+        ]
+
+        def page(shift):
+            return [self._w(text, x, y - shift) for text, x, y in entries
+                    if 334 <= y - shift <= 872]
+
+        stamina_bases = (447, 646, 1125)
+        flow, session = self._goal_flow("阅历材料")
+        # Each wheel notch moves the list 40 px.  The first scroll stays at one
+        # notch; after measuring that 40 px shift the next scroll uses 7 notches.
+        flow._capture = Mock(side_effect=[0, 40, 320])
+        with patch("src.training_flow._goal_words",
+                   side_effect=lambda task, frame: page(frame)), \
+                patch("src.training_flow._stamina_cost",
+                      side_effect=lambda frame, y: any(
+                          abs(y - (base - frame)) <= 2 for base in stamina_bases)):
+            self.assertEqual(flow._resolve_goal(), ["实战锻炼"])
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.scrolls, [(620.0, 400.0, 12),
+                                           (620.0, 400.0, -1),
+                                           (620.0, 400.0, -7)])
+
+    def test_resolve_goal_returns_all_stamina_dungeons_under_material(self):
+        # The live goal page lists two paid tasks under 阅历材料: 实战锻炼 and
+        # 重力实验, with free tasks around them.  Both paid tasks are returned
+        # in page order and the free ones are still excluded.
+        page = [
+            self._w("通用材料", 600, 353), self._w("资金筹集", 656, 448),
+            self._w("30", 1350, 448), self._w("前往", 1523, 447),
+            self._w("于采集区获取", 684, 434), self._w("前往", 1523, 435),
+            self._w("阅历材料", 600, 549), self._w("实战锻炼", 656, 646),
+            self._w("30", 1350, 646), self._w("前往", 1523, 646),
+            self._w("大世界击败【狼人】类敌人后获取", 700, 579), self._w("前往", 1523, 579),
+            self._w("重力实验", 656, 772), self._w("30", 1350, 772),
+            self._w("前往", 1523, 772),
+        ]
+        stamina = {448: True, 435: False, 579: False, 646: True, 772: True}
+        flow, session = self._goal_flow("阅历材料")
+        flow._capture = Mock(return_value=object())
+        with patch("src.training_flow._goal_words", return_value=page), \
+                patch("src.training_flow._stamina_cost",
+                      side_effect=lambda frame, y: stamina[y]):
+            self.assertEqual(flow._resolve_goal(), ["实战锻炼", "重力实验"])
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.keys, [])
+        self.assertIsNone(flow.target)
+
+    def test_resolve_goal_stops_before_any_click_when_only_free_tasks_exist(self):
+        frame = object()
+        free_only = [self._w("通用材料", 600, 353),
+                     self._w("于采集区获取", 684, 434), self._w("前往", 1523, 435)]
+        flow, session = self._goal_flow("通用材料")
+        flow._capture = Mock(return_value=frame)
+        with patch("src.training_flow._goal_words", return_value=free_only), \
+                patch("src.training_flow._stamina_cost", return_value=False):
+            with self.assertRaises(TrainingSkip) as caught:
+                flow._resolve_goal()
+        self.assertIn("只有不消耗体力的任务", str(caught.exception))
+        self.assertIsNone(flow.target)
+        self.assertEqual(session.clicks, [])
+        self.assertEqual(session.keys, [])
+        self.assertEqual(session.scrolls[0], (620.0, 400.0, 12))
+
+    def test_resolve_goal_rejects_missing_material_without_scrolling(self):
+        flow, session = self._goal_flow("通用材料")
+        flow._capture = Mock(return_value=object())
+        with patch("src.training_flow._goal_words", return_value=self._words39()):
+            with self.assertRaises(TrainingSkip) as caught:
+                flow._resolve_goal()
+        self.assertIn("未找到「通用材料」分类", str(caught.exception))
+        self.assertEqual(session.clicks, [])
+        self.assertTrue(all(count == -1 for _x, _y, count in session.scrolls[1:]))
+
+    def test_goto_list_follow_goal_reads_overview_then_opens_the_resolved_category(self):
+        clock = _FakeClock()
+        session = _FlowSession()
+        flow = TrainingFlow(SimpleNamespace(), session, None, lambda: None,
+                            clock=clock, sleep=clock.sleep, goal_material="手法钻研材料")
+        pages = [
+            Scene("goal", (349, 326), energy=90), Scene("goal", (349, 326), energy=90),
+            Scene("prep", (352, 716), energy=90), Scene("prep", (352, 716), energy=90),
+            Scene("prep", (352, 716), energy=90),
+            Scene("list", (1240, 145), energy=90), Scene("list", (1240, 145), energy=90),
+        ]
+        flow.sample = lambda reward=False, in_run=False: pages.pop(0)
+        flow._resolve_goal = Mock(return_value=["英雄的道路"])
+        selected_view = flow.goto_list()
+        self.assertEqual(selected_view, Scene("list", (1240, 145), energy=90))
+        self.assertEqual(flow.target, "英雄的道路")
+        self.assertEqual(flow.goal_dungeons, ["英雄的道路"])
+        self.assertEqual(len(session.clicks), 1)
+        self.assertAlmostEqual(session.clicks[0][0], 352 * 1280 / 1920)
+        self.assertAlmostEqual(session.clicks[0][1], 716 * 720 / 1080)
+
+    def test_goto_list_follow_goal_clicks_unselected_tab_to_reach_overview(self):
+        clock = _FakeClock()
+        session = _FlowSession()
+        flow = TrainingFlow(SimpleNamespace(), session, None, lambda: None,
+                            clock=clock, sleep=clock.sleep, goal_material="通用材料")
+        pages = [
+            Scene("goal_tab", (349, 326), energy=90), Scene("goal_tab", (349, 326), energy=90),
+            Scene("goal", (349, 326), energy=90), Scene("goal", (349, 326), energy=90),
+            Scene("list", (1524, 646), energy=90), Scene("list", (1524, 646), energy=90),
+        ]
+        flow.sample = lambda reward=False, in_run=False: pages.pop(0)
+        flow._resolve_goal = Mock(return_value=["实战锻炼"])
+        selected_view = flow.goto_list()
+        self.assertEqual(selected_view, Scene("list", (1524, 646), energy=90))
+        self.assertEqual(flow.target, "实战锻炼")
+        self.assertEqual(flow.goal_dungeons, ["实战锻炼"])
+        self.assertEqual(len(session.clicks), 1)
+        self.assertAlmostEqual(session.clicks[0][0], 349 * 1280 / 1920)
+        self.assertAlmostEqual(session.clicks[0][1], 326 * 720 / 1080)
 
 
 if __name__ == "__main__":

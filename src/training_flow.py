@@ -27,11 +27,13 @@ from src.camera_control import (
     turn_view,
 )
 from src.combat_input import combat_input, send_lock_click
+from src.compat.ok_script.navigation import (
+    hold_navigation_key,
+    uses_foreground_navigation,
+)
 from src.daily_rewards import RewardsError
 from src.foreground_click import click_training_point
 from src.frame_geometry import (
-    attach_geometry,
-    geometry_of,
     FrameGeometryError,
     client_area,
     resize_reference,
@@ -41,6 +43,7 @@ from src.held_inputs import register_pause_listener
 from src import keybindings
 from src.task_control import task_stopped
 from src.training_combat import AttackHold, CombatPolicy, combat_state
+from src.training_options import GOAL_MATERIALS
 from src.training_reader import TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS
 
 
@@ -59,6 +62,15 @@ _TABS = {
     "行装整顿": ("gear", 618),
     "手法积累": ("catalog_method", 716),
 }
+# The title and the four category labels are drawn over the blurred training
+# backdrop.  On a real 2560x1440 WGC frame (and its 1280x720..2304x1296
+# rescales) the title scored 0.882-0.898 and the unselected tabs 0.756-0.836,
+# while unrelated 16:9 screens stayed below 0.43.  The old .90/.86 cutoffs
+# therefore rejected the selected 培养目标 overview before its category tab
+# could be opened.  Keep separate margins here; the selected marker (.82),
+# target card, and every post-click check remain strict.
+_HEADING_SCORE = .86
+_TAB_SCORE = .73
 # Camera deltas live in camera_control and are re-exported above for callers
 # and tests that calibrate the training reward search.
 _TURNS = {"reward_" + name: name
@@ -86,6 +98,26 @@ _LEVEL_TEMPLATES = (
     "training_level_tier_inverse",
 )
 _APPROACH_STEPS = 42
+# 「跟随培养目标刷取」 reads the training-goal overview (templates 38/39).  Its
+# right-hand resource panel lists a material header followed by task cards.
+# Stamina-consuming cards draw a narrow stamina icon plus digits in the cost
+# column; free tasks draw one wide, number-less icon.  The panel bounds exclude
+# the left tab column (which repeats 手法钻研材料 as a tab subtitle) and the
+# page hint above the list.  Coordinates are on the 1920x1080 reference.
+_GOAL_TAB = (349, 326)
+_GOAL_POINT = (930, 600)
+_GOAL_PANEL = (520, 334, 1640, 872)
+_GOAL_SCROLL_UP = 12
+_GOAL_SCROLL_LIMIT = 24
+# One wheel notch moves the overview list only a little, and each OCR round
+# costs far more than the wheel event itself.  After the first notch the scan
+# measures how far the list really moved and scrolls several notches per round,
+# capped so two consecutive frames still overlap well beyond the read window.
+_GOAL_SCROLL_SAFE = 300
+_GOAL_SCROLL_MAX = 8
+_GOAL_ACTION = "前往"
+_GOAL_OTHER = ("更换培养目标", "前往")
+_STAMINA_THRESHOLD = 130
 
 
 class TrainingSkip(RuntimeError):
@@ -154,11 +186,10 @@ def normalize_frame(frame):
                 "请将游戏客户区设为 16:9（历练按 1920×1080 标定），已停止"
             ) from None
         raise RuntimeError("未捕获到游戏画面，已停止") from None
-    geometry = geometry_of(client)
     frame = resize_reference(client, interpolation=cv2.INTER_LINEAR)
     if frame.ndim == 2:
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-    return attach_geometry(np.ascontiguousarray(frame[:, :, :3]), geometry)
+    return np.ascontiguousarray(frame[:, :, :3])
 
 
 def _ratio(text):
@@ -251,10 +282,11 @@ def _list_target(frame, hit, target):
     def find(key, x, y, right, bottom, threshold=.86):
         return hit("training_" + key, x, y, right, bottom, threshold)
 
-    if not find("heading", 560, 182, 784, 290, .90) or find("notice", 878, 360, 1046, 476):
+    if (not find("heading", 560, 182, 784, 290, _HEADING_SCORE)
+            or find("notice", 878, 360, 1046, 476)):
         return None
     tab_key, base_y = _TABS[group]
-    tab = find(tab_key, 267, base_y - 70, 462, base_y + 37)
+    tab = find(tab_key, 267, base_y - 70, 462, base_y + 37, _TAB_SCORE)
     active = find("catalog_active", 244, 280, 303, 830, .82)
     if not tab or not active:
         return None
@@ -506,6 +538,197 @@ def _same_view(before, after):
         and max(abs(a - b) for a, b in zip(before.point, after.point)) <= 4)
 
 
+@dataclass(frozen=True)
+class _GoalWord:
+    """One OCR word of the training-goal resource panel, in 1920x1080 pixels."""
+
+    text: str
+    x: float
+    y: float
+
+
+def _stamina_cost(frame, y):
+    """Return True when the goal card's cost column shows a stamina cost.
+
+    Calibrated on the real 1920x1080 training-goal overview (templates 38/39,
+    including 1280x720/1600x900/2304x1296 rescales): a stamina card draws the
+    narrow stamina icon followed by digits, leaving at least one fully dark
+    column around x=1367..1377 between them; a free task draws one wide,
+    number-less icon that spans that gap.  OCR alone is not reliable here
+    (``130`` for 30, ``49``/``5`` for the wide icon), so the structure decides.
+    """
+    top, bottom = int(y) - 26, int(y) + 26
+    if top < 0 or bottom > frame.shape[0] or frame.shape[1] < 1410:
+        return False
+    strip = np.asarray(frame[top:bottom, 1320:1410, :3])
+    gray = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
+    bright = (gray > _STAMINA_THRESHOLD).sum(axis=0) > 0
+    xs = np.nonzero(bright)[0]
+    if not len(xs):
+        return False
+    left, right = int(xs[0]), int(xs[-1])
+    gap = [index for index in range(1367 - 1320, 1377 - 1320 + 1) if not bright[index]]
+    left_bright = int(bright[:1365 - 1320].sum())
+    right_bright = int(bright[1374 - 1320:1404 - 1320].sum())
+    return bool(
+        left >= 1338 - 1320 and 1390 - 1320 <= right <= 1405 - 1320
+        and gap and left_bright >= 12 and right_bright >= 10)
+
+
+def _goal_words(task, frame):
+    """OCR the right-hand training-goal resource panel at native scale."""
+    x, y, right, bottom = _GOAL_PANEL
+    crop = np.ascontiguousarray(frame[y:bottom, x:right, :3])
+    try:
+        boxes = task.ocr(frame=crop, threshold=.80, log=False, screenshot=False) or ()
+    except TypeError:
+        boxes = task.ocr(frame=crop, threshold=.80) or ()
+    words = []
+    for box in boxes:
+        raw = getattr(box, "name", None) or getattr(box, "text", "") or ""
+        text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(raw)))
+        if not text:
+            continue
+        words.append(_GoalWord(
+            text,
+            x + box.x + box.width / 2,
+            y + box.y + box.height / 2,
+        ))
+    return words
+
+
+def _goal_layout(words):
+    """Group the goal panel's OCR words into material headers and task cards.
+
+    Returns ``(headers, cards)`` where headers is ``[(material, y)]`` and cards
+    is ``[(owner, title, point, y)]`` sorted top-to-bottom.  ``owner`` is the
+    material header closest above the card row, or None when that header has
+    scrolled out of view.  A card row is one 前往 button plus the title words
+    on the same horizontal band to its left.  Rows whose button is clipped at
+    the panel edge are skipped; they are read on the next scroll step.
+    """
+    headers = sorted(
+        ((word.text, word.y) for word in words if word.text in GOAL_MATERIALS),
+        key=lambda item: item[1])
+    buttons = sorted((word for word in words if word.text == _GOAL_ACTION),
+                     key=lambda word: word.y)
+    cards = []
+    for button in buttons:
+        if not (_GOAL_PANEL[1] + 40 <= button.y <= _GOAL_PANEL[3] - 30):
+            continue
+        row = [
+            word for word in words
+            if word != button
+            and abs(word.y - button.y) <= 24
+            and 540 <= word.x < 1250
+            and word.text not in GOAL_MATERIALS
+            and word.text not in _GOAL_OTHER
+            and not re.fullmatch(r"[0-9/]+", word.text)
+        ]
+        if not row:
+            continue
+        row.sort(key=lambda word: (round(word.y / 14), word.x))
+        title = "".join(word.text for word in row)
+        owner = None
+        for material, header_y in headers:
+            if header_y < button.y - 20:
+                owner = material
+        cards.append((owner, title, (int(round(button.x)), int(round(button.y))), button.y))
+    cards.sort(key=lambda card: card[3])
+    return headers, cards
+
+
+def _goal_shift(previous, cards):
+    """Return how many pixels the goal list moved up between two OCR reads.
+
+    Card titles are matched between the two frames; returns None when no card
+    stayed in view long enough to measure the movement.
+    """
+    before = {}
+    for _owner, title, _point, y in previous:
+        before.setdefault(title, y)
+    shifts = []
+    for _owner, title, _point, y in cards:
+        if title in before:
+            shifts.append(before[title] - y)
+    if not shifts:
+        return None
+    shifts.sort()
+    return shifts[len(shifts) // 2]
+
+
+def _goal_scroll_step(shift, used):
+    """Pick how many wheel notches the next scroll round should send.
+
+    ``shift`` is the measured displacement of the previous ``used`` notches.
+    The next round scrolls up to ``_GOAL_SCROLL_SAFE`` pixels, which is well
+    below the panel's read window so no card can slip past between two frames.
+    Unknown or zero movement keeps the previous count.
+    """
+    if not used or used < 1 or shift is None or shift <= 0:
+        return max(1, used or 1)
+    per_notch = shift / used
+    if per_notch <= 0:
+        return 1
+    return max(1, min(_GOAL_SCROLL_MAX, int(_GOAL_SCROLL_SAFE / per_notch)))
+
+
+def _goal_choice(material, cards):
+    """Collect every stamina-consuming dungeon seen for the material.
+
+    ``cards`` holds ``(title, stamina)`` pairs seen for the material.  Returns
+    ``(dungeons, reason)``; ``dungeons`` lists the supported
+    stamina-consuming dungeons in the order they appear on the page, or is
+    None with a user-facing reason when the category offers nothing payable
+    or a paid task is not supported.  Free tasks never take part in the
+    decision.
+    """
+    entries = []
+    for title, stamina in cards:
+        entry = (title, bool(stamina))
+        if entry not in entries:
+            entries.append(entry)
+    if not entries:
+        return None, f"培养目标页的「{material}」分类下没有可刷取的副本，未前往"
+    stamina_titles = []
+    for title, stamina in entries:
+        if stamina and title not in stamina_titles:
+            stamina_titles.append(title)
+    if not stamina_titles:
+        return None, (f"培养目标页的「{material}」分类下只有不消耗体力的任务，"
+                      "已自动排除，未前往")
+    unsupported = [title for title in stamina_titles
+                   if title not in TRAINING_DUNGEON_OPTIONS]
+    if unsupported:
+        return None, (f"培养目标页的「{material}」分类下的消耗体力任务"
+                      f"「{'、'.join(unsupported)}」不在自动历练支持的副本中，未前往")
+    return stamina_titles, ""
+
+
+def goal_scene(frame, task, hit):
+    """Recognise training pages while a followed training goal is unresolved.
+
+    The 培养目标 overview is identified by its selected left tab marker and the
+    right-hand resource heading; any other training page shows the same tab
+    unselected and can be switched to the overview by clicking it.
+    """
+    if _indirect(hit) or hit("training_notice", 878, 360, 1046, 476, .86):
+        return Scene()
+    if not hit("training_heading", 560, 182, 784, 290, _HEADING_SCORE):
+        return Scene()
+    active = hit("training_catalog_active", 244, 280, 303, 830, .82)
+    energy = _balance(task, frame, 1571)
+    overview = bool(active and abs(active[1] - 314) <= 12)
+    if overview and not hit("training_target", 510, 276, 805, 382, .86):
+        # The target-card template can lose the right-hand heading; the
+        # overview's own OCR title still identifies the page.
+        words = _read(task, frame, (536, 290, 790, 340))
+        overview = any("培养还需获取资源" in word.text for word in words)
+    if overview:
+        return Scene("goal", _GOAL_TAB, energy)
+    return Scene("goal_tab", _GOAL_TAB, energy)
+
+
 def _recognize_target(frame, task, hit, target):
     if target not in TRAINING_DUNGEON_OPTIONS or _indirect(hit):
         return Scene()
@@ -513,7 +736,7 @@ def _recognize_target(frame, task, hit, target):
     def words(box):
         return tuple(word.text.strip().replace(" ", "") for word in _read(task, frame, box))
 
-    if hit("training_heading", 560, 182, 784, 290, .90):
+    if hit("training_heading", 560, 182, 784, 290, _HEADING_SCORE):
         step = _list_target(frame, hit, target)
         if step:
             return Scene(*step, _balance(task, frame, 1571))
@@ -636,10 +859,17 @@ class TrainingFlow:
     """Drive one training run from a confirmed page to a verified reward page."""
 
     def __init__(self, task, session, target, guard, *, combat_guard=None,
-                 clock=monotonic, sleep=None):
+                 clock=monotonic, sleep=None, goal_material=None):
         self.task = task
         self.session = session
         self.target = target
+        # Follow-goal mode starts with target=None and reads the dungeon from
+        # the 培养目标 overview; ``goal_material`` is the chosen material
+        # category.  A normal run passes a fixed target and no goal_material.
+        self.goal_material = goal_material
+        # Every stamina-consuming dungeon found under the followed material,
+        # in page order; the runner rotates through them run by run.
+        self.goal_dungeons = []
         self.guard = guard
         self.combat_guard = combat_guard or guard
         self.clock = clock
@@ -664,10 +894,6 @@ class TrainingFlow:
             raise RuntimeError("未捕获到游戏画面，已停止")
         self._raw_shape = getattr(raw, "shape", None)
         frame = normalize_frame(raw)
-        self._frame_geometry = geometry_of(frame)
-        setter = getattr(self.session, "set_frame_geometry", None)
-        if callable(setter):
-            setter(self._frame_geometry)
         self.last_frame = frame
         return frame
 
@@ -676,17 +902,12 @@ class TrainingFlow:
         if is_foreground_interaction(interaction) or is_background_interaction(interaction):
             # The default Pynput/PyDirect backends send the real click through
             # ok-script's task.click -> interaction.click; the helper adds the
-            # stop/user-input/focus/occlusion checks and refuses non-foreground
-            # backends.  The experimental PostMessage backend cannot switch
-            # training category tabs (window messages are ignored there), so
-            # click_training_point refuses it instead of sending raw Win32
-            # mouse events behind the framework's back.
+            # stop/user-input/focus/occlusion checks.  CursorSyncBackground is
+            # accepted through its cursor-synchronised click without raising the
+            # game; a plain PostMessage backend still cannot switch training
+            # category tabs and is refused instead of bypassing the framework.
             self.guard()
-            geometry = getattr(self, "_frame_geometry", None)
-            if geometry is None:
-                click_training_point(self.task, point, self._raw_shape)
-            else:
-                click_training_point(self.task, point, self._raw_shape, geometry=geometry)
+            click_training_point(self.task, point, self._raw_shape)
             return
         # TaskRewardsSession.click uses the old 1280x720 calibration and scales
         # by relative coordinates, so convert from the 1920x1080 reference.
@@ -737,7 +958,11 @@ class TrainingFlow:
         except NavigationError as exc:
             raise RuntimeError(str(exc)) from exc
         try:
-            view = recognize(frame, self.task, hit, in_run=in_run or reward, target=self.target)
+            if self.target is None and not (in_run or reward):
+                view = goal_scene(frame, self.task, hit)
+            else:
+                view = recognize(frame, self.task, hit, in_run=in_run or reward,
+                                 target=self.target)
             if not in_run and not reward and view.page == "unknown":
                 nav = navigation_scene(frame, self.task, hit)
                 if nav.page != "unknown":
@@ -811,9 +1036,13 @@ class TrainingFlow:
     # ---- navigation ------------------------------------------------------
     def goto_list(self):
         """Navigate from world/menu/roam/training pages to the target card list."""
+        follow = self.target is None
+        panel_pages = {"prep", "scroll", "list"}
+        if follow:
+            panel_pages |= {"goal", "goal_tab"}
         view = self.wait(
-            {"world", "menu", "roam", "prep", "scroll", "list", "travel",
-             "gate_walk", "open_prompt", "difficulty", "enter", "battle"}, 8,
+            {"world", "menu", "roam", "travel", "gate_walk", "open_prompt",
+             "difficulty", "enter", "battle"} | panel_pages, 8,
             reason="未确认历练入口或下一页")
         for _ in range(8):
             if view.page == "world":
@@ -821,7 +1050,7 @@ class TrainingFlow:
                 # training selection is already visible there, so do not go
                 # through Esc -> main menu -> to-do entry first.
                 self._press(keybindings.key_for("training_panel"))
-                view = self.wait({"roam", "prep", "scroll", "list"}, 8,
+                view = self.wait({"roam"} | panel_pages, 8,
                                  reason="按 F2 后未确认历练页签")
             elif view.page == "menu":
                 self._press(keybindings.key_for("back"))
@@ -831,8 +1060,21 @@ class TrainingFlow:
                 if not view.point:
                     raise RuntimeError("未确认漫游页中的历练页签")
                 self._click(view.point)
-                view = self.wait({"prep", "scroll", "list"}, 8,
+                view = self.wait(panel_pages, 8,
                                  reason="切换到历练后未确认副本列表")
+            elif view.page == "goal_tab":
+                self._click(view.point or _GOAL_TAB)
+                view = self.wait({"goal"}, 6,
+                                 reason="切换到培养目标页后未确认资源列表")
+            elif view.page == "goal":
+                dungeons = self._resolve_goal()
+                self.goal_dungeons = list(dungeons)
+                self.target = self.goal_dungeons[0]
+                # The overview is now read as the normal training flow: it is
+                # either the category tab to open or, for 实战锻炼, the card's
+                # own 前往 button already visible on this page.
+                view = self.wait({"prep", "scroll", "list"}, 8,
+                                 reason="读取培养目标后未确认历练列表")
             elif view.page == "prep":
                 if not view.point or view.energy is None:
                     raise TrainingSkip("未确认历练分类或精力读数，未前往")
@@ -853,6 +1095,97 @@ class TrainingFlow:
             else:
                 raise TrainingSkip("当前页面不是可选择的历练列表，未继续")
         raise RuntimeError("未能进入历练副本列表")
+
+    # ---- follow training goal -------------------------------------------
+    def _goal_scroll(self, count):
+        self.guard()
+        # TaskRewardsSession.scroll takes 1280x720 coordinates and a wheel count.
+        self.session.scroll(_GOAL_POINT[0] * 1280 / 1920,
+                            _GOAL_POINT[1] * 720 / 1080, count)
+        self._sleep(.35)
+
+    def _resolve_goal(self):
+        """Read the training-goal overview and return the dungeons to farm.
+
+        Only stamina-consuming cards count; free tasks are ignored.  The list
+        is scanned from the top so a material category whose header or cards
+        are below the fold is still read.  Anything ambiguous stops before a
+        tab, travel or stamina action is sent.  When the material category
+        lists several stamina-consuming tasks, all of them are returned in
+        page order so the runner can rotate through them.
+        """
+        material = self.goal_material
+        if material not in GOAL_MATERIALS:
+            raise TrainingSkip("未选择培养目标分类，未前往")
+        # A previous visit may have left the list scrolled to the bottom.
+        self._goal_scroll(_GOAL_SCROLL_UP)
+        self._sleep(.20)
+        seen = []
+        started = False
+        finished = False
+        signature = None
+        stable = 0
+        previous_cards = None
+        scroll_count = 1
+        for _ in range(_GOAL_SCROLL_LIMIT):
+            self.guard()
+            frame = self._capture()
+            words = _goal_words(self.task, frame)
+            headers, cards = _goal_layout(words)
+            if previous_cards is not None:
+                # ``scroll_count`` was the wheel count that produced this
+                # frame; measure its real displacement before choosing the
+                # next one.  The first scroll stays at one notch so the
+                # calibration itself can never skip a card.
+                scroll_count = _goal_scroll_step(
+                    _goal_shift(previous_cards, cards), scroll_count)
+            previous_cards = cards
+            target_ys = [header_y for name, header_y in headers if name == material]
+            if target_ys:
+                started = True
+                top = max(target_ys)
+                for owner, title, _point, y in cards:
+                    if owner != material:
+                        continue
+                    entry = (title, bool(_stamina_cost(frame, y)))
+                    if entry not in seen:
+                        seen.append(entry)
+                if any(name != material and header_y > top + 20
+                       for name, header_y in headers):
+                    finished = True
+            elif started:
+                # The material header scrolled off the top edge.  Rows above
+                # the next material header are this material's remaining cards.
+                next_y = min((header_y for _name, header_y in headers), default=None)
+                for _owner, title, _point, y in cards:
+                    if next_y is not None and y > next_y:
+                        continue
+                    entry = (title, bool(_stamina_cost(frame, y)))
+                    if entry not in seen:
+                        seen.append(entry)
+                if next_y is not None:
+                    finished = True
+            if finished:
+                break
+            signature_now = tuple(sorted(word.text for word in words))
+            if signature_now == signature:
+                stable += 1
+                if stable >= 2:
+                    finished = True
+                    break
+            else:
+                stable = 0
+                signature = signature_now
+            self._goal_scroll(-scroll_count)
+        else:
+            raise TrainingSkip(f"培养目标页滚动后仍未读完「{material}」分类，未前往")
+        if not started:
+            raise TrainingSkip(f"培养目标页未找到「{material}」分类，未前往")
+        dungeons, reason = _goal_choice(material, seen)
+        if dungeons is None:
+            raise TrainingSkip(reason)
+        self._report_navigation(f"跟随培养目标「{material}」→ {'、'.join(dungeons)}")
+        return dungeons
 
     def _approach(self, view, walk, prompt, *, reward=False):
         routes = {walk, prompt}
@@ -903,7 +1236,20 @@ class TrainingFlow:
             reporter("历练导航", text)
 
     def _approach_walk(self, state):
-        self._hold_key(keybindings.key_for("walk"), walk_hold_seconds(state.walk_streak))
+        key = keybindings.key_for("walk")
+        seconds = walk_hold_seconds(state.walk_streak)
+        if uses_foreground_navigation(self.task):
+            # 仿 Els：后台窗口消息无法让角色走动，按住移动键前先把游戏切回
+            # 真实前台，再用真实键盘按住；转视角同样由 turn_view 切回前台。
+            self.guard()
+            hold_navigation_key(
+                self.task, key, seconds,
+                "未能将游戏切回前台，未在历练中移动",
+                after_sleep=0.08,
+            )
+            self.guard()
+        else:
+            self._hold_key(key, seconds)
         state.moves += 1
         state.walk_streak += 1
         if state.reward:

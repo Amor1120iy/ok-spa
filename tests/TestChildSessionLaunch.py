@@ -291,6 +291,21 @@ class TestChildSessionGameLauncher(_CoordinatorTestCase):
         self.assertEqual(killed, [4242, 5555])
         self.assertIn('已结束', coordinator._failure_message())
 
+    def test_stuck_helper_ends_owned_global_launcher_ui_process(self):
+        coordinator = self._stuck_helper(launcher_owned=True)
+        killed = []
+        global_ui = r'd:\silverpalace\silverpalacelauncherglobal\silverpalacelauncherglobal.exe'
+        described = {
+            4242: ('pythonw.exe', '-m src.child_session_launch --launcher-exe x', r'c:\venv\pythonw.exe'),
+            5555: ('SilverPalaceLauncherGlobal.exe', f'"{global_ui}"', global_ui),
+        }
+        with patch.object(csl, '_process_alive', return_value=True), \
+                patch.object(csl, '_describe_process', side_effect=lambda pid: described.get(pid)), \
+                patch.object(csl, '_kill_process', side_effect=lambda pid: killed.append(pid) or True):
+            self.assertEqual(coordinator.tick(), 'failed')
+        self.assertEqual(killed, [4242, 5555])
+        self.assertIn('已结束', coordinator._failure_message())
+
     def test_reused_launcher_is_not_ended_with_a_stuck_helper(self):
         coordinator = self._stuck_helper(launcher_owned=False)
         killed = []

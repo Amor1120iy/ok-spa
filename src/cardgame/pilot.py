@@ -68,6 +68,12 @@ class CardGamePilot:
         switch to low-frequency observation. Reaching the warning threshold only
         logs a warning: waiting continues, and neither the task nor the action is
         retried or disabled. Pause and stop still propagate immediately.
+
+        The final discard is the one exception to requiring a readable new count:
+        when the local discard count has reached zero, the game can stop showing
+        a digit while the active table remains. Two stable reads after the normal
+        grace period confirm that exhausted state; missing counts with discards
+        remaining are never treated as success.
         """
         r = self.runner
         st = r.st
@@ -78,6 +84,7 @@ class CardGamePilot:
         warn_at = started + _SETTLE_WARN_AFTER
         slow_logged = False
         warn_logged = False
+        exhausted_reads = 0
         r._sleep(_ACTION_POLL)
         while True:
             lines = r._look()
@@ -91,10 +98,30 @@ class CardGamePilot:
             page_changed = _campaign_page(lines, text) or any(
                 marker in text for marker in ("胜利奖励", "桌边服务", "回合开始")
             )
-            if acknowledged or page_changed:
-                r._next_lines = lines
-                return
             now = r.session.now()
+            # When the last discard is spent, the table may still be active but
+            # stop exposing a readable "0" for the discarded counter. Accept
+            # that exhausted state only after the normal grace period, with two
+            # consecutive reads whose plays count and table markers still match
+            # the local state. A missing counter for any other discard is not
+            # evidence of success.
+            exhausted_ack = False
+            if action == "discard" and target == 0 and status.get("discards") is None:
+                table_still_matches = (
+                    status.get("plays") == str(st.get("plays"))
+                    and "出牌" in text
+                    and "回合" in text
+                    and ("对方" in text or "火漆" in text)
+                )
+                exhausted_reads = exhausted_reads + 1 if table_still_matches else 0
+                exhausted_ack = exhausted_reads >= 2 and now >= slow_at
+            else:
+                exhausted_reads = 0
+            if acknowledged or page_changed or exhausted_ack:
+                r._next_lines = lines
+                if exhausted_ack and not acknowledged and not page_changed:
+                    r._log("弃牌次数已耗尽，最后一次弃牌按0次确认")
+                return
             if not slow_logged and now >= slow_at:
                 slow_logged = True
                 r._log(f"{name}仍在等待结果，改为低频观察（不会重复{name}）")

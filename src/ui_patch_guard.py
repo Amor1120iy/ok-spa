@@ -147,6 +147,22 @@ CHILD_SESSION_CAPTURE_SIGNATURES: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
+CHILD_SESSION_WINDOW_REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "ok.device.capture_methods.child_session": (
+        "ChildSessionWindow.__init__",
+        "ChildSessionWindow.info",
+        "ChildSessionWindow.stop",
+    ),
+}
+
+CHILD_SESSION_WINDOW_SIGNATURES: dict[str, dict[str, tuple[str, ...]]] = {
+    "ok.device.capture_methods.child_session": {
+        "ChildSessionWindow.__init__": ("self", "client", "exit_event"),
+        "ChildSessionWindow.info": ("self", "refresh"),
+        "ChildSessionWindow.stop": ("self",),
+    },
+}
+
 CHILD_SESSION_METHODS_SIGNATURES: dict[str, dict[str, tuple[str, ...]]] = {
     "ok.ui.qt.child_session.child_session_tab": {
         "ChildSessionTab.__init__": ("self", "config", "device_manager"),

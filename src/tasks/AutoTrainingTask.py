@@ -48,7 +48,9 @@ class AutoTrainingTask(AutoDailyTask):
             "stamina budget and reserve. Each charge and receipt is "
             "verified before continuing. "
             "It never buys stamina or changes your team. "
-            "Foreground, Simplified Chinese UI and 16:9 only."
+            "Uses the default foreground mouse/keyboard, or the experimental "
+            "CursorSyncBackground backend for background clicks. Simplified "
+            "Chinese UI and 16:9 only."
         )
         keys = (*training_options.SELECTION_KEYS, "Training Mode", "Training Runs",
                 "Training Claim Multiplier", training_options.TRAINING_RESERVED_STAMINA,

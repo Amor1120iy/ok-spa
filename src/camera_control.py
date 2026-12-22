@@ -5,9 +5,19 @@ than absolute screen coordinates.  Foreground windows, child sessions and the
 explicit experimental background backend each deliver those deltas through a
 different transport, so the transport selection lives here instead of being
 copied into every feature that needs to look around.
+
+``CursorSyncBackground`` 的窗口消息不能转动镜头：Els 的结论和本项目实测都
+表明游戏在后台会忽略镜头/移动消息，且镜头只认真实鼠标的相对位移。因此它
+在转向时先把游戏窗口切回真实前台，用 ``mouse_event`` 发相对位移，再把临时
+借用的光标还给用户；其它菜单点击与战斗按键仍留在后台后端。
 """
 from __future__ import annotations
 
+from src.compat.ok_script.navigation import (
+    ensure_navigation_foreground,
+    uses_foreground_navigation,
+)
+from src.compat.ok_script.interactions import is_cursor_sync_interaction
 from src.input_guard import is_background_interaction, is_child_session_interaction
 
 # These are relative mouse deltas in a 1920-wide game client.  The reference's
@@ -56,22 +66,6 @@ def turn_view(task, session, guard, direction, feature="历练", step: int | Non
         raise RuntimeError(f"{feature}视角转向幅度无效")
     guard()
     interaction = getattr(getattr(task, "executor", None), "interaction", None)
-    if is_background_interaction(interaction):
-        capture = getattr(interaction, "capture", None)
-        width = int(getattr(capture, "width", 0) or 0)
-        height = int(getattr(capture, "height", 0) or 0)
-        if width <= 0 or height <= 0 or abs(width / height - 16 / 9) > 0.015:
-            raise RuntimeError(f"游戏画面不是 16:9，未调整{feature}视角")
-        dx = round(step * width / 1920)
-        # Doubled coarse turns can be wider than half a 1920-wide client.
-        # Pick the valid start closest to the centre so the whole relative
-        # delta stays inside the captured frame without being split.
-        x = turn_anchor_x(width, dx)
-        y = height // 2
-        # 用 PostMessage 向游戏窗口发送 WM_MOUSEMOVE，不移动真实光标。
-        interaction.move(x, y)
-        interaction.move(x + dx, y)
-        return
     if is_child_session_interaction(interaction):
         # 子会话里游戏窗口的 hwnd 只存在于子会话，宿主拿不到（hwnd=0）。
         # 由 agent 在子会话内移动指针：先绝对定位到合法锚点，再发一次相对
@@ -89,8 +83,50 @@ def turn_view(task, session, guard, direction, feature="历练", step: int | Non
         interaction.move_relative(dx, 0)
         guard()
         return
+    if is_background_interaction(interaction) and not is_cursor_sync_interaction(interaction):
+        # 显式实验后端 PostMessage：保持原有窗口消息路径（不改行为）。
+        capture = getattr(interaction, "capture", None)
+        width = int(getattr(capture, "width", 0) or 0)
+        height = int(getattr(capture, "height", 0) or 0)
+        if width <= 0 or height <= 0 or abs(width / height - 16 / 9) > 0.015:
+            raise RuntimeError(f"游戏画面不是 16:9，未调整{feature}视角")
+        dx = round(step * width / 1920)
+        # Doubled coarse turns can be wider than half a 1920-wide client.
+        # Pick the valid start closest to the centre so the whole relative
+        # delta stays inside the captured frame without being split.
+        x = turn_anchor_x(width, dx)
+        y = height // 2
+        # 用 PostMessage 向游戏窗口发送 WM_MOUSEMOVE，不移动真实光标。
+        interaction.move(x, y)
+        interaction.move(x + dx, y)
+        return
+    if uses_foreground_navigation(task):
+        # 仿 Els：镜头与移动消息在后台会被忽略；先把游戏切回真实前台。
+        ensure_navigation_foreground(task, f"未能将游戏切回前台，未调整{feature}视角")
+        guard()
+        _turn_with_real_mouse(task, guard, step, feature, reposition=True)
+        return
     if not session.foreground():
         raise RuntimeError(f"游戏失去焦点，未调整{feature}视角")
+    _turn_with_real_mouse(task, guard, step, feature, reposition=False)
+
+
+def _restore_cursor(win32gui, win32api, original, moved):
+    """后台导航临时借用光标后归还；用户已经移动光标时不抢回。"""
+    try:
+        if tuple(win32gui.GetCursorPos()) == tuple(moved):
+            win32api.SetCursorPos(original)
+    except Exception:
+        pass
+
+
+def _turn_with_real_mouse(task, guard, step, feature, *, reposition):
+    """用真实鼠标相对位移转向。
+
+    ``reposition`` 为真时表示这是从后台导航切回前台的场景：用户光标可能
+    不在游戏窗口内，先放到能容纳整段位移的锚点，转完再把光标还给用户。
+    前台模式保持原行为：光标必须在游戏内，不移动用户光标。
+    """
     try:
         import win32api
         import win32con
@@ -107,9 +143,20 @@ def turn_view(task, session, guard, direction, feature="历练", step: int | Non
     dx = round(step * width / 1920)
     pos = win32gui.GetCursorPos()
     x, y = win32gui.ScreenToClient(hwnd, pos)
-    if (not (0 <= x < width and 0 <= y < height)
-            or win32gui.WindowFromPoint(pos) != hwnd):
-        raise RuntimeError(f"鼠标位置或目标被遮挡，未调整{feature}视角")
+    original = pos if reposition else None
+    inside = (0 <= x < width and 0 <= y < height
+              and win32gui.WindowFromPoint(pos) == hwnd)
+    if not inside:
+        if not reposition:
+            raise RuntimeError(f"鼠标位置或目标被遮挡，未调整{feature}视角")
+        anchor_x = turn_anchor_x(width, dx)
+        anchor = win32gui.ClientToScreen(hwnd, (anchor_x, height // 2))
+        win32api.SetCursorPos(anchor)
+        pos = win32gui.GetCursorPos()
+        x, y = win32gui.ScreenToClient(hwnd, pos)
+        if (not (0 <= x < width and 0 <= y < height)
+                or win32gui.WindowFromPoint(pos) != hwnd):
+            raise RuntimeError(f"鼠标位置或目标被遮挡，未调整{feature}视角")
     if not 0 <= x + dx < width:
         # A full reward search needs more horizontal travel than one
         # cursor sweep.  A doubled coarse step is wider than half of the
@@ -125,5 +172,9 @@ def turn_view(task, session, guard, direction, feature="历练", step: int | Non
             or win32gui.WindowFromPoint(pos) != hwnd
             or win32gui.WindowFromPoint(moved) != hwnd):
         raise RuntimeError(f"鼠标位置或目标被遮挡，未调整{feature}视角")
-    win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, dx, 0, 0, 0)
+    try:
+        win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, dx, 0, 0, 0)
+    finally:
+        if original is not None:
+            _restore_cursor(win32gui, win32api, original, moved)
     guard()

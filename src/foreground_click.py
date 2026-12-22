@@ -1,19 +1,19 @@
-"""Guarded real mouse clicks for training screens that ignore window messages.
+"""Guarded training-screen clicks through ok-script's public input API.
 
-The training category tabs only react to the default foreground backends
-(Pynput / PyDirect): a ``PostMessage`` click plays the click sound but does not
-switch the tab.  This module sends one real left click for an explicitly
-confirmed training target through ok-script's public ``task.click`` (which
-delegates to ``executor.interaction.click`` and performs the real input).
+The training category tabs ignore a plain ``PostMessage`` click (it plays the
+click sound but does not switch the tab).  Two backends are accepted here:
 
-ok-spa itself only adds the safety checks that ``interaction.click`` does not
-perform: the task must not be stopped, the user must not be holding an input,
-the game window must be visible and own the foreground, and the target point
-must not be covered by another window.  Raising the game window goes through
-ok-script's public ``HwndWindow.bring_to_front()``; the cursor is positioned by
-the framework's ``move``/``click`` (which also support ``move_back=True`` when
-a caller needs the old cursor position restored).  This module sends no raw
-Win32 mouse events and never moves the cursor itself.
+* the default foreground backends (Pynput / PyDirect): the game is raised to
+  the foreground, must stay focused and unobstructed, and receives one real
+  left click at the recognised target;
+* ok-spa's experimental ``CursorSyncBackground`` backend: the game window is
+  never raised; ``interaction.click`` briefly moves the real cursor to the
+  target, posts the mouse messages, and restores the cursor.  Only stop,
+  user-input and window-visible checks apply on this path.
+
+Every click goes through ok-script's public ``task.move`` + ``task.click``
+(which delegate to ``executor.interaction``).  This module sends no raw Win32
+mouse events and never moves the cursor itself.
 """
 
 from __future__ import annotations
@@ -21,13 +21,15 @@ from __future__ import annotations
 import time
 
 from src.compat.ok_script import window_probe
-from src.compat.ok_script.interactions import is_foreground_interaction
+from src.compat.ok_script.interactions import (
+    is_cursor_sync_interaction,
+    is_foreground_interaction,
+)
 from src.daily_rewards import TaskRewardsSession
 from src.frame_geometry import (
     ASPECT_RATIO,
     ASPECT_TOLERANCE,
     CAPTURE_WITH_TITLE_BAR,
-    CLIENT_LEFT,
     CLIENT_TOP,
     REF_HEIGHT,
     REF_WIDTH,
@@ -39,13 +41,13 @@ class ForegroundClickError(RuntimeError):
     """The foreground click was not sent because its safety checks failed."""
 
 
-def normalized_to_raw_point(point, raw_shape, geometry=None):
+def normalized_to_raw_point(point, raw_shape):
     """Map a 1920x1080 training coordinate back to the captured frame.
 
     ``training_flow.normalize_frame`` strips the top 52 rows from a
     1924x1134 capture before resizing it; other 16:9 captures are only scaled.
-    When ``geometry`` carries a letterbox content rect, the point is mapped
-    into that rect of the client area instead of the whole frame.
+    Keeping this conversion next to the click makes the real pointer land on
+    the same UI element as the calibrated templates.
     """
     try:
         x, y = float(point[0]), float(point[1])
@@ -58,14 +60,6 @@ def normalized_to_raw_point(point, raw_shape, geometry=None):
         or height <= 0
     ):
         raise ForegroundClickError("历练点击坐标超出标定画面，未切换前台点击")
-    if geometry is not None:
-        left, top, right, bottom = geometry.content_rect
-        origin_x = CLIENT_LEFT if (height, width) == CAPTURE_WITH_TITLE_BAR else 0
-        origin_y = CLIENT_TOP if (height, width) == CAPTURE_WITH_TITLE_BAR else 0
-        return (
-            origin_x + left + x * (right - left) / REF_WIDTH,
-            origin_y + top + y * (bottom - top) / REF_HEIGHT,
-        )
     if (height, width) == CAPTURE_WITH_TITLE_BAR:
         return x * width / REF_WIDTH, CLIENT_TOP + y
     if abs(width / height - ASPECT_RATIO) > ASPECT_TOLERANCE:
@@ -73,17 +67,19 @@ def normalized_to_raw_point(point, raw_shape, geometry=None):
     return x * width / REF_WIDTH, y * height / REF_HEIGHT
 
 
-def _prepare(task, point, raw_shape, geometry=None):
-    """Resolve the foreground interaction and the raw/screen click points."""
+def _prepare(task, point, raw_shape):
+    """Resolve the interaction and raw click point (plus screen point if foreground)."""
     if task.exit_is_set():
         raise ForegroundClickError("任务已停止，未向历练界面发送前台点击")
     try:
         interaction = task.executor.interaction
     except AttributeError as error:
         raise ForegroundClickError("无法获取前台交互后端，未向历练界面发送真实点击") from error
-    if not is_foreground_interaction(interaction):
-        # The experimental PostMessage backend cannot switch training tabs,
-        # and ChildSession/other backends use their own session click path.
+    foreground = is_foreground_interaction(interaction)
+    background = is_cursor_sync_interaction(interaction)
+    if not foreground and not background:
+        # Plain PostMessage cannot switch training tabs, and ChildSession/other
+        # backends use their own session click path.
         raise ForegroundClickError(
             "当前输入后端不是默认前台键鼠（Pynput/PyDirect），无法切换历练分类页签，未发送真实点击"
         )
@@ -93,18 +89,56 @@ def _prepare(task, point, raw_shape, geometry=None):
         raise ForegroundClickError("未确认游戏窗口，未向历练界面发送前台点击")
     if not window_probe.is_window_shown(hwnd):
         raise ForegroundClickError("游戏窗口已隐藏或最小化，未向历练界面发送前台点击")
+    x, y = normalized_to_raw_point(point, raw_shape)
+    raw_x, raw_y = int(round(x)), int(round(y))
+    if not foreground:
+        # Cursor-sync background: no screen point, focus or occlusion checks.
+        return interaction, window, hwnd, raw_x, raw_y, None
     capture = getattr(interaction, "capture", None)
     get_abs = getattr(capture, "get_abs_cords", None)
     if not callable(get_abs):
         raise ForegroundClickError("无法将历练点击换算为屏幕坐标，未切换前台")
-    x, y = normalized_to_raw_point(point, raw_shape, geometry)
-    raw_x, raw_y = int(round(x)), int(round(y))
     screen = get_abs(raw_x, raw_y)
     screen_x, screen_y = int(screen[0]), int(screen[1])
-    return window, hwnd, raw_x, raw_y, (screen_x, screen_y)
+    return interaction, window, hwnd, raw_x, raw_y, (screen_x, screen_y)
 
 
-def click_training_point(task, point, raw_shape, geometry=None):
+def _click_background(task, interaction, hwnd, raw_x, raw_y):
+    """Cursor-sync background click: no raise, no focus/occlusion requirement."""
+
+    def refuse_if_unsafe():
+        if task.exit_is_set():
+            raise ForegroundClickError("任务已停止，未向历练界面发送后台点击")
+        held = held_user_controls()
+        if held:
+            raise ForegroundClickError(
+                "用户正在使用输入（" + ", ".join(held) + "），未向历练界面发送后台点击")
+        if not window_probe.is_window_shown(hwnd):
+            raise ForegroundClickError("游戏窗口已隐藏或最小化，未向历练界面发送后台点击")
+
+    try:
+        refuse_if_unsafe()
+        # The cursor-sync backend needs the posted WM_MOUSEMOVE hover before
+        # the click; the same hover/hold/post-click waits as the foreground path.
+        task.move(raw_x, raw_y)
+        time.sleep(TaskRewardsSession.CLICK_HOVER_SECONDS)
+        refuse_if_unsafe()
+        task.click(
+            raw_x,
+            raw_y,
+            down_time=TaskRewardsSession.CLICK_HOLD_SECONDS,
+            after_sleep=TaskRewardsSession.CLICK_AFTER_SLEEP,
+        )
+        if getattr(interaction, "last_click_succeeded", None) is False:
+            raise ForegroundClickError(
+                "光标同步点击被放弃（用户正在操作输入或光标被移走），未确认历练界面点击")
+    except ForegroundClickError:
+        raise
+    except Exception as error:
+        raise ForegroundClickError(f"历练后台点击失败（{type(error).__name__}）") from error
+
+
+def click_training_point(task, point, raw_shape):
     """Raise the game and send one real left click at a 1920x1080 UI point.
 
     Callers must have just recognised ``point`` on a fresh frame.  The helper
@@ -116,11 +150,14 @@ def click_training_point(task, point, raw_shape, geometry=None):
     ``ForegroundClickError`` without sending input.
     """
     try:
-        window, hwnd, raw_x, raw_y, screen = _prepare(task, point, raw_shape, geometry)
+        interaction, window, hwnd, raw_x, raw_y, screen = _prepare(task, point, raw_shape)
     except ForegroundClickError:
         raise
     except Exception as error:
         raise ForegroundClickError(f"无法准备历练前台点击（{type(error).__name__}），未发送") from error
+    if screen is None:
+        _click_background(task, interaction, hwnd, raw_x, raw_y)
+        return
     root = window_probe.window_root(hwnd)
 
     def refuse_if_unsafe():

@@ -1321,13 +1321,16 @@ msgid ""
 " Optionally enable Training Queue to run up to eight category/dungeon/run-"
 "count entries in order under the same stamina budget and reserve. Each "
 "charge and receipt is verified before continuing. It never buys stamina or "
-"changes your team. Foreground, Simplified Chinese UI and 16:9 only."
+"changes your team. Uses the default foreground mouse/keyboard, or the "
+"experimental CursorSyncBackground backend for background clicks. Simplified "
+"Chinese UI and 16:9 only."
 msgstr ""
 "自动选择并通关历练副本、领取奖励。先在「历练副本分类」中选择分类，再在下方出现的二级列表中选择副本；默认为「暂未选择」，此时不会运行。任务会打开 "
 "待办事项 → 漫游 → "
 "历练，选择对应分类页签与副本卡片，前往副本入口，选择最高已解锁难度，战斗并领取计划中的奖励。使用独立搭档页流程的周本暂不支持。可选择固定完成次数，或持续挑战直到剩余体力不足以进行下一场战斗；每场战斗领奖一次计"
 " 1 次，双倍领取也只算 1 次。可选择启用历练队列，在相同的精力预算与预留下，按顺序执行最多 8 "
-"条「分类/副本/场数」条目。每次扣费与结算回执都核对后才继续。不会购买体力或更换队伍。仅支持前台、简体中文界面和 16:9。"
+"条「分类/副本/场数」条目。每次扣费与结算回执都核对后才继续。不会购买体力或更换队伍。默认使用前台键鼠，也可选用实验性的 "
+"CursorSyncBackground 后台后端；仅支持简体中文界面和 16:9。"
 
 msgid ""
 "One-click daily routine with an independent switch for every step. Turn "
@@ -1689,15 +1692,6 @@ msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确�
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "领奖次数上限必须是 0 至 99 的整数。"
 
-msgid "Partner Gift Plan"
-msgstr "同谋赠礼计划"
-
-msgid "Send Partner Gifts"
-msgstr "同谋赠礼"
-
-msgid "Configure recipients and gift limits in Daily Tasks."
-msgstr "在日常任务中设置收礼人和赠礼上限。"
-
 msgid "Follow Current"
 msgstr "跟随当前选择"
 
@@ -1828,3 +1822,28 @@ msgstr ""
 msgid ""
 "Final Reward must be Double (x120), Single (x60), or Decline (Free)."
 msgstr "最终住宿激励必须是 Double (x120)、Single (x60) 或 Decline (Free)。"
+
+msgid "跟随培养目标刷取"
+msgstr "跟随培养目标刷取"
+
+msgid "请选择培养目标分类"
+msgstr "请选择培养目标分类"
+
+msgid "通用材料"
+msgstr "通用材料"
+
+msgid "阅历材料"
+msgstr "阅历材料"
+
+msgid "手法钻研材料"
+msgstr "手法钻研材料"
+
+msgid ""
+"跟随培养目标刷取 reads the training-goal overview page and runs every stamina-"
+"consuming dungeon that currently supplies the chosen material category "
+"(通用材料, 阅历材料 or 手法钻研材料), rotating through them in the order shown on the "
+"page. Cards without a stamina cost are skipped, and the task stops without "
+"spending stamina when the page cannot be read, the category has no stamina-"
+"consuming dungeon, or a stamina-consuming task is not supported."
+msgstr ""
+"选择「跟随培养目标刷取」后，任务会读取培养目标总览页，刷取当前提供所选材料分类（通用材料、阅历材料或手法钻研材料）的全部消耗体力副本，并按页面顺序轮流进行。不消耗体力的任务会被自动排除；页面无法识别、该分类下没有消耗体力的副本，或存在自动历练不支持的消耗体力副本时，任务会在消耗体力前停止。"
