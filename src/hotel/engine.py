@@ -105,12 +105,11 @@ ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS = 20.0
 # still find an hourglass that started off-centre.  Both phases stay inside the
 # bounded hourglass timeout above.
 HOURGLASS_WALK_SECONDS = 3.0
-# After the final boss dies the player can be far outside the settlement
-# hourglass's interaction range.  Give the settlement prompt a short grace
-# period first, then alternate forward holds and right turns until it appears.
-SETTLEMENT_PROMPT_GRACE_SECONDS = 3.0
-SETTLEMENT_WALK_SECONDS = 3.0
-SETTLEMENT_SEARCH_TIMEOUT_SECONDS = 30.0
+# After the final boss dies the player must walk to two floating world labels:
+# 住宿激励 (settlement) first, then 退房离店 (checkout).  Each target is steered
+# onto with the same proportional camera gain as a battle door.
+FINAL_TARGET_WALK_SECONDS = 3.0
+FINAL_TARGET_SEARCH_TIMEOUT_SECONDS = 30.0
 # The tiny HUD difficulty can disappear from OCR for a moment while the camera
 # turns.  Once the room counter and expected tier are known, keep acting for a
 # bounded grace period instead of treating the empty OCR result as an unknown
@@ -254,10 +253,9 @@ class HotelEngine:
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
         self._final_cleared_room = None
+        self._final_stage = None
         self._prompt_missing_since = None
         self._settlement_search_since = None
-        self._settlement_walk_attempts = 0
-        self._settlement_turns_done = 0
         self._tier_missing_since = None
         self._door_gain = None
         self._door_turn_sample = None
@@ -328,8 +326,6 @@ class HotelEngine:
             )
             if action.label == "转向对准沙漏":
                 self._hourglass_turns_done += 1
-            elif action.label == "转向寻找结算目标":
-                self._settlement_turns_done += 1
         else:
             return self._stop("旅馆动作无法识别，已停止")
         now = self.clock()
@@ -364,6 +360,13 @@ class HotelEngine:
             elif action.label.startswith("住宿激励："):
                 self._bonus_clicked_at = now
                 self._bonus_clicks += 1
+                if (
+                    self._final_cleared_room is not None
+                    and self._final_cleared_room == self.last_progress
+                ):
+                    # Choosing or declining the lodging reward completes the
+                    # first post-boss point.  The next target is 退房离店.
+                    self._set_final_stage("exit")
             elif action.label == "关闭已获得奖励弹窗":
                 self._reward_clicks += 1
                 self._reward_clicked_at = now
@@ -390,7 +393,10 @@ class HotelEngine:
             elif action.label == vision.RESHAPE_CONFIRM_LABEL:
                 self._reshape_pressed_at = now
                 self._reshape_presses += 1
-            elif action.label == "领取本局结算奖励":
+            elif action.label in (
+                vision.SETTLEMENT_REWARD_PRESS,
+                vision.SETTLEMENT_EXIT_PRESS,
+            ):
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
             elif action.label == "离开商店（不购买）":
@@ -427,6 +433,8 @@ class HotelEngine:
                 # not let a stale pre-battle hourglass hint walk the player
                 # back toward the target and start another fight.
                 self._final_cleared_room = self.last_progress
+                self._set_final_stage("reward")
+                self._log("首领已击败，开始寻找「住宿激励」结算点")
             return None
         return self._stop(outcome.message, outcome.frame)
 
@@ -469,7 +477,12 @@ class HotelEngine:
                     final and self._final_cleared_room == room
                 )
                 if self._room_start(view) or (final and (
-                    vision.settlement_action(view) is not None
+                    (
+                        final_cleared
+                        and vision.settlement_action(
+                            view, self._final_stage or "reward",
+                        ) is not None
+                    )
                     or (
                         not final_cleared
                         and vision.final_boss_action(view) is not None
@@ -570,28 +583,21 @@ class HotelEngine:
         if not final and self._approach_walk_blind:
             self._approach_blind_walks += 1
             self._approach_walk_blind = False
-        settlement_search = (
-            final and self._final_cleared_room == self.last_progress
-        )
-        if settlement_search:
-            self._settlement_walk_attempts += 1
         self.actions += 1
         self._pending = None
         self._walk_stop_frame = None
         phase = (
-            "靠近结算目标" if settlement_search
-            else "靠近最终目标" if final
+            "靠近最终房交互点" if final
             else "靠近补给商店" if self._approach_supply
             else "靠近战斗门"
         )
         self._info("旅馆阶段", phase)
         self._log(
-            "按住前进寻找结算沙漏并监听结算提示"
-            if settlement_search else "按住前进并监听新帧"
+            "按住前进前往最终房交互点并监听中央交互提示"
+            if final else "按住前进并监听新帧"
         )
         outcome = self._hold_walk(
-            SETTLEMENT_WALK_SECONDS if settlement_search
-            else ROOM_WALK_SECONDS,
+            FINAL_TARGET_WALK_SECONDS if final else ROOM_WALK_SECONDS,
             final=final,
         )
         if outcome is not None:
@@ -634,6 +640,17 @@ class HotelEngine:
         return None
 
     # ---- state -----------------------------------------------------------
+    def _set_final_stage(self, stage: str | None):
+        """Switch the post-boss target and clear the previous steering memory."""
+        self._final_stage = stage
+        self._prompt_missing_since = None
+        self._settlement_search_since = None
+        self._settlement_pressed_at = None
+        self._settlement_presses = 0
+        self._door_x = None
+        self._door_seen_at = None
+        self._door_turn_sample = None
+
     def _reset_approach(self):
         self._door_x = None
         self._door_seen_at = None
@@ -651,10 +668,9 @@ class HotelEngine:
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
         self._final_cleared_room = None
+        self._final_stage = None
         self._prompt_missing_since = None
         self._settlement_search_since = None
-        self._settlement_walk_attempts = 0
-        self._settlement_turns_done = 0
         self._tier_missing_since = None
         self._door_turn_sample = None
 
@@ -807,6 +823,32 @@ class HotelEngine:
             label = "对准补给商店"
         return HotelAction("turn", label, key=key, step=step)
 
+    @staticmethod
+    def _final_target_name(stage: str) -> str:
+        return vision.FINAL_TARGET_LABELS.get(
+            stage, vision.FINAL_REWARD_LABEL,
+        )
+
+    def _final_target_action(self, x: int, stage: str) -> HotelAction:
+        name = self._final_target_name(stage)
+        key, _label, step = vision.final_target_turn(x, self._door_gain)
+        if key == "w":
+            return HotelAction("walk_final", f"继续靠近{name}", key="w")
+        return HotelAction(
+            "turn", f"转向对准{name}", key=key, step=step,
+        )
+
+    def _final_press_failure_message(self, stage: str) -> str:
+        name = self._final_target_name(stage)
+        if stage == "reward":
+            return (
+                f"「{name}」结算点：按下交互键后仍未打开住宿激励弹窗，"
+                "已停止。"
+            )
+        return (
+            f"「{name}」退出点：按下交互键后仍未进入结算页，已停止。"
+        )
+
     def _visible_battle_target(
         self, view: FrameView, room: tuple[int, int], now: float,
     ) -> tuple[int, int] | None:
@@ -895,18 +937,6 @@ class HotelEngine:
             if (self._exit_clicked_at is None
                     or now - self._exit_clicked_at >= RETRY_SECONDS):
                 return exit_action
-            self._known_wait = True
-            return None
-
-        settlement = vision.settlement_action(view)
-        if settlement is not None:
-            if self._settlement_presses >= MAX_SETTLEMENT_PRESSES:
-                return HotelAction(
-                    "stop", "领取奖励：按下交互键后仍未进入结算，已停止。",
-                )
-            if (self._settlement_pressed_at is None
-                    or now - self._settlement_pressed_at >= RETRY_SECONDS):
-                return settlement
             self._known_wait = True
             return None
 
@@ -1032,39 +1062,67 @@ class HotelEngine:
                     self._tier_mismatch_frames = 0
                     self._tier_verified = True
             final_room = room[0] == room[1]
+            if (
+                final_room
+                and self._final_cleared_room != room
+                and "交互后结算本局" in view.text(
+                    vision.ROOM_START_HINT, scale=view.text_scale,
+                )
+            ):
+                # This persistent hint appears as soon as the boss dies, so
+                # it proves the fight is over but is not an interaction prompt.
+                self._final_cleared_room = room
+                self._set_final_stage("reward")
+                self._log("通过最终房提示确认首领已击败，开始寻找「住宿激励」结算点")
             if final_room and self._final_cleared_room == room:
-                # After the boss is defeated only the settlement interaction
-                # is valid.  Give the prompt a short grace period, then search
-                # for the settlement hourglass with bounded forward holds and
-                # right turns.  Standing still used to stop outside its range.
-                if self._prompt_missing_since is None:
-                    self._prompt_missing_since = now
+                # After the boss dies, walk to the floating 住宿激励 label and
+                # press F only when the central interaction prompt appears.
+                # Declining or claiming that reward moves to the second stage,
+                # 退房离店; only then may the checkout prompt be pressed.
+                stage = self._final_stage or "reward"
+                target_name = self._final_target_name(stage)
+                prompt = vision.settlement_action(view, stage)
+                if prompt is not None:
+                    if self._settlement_presses >= MAX_SETTLEMENT_PRESSES:
+                        return HotelAction(
+                            "stop", self._final_press_failure_message(stage),
+                        )
+                    if (self._settlement_pressed_at is None
+                            or now - self._settlement_pressed_at
+                            >= RETRY_SECONDS):
+                        return prompt
+                    self._known_wait = True
+                    return None
                 if self._settlement_search_since is None:
-                    if (
-                        now - self._prompt_missing_since
-                        < SETTLEMENT_PROMPT_GRACE_SECONDS
-                    ):
-                        self._known_wait = True
-                        return None
                     self._settlement_search_since = now
-                    self._settlement_walk_attempts = 0
-                    self._settlement_turns_done = 0
                 if (
                     now - self._settlement_search_since
-                    >= SETTLEMENT_SEARCH_TIMEOUT_SECONDS
+                    >= FINAL_TARGET_SEARCH_TIMEOUT_SECONDS
                 ):
                     return HotelAction(
                         "stop",
-                        "首领战结束后寻找结算沙漏超时，已停止并保留当前画面。",
+                        f"最终房寻找「{target_name}」交互点超时，"
+                        "已停止并保留当前画面。",
                     )
-                if (
-                    self._settlement_walk_attempts == 0
-                    or self._settlement_turns_done
-                    >= self._settlement_walk_attempts
-                ):
-                    return HotelAction("walk_final", "靠近结算目标", key="w")
+                target = vision.final_room_target(view, stage)
+                if target is not None:
+                    x = target[0]
+                    self._learn_door_gain(x, now)
+                    self._door_x = x
+                    self._door_seen_at = now
+                    return self._final_target_action(x, stage)
+                recent = (
+                    self._door_x is not None
+                    and self._door_seen_at is not None
+                    and now - self._door_seen_at <= DOOR_MEMORY_SECONDS
+                )
+                if recent and self._door_turn_sample is None:
+                    return self._final_target_action(self._door_x, stage)
+                if recent:
+                    self._known_wait = True
+                    return None
                 return HotelAction(
-                    "turn", "转向寻找结算目标", key=SEEK_TURN,
+                    "turn", f"寻找{target_name}", key=SEEK_TURN,
                 )
             if self._room_start(view):
                 return HotelAction(

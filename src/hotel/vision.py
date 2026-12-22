@@ -50,6 +50,21 @@ DOOR_TURN_GAIN = 0.09
 DOOR_TURN_DAMPING = 0.85
 DOOR_TURN_MIN_COUNTS = 60
 DOOR_TURN_MAX_COUNTS = 1800
+# After the final boss dies, two plain floating labels mark the settlement
+# point (住宿激励) and the checkout point (退房离店).  Unlike the door badge,
+# these labels sit above their interaction points, so aim at the screen centre.
+FINAL_REWARD_LABEL = "住宿激励"
+FINAL_EXIT_LABEL = "退房离店"
+FINAL_TARGET_LABELS = {
+    "reward": FINAL_REWARD_LABEL,
+    "exit": FINAL_EXIT_LABEL,
+}
+FINAL_AIM_X = DOOR_SCREEN_CENTER_X
+FINAL_ALIGN_PX = 40
+FINAL_FINE_PX = 70
+FINAL_SMALL_PX = 300
+FINAL_TARGET_Y_MIN = 100
+FINAL_TARGET_Y_MAX = 480
 
 # Page layout on the 1920x1080 reference frame.
 HEADER = (100, 29, 297, 98)
@@ -666,6 +681,38 @@ def door_target(
     return None
 
 
+def final_room_target(
+    view: FrameView, stage: str = "reward",
+) -> tuple[int, int] | None:
+    """Return the floating settlement/checkout label centre in the final room.
+
+    Only the world label is searched; the left-hand objective text and the
+    central F prompt are deliberately excluded by the search region and the
+    vertical bounds.  The caller must already have confirmed that the boss is
+    defeated, because the checkout label can also appear as a page title.
+    """
+    if stage not in FINAL_TARGET_LABELS:
+        raise ValueError(f"最终房结算阶段无效：{stage}")
+    target = FINAL_TARGET_LABELS[stage]
+    candidates: list[tuple[int, int, int]] = []
+    for word in view.locate(DOOR_SEARCH, scale=view.door_scale):
+        if target not in _door_key(word.text):
+            continue
+        x, y = word.center
+        if not (FINAL_TARGET_Y_MIN <= y <= FINAL_TARGET_Y_MAX):
+            continue
+        if word.width < 20 or word.width > 360 or word.height < 10:
+            continue
+        candidates.append((x, y, word.width))
+    if not candidates:
+        return None
+    x, y, _width = min(
+        candidates,
+        key=lambda item: (abs(item[0] - FINAL_AIM_X), item[1]),
+    )
+    return (x, y)
+
+
 def shop_exit_action(view: FrameView) -> HotelAction | None:
     """Leave the shop page without touching any purchase control."""
     if view.text(ROOM_TITLE, scale=view.text_scale) != "商店":
@@ -849,12 +896,32 @@ def door_turn(x: int, gain: float | None = None) -> tuple[str, str, int | None]:
     if key == "w":
         return key, label, None
     offset = x - DOOR_AIM_X
+    return key, label, _proportional_turn(offset, gain)
+
+
+def _proportional_turn(offset: int, gain: float | None = None) -> int:
+    """Return signed relative-mouse counts for a horizontal target offset."""
     use_gain = DOOR_TURN_GAIN if gain is None else float(gain)
     if not isfinite(use_gain) or use_gain <= 0:
         use_gain = DOOR_TURN_GAIN
     counts = int(round(abs(offset) / use_gain * DOOR_TURN_DAMPING))
     counts = max(DOOR_TURN_MIN_COUNTS, min(DOOR_TURN_MAX_COUNTS, counts))
-    return key, label, -counts if offset < 0 else counts
+    return -counts if offset < 0 else counts
+
+
+def final_target_turn(
+    x: int, gain: float | None = None,
+) -> tuple[str, str, int | None]:
+    """Steer onto a final-room floating label at the screen centre."""
+    offset = x - FINAL_AIM_X
+    if abs(offset) <= FINAL_ALIGN_PX:
+        return "w", "靠近最终房交互点", None
+    side = "left" if offset < 0 else "right"
+    if abs(offset) <= FINAL_SMALL_PX:
+        if abs(offset) <= FINAL_FINE_PX:
+            return side + "_fine", "对准最终房交互点", _proportional_turn(offset, gain)
+        return side + "_small", "对准最终房交互点", _proportional_turn(offset, gain)
+    return side, "对准最终房交互点", _proportional_turn(offset, gain)
 
 
 def entry_action(
@@ -1047,14 +1114,33 @@ def reward_popup_action(view: FrameView) -> HotelAction | None:
     return HotelAction("click", "关闭已获得奖励弹窗", REWARD_BLANK_POINT)
 
 
-def settlement_action(view: FrameView) -> HotelAction | None:
-    """Press F on the final-room settlement interaction, never on a modal."""
+SETTLEMENT_REWARD_PRESS = "结算点：按F领取住宿激励"
+SETTLEMENT_EXIT_PRESS = "退出点：按F退房离店"
+
+
+def settlement_action(
+    view: FrameView, stage: str = "reward",
+) -> HotelAction | None:
+    """Press F only on the central prompt at the current final-room point.
+
+    The persistent left-hand hint is not sufficient: it is visible as soon as
+    the boss dies, long before the player reaches either interaction point.
+    The caller must confirm that the room is the cleared final room and pass
+    the current stage so the reward point cannot trigger checkout (or the
+    reverse).
+    """
+    if stage not in FINAL_TARGET_LABELS:
+        raise ValueError(f"最终房结算阶段无效：{stage}")
     if view.text(MODAL_TITLE, scale=view.text_scale) == "住宿激励":
         return None
-    hint = view.text(ROOM_START_HINT, scale=view.text_scale)
-    if "交互后结算本局" not in hint:
+    interaction = view.text(SETTLEMENT_INTERACTION, scale=view.text_scale)
+    if stage == "reward":
+        if "领取" not in interaction and "住宿激励" not in interaction:
+            return None
+        return HotelAction("press", SETTLEMENT_REWARD_PRESS, key="f")
+    if "退房离店" not in interaction:
         return None
-    return HotelAction("press", "领取本局结算奖励", key="f")
+    return HotelAction("press", SETTLEMENT_EXIT_PRESS, key="f")
 
 
 def final_boss_action(view: FrameView) -> HotelAction | None:
