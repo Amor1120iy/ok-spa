@@ -147,6 +147,7 @@ class HotelEngine:
         clock=None,
         combat_factory=None,
         resume: bool = False,
+        reward: str = "decline",
     ):
         if mode not in vision.TIER_MODES:
             raise ValueError("旅馆难度模式无效")
@@ -156,12 +157,15 @@ class HotelEngine:
             raise ValueError("旅馆队伍设置无效")
         if not isinstance(resume, bool):
             raise ValueError("旅馆中途继续设置无效")
+        if reward not in ("double", "single", "decline"):
+            raise ValueError("旅馆结算奖励设置无效")
         self.session = session
         self.mode = mode
         self.offset = offset
         self.level = level
         self.team = team
         self.resume = resume
+        self.reward = reward
         self.resumed = False
         self._resume_since = None
         self.task = session.task
@@ -419,9 +423,10 @@ class HotelEngine:
                     return ("lost", None)
                 if self.last_progress and room != self.last_progress:
                     return ("room", room)
-                if self._room_start(view) or (
-                    final and vision.final_boss_action(view) is not None
-                ):
+                if self._room_start(view) or (final and (
+                    vision.final_boss_action(view) is not None
+                    or vision.settlement_action(view) is not None
+                )):
                     self._walk_stop_frame = frame
                     return ("start", None)
                 if back:
@@ -750,12 +755,10 @@ class HotelEngine:
             self._shop_exit_at = None
             self._shop_exits = 0
 
-        bonus = vision.lodging_bonus_action(view)
+        bonus = vision.lodging_bonus_action(view, self.reward)
         if bonus is not None:
             if self._bonus_clicks >= MAX_BONUS_CLICKS:
-                return HotelAction(
-                    "stop", "住宿激励：点击放弃后仍未关闭，已停止（未消耗精力）。",
-                )
+                return HotelAction("stop", self._bonus_failure_message())
             if (self._bonus_clicked_at is None
                     or now - self._bonus_clicked_at >= RETRY_SECONDS):
                 return bonus
@@ -1261,6 +1264,13 @@ class HotelEngine:
                 hit = None
         return entry_action(view, hit, level=self.level)
 
+    def _bonus_failure_message(self) -> str:
+        if self.reward == "single":
+            return "住宿激励：点击单倍领取后仍未关闭，已停止（请确认精力充足）。"
+        if self.reward == "double":
+            return "住宿激励：点击双倍领取后仍未关闭，已停止（请确认精力充足）。"
+        return "住宿激励：点击放弃后仍未关闭，已停止（未消耗精力）。"
+
     def run(self) -> HotelResult:
         self._log("开始识别旅馆流程")
         while True:
@@ -1274,7 +1284,16 @@ class HotelEngine:
                         f"{self.last_progress[0]}/{self.last_progress[1]}"
                         if self.last_progress else "未知"
                     )
-                    message = f"已完成希尔伯特旅馆免费流程并退出（本轮 {progress}）。"
+                    if self.reward == "decline":
+                        message = (
+                            f"已完成希尔伯特旅馆免费流程并退出（本轮 {progress}）。"
+                        )
+                    else:
+                        reward_name = "单倍" if self.reward == "single" else "双倍"
+                        message = (
+                            f"已完成希尔伯特旅馆流程并退出（本轮 {progress}，"
+                            f"结算奖励：{reward_name}领取）。"
+                        )
                     self._info("旅馆完成", message)
                     self._log(message)
                     return HotelResult(True, message, tuple(self.rooms), self.actions)
