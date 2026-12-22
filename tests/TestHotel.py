@@ -1089,6 +1089,43 @@ class TestHotelEngine(unittest.TestCase):
         self.assertIn("登记入住后页面未进入房间", result.message)
         self.assertEqual(len(_clicks(session)), 1)
 
+    def test_registration_timeout_does_not_fire_after_first_room(self):
+        session = FakeSession()
+        combat_done = {"value": False}
+
+        def reader(frame):
+            if not combat_done["value"]:
+                return room_view(
+                    1, 3, "I", prompt=False, start=True, start_hint="开启战斗",
+                )
+            if session.time < 30.0:
+                return StubView()
+            return StubView(texts={vision.SUMMARY_TITLE: "住宿中止"})
+
+        def run_combat():
+            combat_done["value"] = True
+            session.time += 26.0
+            return SimpleNamespace(ok=True, message="", frame=None)
+
+        combat = Mock()
+        combat.run.side_effect = run_combat
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: combat,
+        )
+        engine.register_sent = True
+        engine._register_clicked_at = 0.0
+        engine._register_clicks = 1
+        engine.expected_tier = "I"
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("住宿中止", result.message)
+        self.assertNotIn("登记入住后页面未进入房间", result.message)
+        self.assertEqual(result.rooms, ((1, 3),))
+        self.assertIsNone(engine._register_clicked_at)
+        self.assertEqual(engine._register_clicks, 0)
+        combat.run.assert_called_once()
+
     def test_team_setup_uses_configured_recommended_row(self):
         session = FakeSession()
         first = OcrWord("应用", x=1210, y=330, width=48, height=24)

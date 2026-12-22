@@ -401,6 +401,12 @@ class HotelEngine:
                 return True
         if previous is not None and room[0] != previous[0]:
             self._reset_approach()
+        if previous is None:
+            # The first confirmed room proves registration completed.  Keep
+            # the pre-room click retry timeout from firing after a fight or
+            # during a post-victory transition.
+            self._register_clicked_at = None
+            self._register_clicks = 0
         self.last_progress = room
         if not self.rooms or self.rooms[-1] != room:
             self.rooms.append(room)
