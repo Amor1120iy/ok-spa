@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, PropertyMock, patch
+from unittest.mock import ANY, Mock, PropertyMock, patch
 
 import cv2
 import numpy as np
@@ -541,7 +541,9 @@ class TestOkSpaTasks(TaskTestCase):
         hud = SimpleNamespace(confidence=0.93)
         frame = np.zeros((1440, 2304, 3), dtype=np.uint8)
         events = []
-        self.send_lock_click.side_effect = lambda button, interaction=None: events.append(button)
+        self.send_lock_click.side_effect = (
+            lambda button, interaction=None, stopped=None: events.append(button)
+        )
         with patch.object(task, "_is_foreground", return_value=True), \
                 patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
                              return_value=frame), \
@@ -554,8 +556,37 @@ class TestOkSpaTasks(TaskTestCase):
             self.assertTrue(task.run())
         self.assertEqual(events, ["middle", "left"])
         self.send_lock_click.assert_called_once_with(
-            "middle", interaction=self.battle_task.executor.interaction)
+            "middle", interaction=self.battle_task.executor.interaction, stopped=ANY)
         find_locked.assert_called_once_with(frame, threshold=0.72)
+
+    def test_auto_battle_keeps_attacking_when_the_lock_click_is_refused(self):
+        task = self.battle_task
+        hud = SimpleNamespace(confidence=0.93)
+        frame = np.zeros((1440, 2304, 3), dtype=np.uint8)
+        self.send_lock_click.return_value = False
+        with patch.object(task, "_is_foreground", return_value=True), \
+                patch.object(AutoBattleTask, "frame", new_callable=PropertyMock,
+                             return_value=frame), \
+                patch("src.tasks.AutoBattleTask.find_combat_hud", return_value=hud), \
+                patch("src.tasks.AutoBattleTask.find_locked_marker", return_value=None), \
+                patch("src.tasks.AutoBattleTask.record_diagnostic") as diagnostic, \
+                patch.object(task, "mouse_down") as mouse_down, \
+                patch.object(task, "mouse_up"):
+            self.assertTrue(task.run())
+        self.send_lock_click.assert_called_once_with(
+            "middle", interaction=self.battle_task.executor.interaction, stopped=ANY)
+        stopped = self.send_lock_click.call_args.kwargs["stopped"]
+        self.assertFalse(stopped())
+        # A refused lock click is logged and does not abort the left hold.
+        mouse_down.assert_called_once_with(key="left")
+        self.assertTrue(task._holding_attack)
+        refused = [
+            call.kwargs for call in diagnostic.call_args_list
+            if call.args[1:] == ("target_lock",) and call.kwargs.get("result") == "refused"
+        ]
+        self.assertEqual(refused, [{
+            "action": "press", "result": "refused", "reason": "input_guard", "button": "middle",
+        }])
 
     def test_auto_battle_uses_configured_lock_button_and_hud_threshold(self):
         task = self.battle_task
@@ -573,7 +604,7 @@ class TestOkSpaTasks(TaskTestCase):
         find_hud.assert_called_once_with(frame, threshold=0.63)
         find_locked.assert_called_once_with(frame, threshold=0.8)
         self.send_lock_click.assert_called_once_with(
-            "right", interaction=self.battle_task.executor.interaction)
+            "right", interaction=self.battle_task.executor.interaction, stopped=ANY)
 
     def test_auto_battle_uses_configured_grace_and_session_gap(self):
         task = self.battle_task
@@ -643,7 +674,7 @@ class TestOkSpaTasks(TaskTestCase):
             clock[0] = 300.1
             self.assertTrue(task.run())
             self.send_lock_click.assert_called_once_with(
-                "middle", interaction=self.battle_task.executor.interaction)
+                "middle", interaction=self.battle_task.executor.interaction, stopped=ANY)
             self.assertEqual(mouse_down.call_count, 1)
 
             # A short HUD gap from an attack effect keeps the existing hold

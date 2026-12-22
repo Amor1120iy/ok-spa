@@ -34,17 +34,26 @@ def turn_anchor_x(width, dx):
     return min(max(width // 2, low), high)
 
 
-def turn_view(task, session, guard, direction, feature="历练"):
+def turn_view(task, session, guard, direction, feature="历练", step: int | None = None):
     """Turn the in-game camera by ``direction`` and re-check the input guard.
 
     Raises :class:`RuntimeError` with a user-facing reason when the window is
     not 16:9, focus or cursor ownership was lost, or the requested direction is
     unknown.  ``guard`` is called before and after the input; transports that
     are not foreground sessions still run it explicitly.
+
+    ``step`` optionally overrides the fixed relative-mouse count for
+    proportional steering (for example when aligning a hotel door); it must
+    have the same sign as ``direction`` and stay within one full sweep.
     """
-    step = TURN_STEPS.get(direction)
-    if step is None:
+    if direction not in TURN_STEPS:
         raise RuntimeError(f"{feature}视角方向不明")
+    if step is None:
+        step = TURN_STEPS[direction]
+    if (not isinstance(step, int) or isinstance(step, bool) or step == 0
+            or abs(step) > abs(TURN_STEPS["right"])
+            or (step > 0) != direction.startswith("right")):
+        raise RuntimeError(f"{feature}视角转向幅度无效")
     guard()
     interaction = getattr(getattr(task, "executor", None), "interaction", None)
     if is_background_interaction(interaction):

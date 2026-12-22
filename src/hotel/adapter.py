@@ -11,7 +11,7 @@ class HotelSession(ForegroundSession):
     STOPPED_MESSAGE = "任务已停止"
     NOT_FOREGROUND_MESSAGE = "游戏不在前台或任务已暂停，已停止"
     SCREENSHOT_PREFIX = "hotel"
-    CLICK_DOWN_TIME = 0.045
+    CLICK_DOWN_TIME = 0.08
     CLICK_AFTER_SLEEP = 0.08
 
     def __init__(self, task):
@@ -62,9 +62,10 @@ class HotelSession(ForegroundSession):
     def lock_target(self):
         self._ensure_running()
         from src.combat_input import send_lock_click
+        from src.task_control import task_stopped
 
         interaction = getattr(getattr(self.task, "executor", None), "interaction", None)
-        send_lock_click("middle", interaction=interaction)
+        send_lock_click("middle", interaction=interaction, stopped=lambda: task_stopped(self.task))
         self._ensure_running()
 
     def release_held(self):

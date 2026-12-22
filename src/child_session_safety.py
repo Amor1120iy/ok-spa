@@ -577,7 +577,21 @@ def install_agent_safety(wrapper_script: str | None = None) -> bool:
 
     The generated wrapper calls this before ``ok.child_session.agent.main`` so
     helper/elevated invocations also keep launching the wrapped script.
+    Returns ``False`` without patching anything when the installed ok-script
+    version or the upstream agent contract no longer matches.
     """
+    from src.ui_patch_guard import (
+        CHILD_SESSION_AGENT_REQUIREMENTS,
+        CHILD_SESSION_AGENT_SIGNATURES,
+        guard_ui_patch,
+    )
+
+    if not guard_ui_patch(
+        "child session agent safety",
+        CHILD_SESSION_AGENT_REQUIREMENTS,
+        CHILD_SESSION_AGENT_SIGNATURES,
+    ):
+        return False
     with _AGENT_LOCK:
         path = os.path.abspath(wrapper_script or wrapper_path())
         from ok.child_session import agent_server, host
@@ -646,9 +660,13 @@ def _install_interaction_errors() -> None:
 def install_child_session_safety() -> bool:
     """Host-side installer: route agent launches to the wrapper and never
     silently swallow a refused input."""
-    from src.ui_patch_guard import guard_ui_patch
+    from src.ui_patch_guard import CHILD_SESSION_SAFETY_SIGNATURES, guard_ui_patch
 
-    if not guard_ui_patch("child session input safety", CHILD_SESSION_SAFETY_REQUIREMENTS):
+    if not guard_ui_patch(
+        "child session input safety",
+        CHILD_SESSION_SAFETY_REQUIREMENTS,
+        CHILD_SESSION_SAFETY_SIGNATURES,
+    ):
         return False
     from ok.child_session import host
 

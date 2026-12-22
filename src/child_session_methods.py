@@ -12,7 +12,11 @@ from __future__ import annotations
 
 from ok import Logger
 
-from src.ui_patch_guard import CHILD_SESSION_METHODS_REQUIREMENTS, guard_ui_patch
+from src.ui_patch_guard import (
+    CHILD_SESSION_METHODS_REQUIREMENTS,
+    CHILD_SESSION_METHODS_SIGNATURES,
+    guard_ui_patch,
+)
 
 logger = Logger.get_logger(__name__)
 
@@ -112,7 +116,11 @@ def restore_methods_after_child_session(device_manager, *, restart: bool = True)
 
 def install_child_session_methods(tab_module=None, device_manager_module=None) -> bool:
     """Wrap the Child Session page and ``DeviceManager.close`` (idempotent)."""
-    if not guard_ui_patch("child session methods", CHILD_SESSION_METHODS_REQUIREMENTS):
+    if not guard_ui_patch(
+        "child session methods",
+        CHILD_SESSION_METHODS_REQUIREMENTS,
+        CHILD_SESSION_METHODS_SIGNATURES,
+    ):
         return False
     if tab_module is None:
         import ok.ui.qt.child_session.child_session_tab as tab_module

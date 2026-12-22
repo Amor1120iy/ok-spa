@@ -506,8 +506,13 @@ class TestAutoSkipStoryTask(unittest.TestCase):
         ])
 
     def test_child_session_click_leaves_the_host_cursor_alone(self):
-        class ChildSessionInteraction:
-            __module__ = "ok.device.interaction_methods.child_session"
+        from ok.device.interaction_methods.child_session import (
+            ChildSessionInteraction as FrameworkChildSessionInteraction,
+        )
+
+        class ChildSessionInteraction(FrameworkChildSessionInteraction):
+            def __init__(self):
+                pass
 
         task = self.make_task()
         task.executor.interaction = ChildSessionInteraction()

@@ -981,18 +981,24 @@ def _emit_update_progress(remaining: float) -> None:
         logger.debug(f'failed to report official launcher update progress: {e}')
 
 
-def _mouse_click_button(button: LauncherButton, label: str) -> None:
+# StartController methods the official-launcher start relies on after the
+# launch request.  ok-script is pinned to 3.0.31; TestStartControllerContract
+# in tests/TestCompatibilityFacade.py pins these surfaces.
+_POST_LAUNCH_CONTROLLER_METHODS = ('_wait_until_started_window_stable', '_wait_until_device_ready',
+                                   'resize_to_requested_size')
+
+
+def _mouse_click_button(hwnd, button: LauncherButton, label: str) -> None:
+    """Click a launcher button through ok-script's foreground interaction.
+
+    ``src.compat.ok_script.launcher_click`` re-checks that the launcher is still
+    shown, in front and not covered at the button centre before it lets
+    ok-script's ``PynputInteraction`` press the button.
+    """
+    from src.compat.ok_script.launcher_click import click_launcher_point
     x, y = button.center
     try:
-        import win32api
-        import win32con
-        win32api.SetCursorPos((x, y))
-        time.sleep(0.05)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        try:
-            time.sleep(0.05)
-        finally:
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        click_launcher_point(hwnd, x, y)
     except Exception as e:
         raise QuickLaunchError(f'点击官方启动器的「{label}」按钮失败：{e}') from e
     logger.info(f'clicked the official launcher button 「{label}」 at ({x}, {y})')
@@ -1011,7 +1017,7 @@ def _click_update_button(hwnd) -> None:
         logger.info(f'official launcher state changed before clicking update: 「{button.text}」')
         return
     logger.info(f'official launcher update button detected: 「{button.text}」')
-    _mouse_click_button(button, button.text)
+    _mouse_click_button(hwnd, button, button.text)
 
 
 def _wait_for_start_button(timeout: float | None = None, update_timeout: float | None = None,
@@ -1148,7 +1154,7 @@ def click_start_button(hwnd) -> bool:
     if button.text != START_BUTTON_TEXT:
         raise QuickLaunchError(f'官方启动器当前按钮为「{button.text}」，暂时无法启动游戏。')
     _raise_if_cancelled()
-    _mouse_click_button(button, START_BUTTON_TEXT)
+    _mouse_click_button(hwnd, button, START_BUTTON_TEXT)
     return True
 
 
@@ -1358,6 +1364,14 @@ def install_game_launch(controller):
             except Exception as e:
                 logger.error(f'official launcher unexpected error: {e}', e)
                 communicate.starting_emulator.emit(True, f'启动游戏失败：{e}', 0)
+                return False
+            missing = [name for name in _POST_LAUNCH_CONTROLLER_METHODS
+                       if not callable(getattr(controller, name, None))]
+            if missing:
+                message = (f'当前 ok-script 版本不兼容：StartController 缺少 {", ".join(missing)}，'
+                           '无法确认游戏已启动，已停止本次启动流程。')
+                logger.error(message)
+                communicate.starting_emulator.emit(True, message, 0)
                 return False
             if not controller._wait_until_started_window_stable():
                 return False

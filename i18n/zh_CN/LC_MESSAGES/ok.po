@@ -1618,8 +1618,22 @@ msgstr "Add an entry to see the stamina estimate."
 msgid "Hilbert Hotel"
 msgstr "希尔伯特旅馆"
 
-msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
-msgstr "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
+msgid ""
+"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
+"1920x1080 reference): enter from the open world (pressing Esc to open the "
+"main menu when needed) or from the in-game main menu with 城中大事 visible, "
+"choose the requested difficulty, register, find battle doors, walk through "
+"rooms, fight simplified battles, confirm the middle post-battle card, "
+"decline the stamina-for-reward offer, close reward popups, and exit from the"
+" settlement summary. When Resume Current Run is enabled, starting inside a "
+"room or fight reads the current level, difficulty and progress from the "
+"top-left HUD and continues that run instead of registering again. Stops and "
+"saves a screenshot on unclear difficulty or progress, untrusted pages, "
+"combat failure, lost focus, or timeout. It never buys items or stamina, "
+"never chooses paid rewards, and never retries a failed battle."
+msgstr ""
+"自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从大世界（必要时先按 Esc "
+"打开主菜单）或显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。开启「中途继续当前对局」后，在房间内或战斗中启动时会读取左上角 HUD 的当前关卡、难度与进度并继续这一局，不再重复登记。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
 
 msgid "Difficulty"
 msgstr "目标难度"
@@ -1636,10 +1650,15 @@ msgstr "最高难度低一档"
 msgid "Tier Offset"
 msgstr "距最高难度档数"
 
-msgid "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
-msgstr "请求的难度档位：最低已解锁难度＝首个已解锁档位；最高已解锁难度＝当前最高已解锁档位；最高难度低一档＝最高已解锁档位下调「距最高难度档数」档。"
+msgid ""
+"Requested difficulty tier: Lowest = first unlocked tier; Highest = highest "
+"unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+msgstr ""
+"请求的难度档位：最低已解锁难度＝首个已解锁档位；最高已解锁难度＝当前最高已解锁档位；最高难度低一档＝最高已解锁档位下调「距最高难度档数」档。"
 
-msgid "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
+msgid ""
+"How many tiers below the highest unlocked tier to choose when Difficulty is "
+"One Below Highest (1-4). Ignored for other modes."
 msgstr "「目标难度」选择「最高难度低一档」时，相对最高已解锁难度下调的档数（1–4）。其他模式忽略此项。"
 
 msgid "Difficulty must be Lowest, Highest, or One Below Highest."
@@ -1647,23 +1666,30 @@ msgstr "目标难度必须是「最低已解锁难度」「最高已解锁难度
 
 msgid "Tier Offset must be an integer from 1 to 4."
 msgstr "距最高难度档数必须是 1–4 的整数。"
+
 msgid "Child Session Game Resolution"
 msgstr "子会话游戏分辨率"
 
 msgid "Keep Game Resolution"
 msgstr "保持游戏自身分辨率"
 
-msgid "在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
-msgstr "在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
+msgid ""
+"在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
+msgstr ""
+"在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
 
 msgid "Reward Claim Limit"
 msgstr "领奖次数上限"
 
-msgid "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings."
+msgid ""
+"Maximum claims per run (0–99). Zero disables claims. Review uncertain claims"
+" in task settings."
 msgstr "单次任务最多领奖 0–99 次。0 表示不领奖。结果不确定时请在任务设置中核对待核记录。"
 
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "领奖次数上限必须是 0 至 99 的整数。"
+
+
 
 msgid "Daily Assistance"
 msgstr "日常补领"
@@ -1688,3 +1714,119 @@ msgstr "未知补领模式。"
 
 msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
+
+msgid "Partner Gift Plan"
+msgstr "同谋赠礼计划"
+
+msgid "Send Partner Gifts"
+msgstr "同谋赠礼"
+
+msgid "Configure recipients and gift limits in Daily Tasks."
+msgstr "在日常任务中设置收礼人和赠礼上限。"
+
+msgid "Follow Current"
+msgstr "跟随当前选择"
+
+msgid "Difficulty I"
+msgstr "难度 I"
+
+msgid "Difficulty II"
+msgstr "难度 II"
+
+msgid "Difficulty III"
+msgstr "难度 III"
+
+msgid "Difficulty IV"
+msgstr "难度 IV"
+
+msgid "Difficulty V"
+msgstr "难度 V"
+
+msgid "Level"
+msgstr "旅馆关卡"
+
+msgid "Current Level"
+msgstr "当前关卡"
+
+msgid "Glory Years"
+msgstr "辉煌岁月层级"
+
+msgid "Whispers and Secrets"
+msgstr "窃语与秘辛层级"
+
+msgid "Modern Times"
+msgstr "摩登时代层级"
+
+msgid "Team"
+msgstr "推荐队伍"
+
+msgid "First Available"
+msgstr "第一组可用推荐"
+
+msgid "Recommended 1"
+msgstr "推荐队伍 1"
+
+msgid "Recommended 2"
+msgstr "推荐队伍 2"
+
+msgid "Recommended 3"
+msgstr "推荐队伍 3"
+
+msgid "Manual"
+msgstr "手动编队"
+
+msgid "Resume Current Run"
+msgstr "中途继续当前对局"
+
+msgid ""
+"When enabled and the task starts inside an active room or battle, read the "
+"current level, difficulty and room progress from the top-left HUD and "
+"continue that run. The observed level and difficulty take priority over the "
+"Level and Difficulty settings for that in-progress run; new runs still use "
+"those settings."
+msgstr ""
+"开启后，如果任务在房间内或战斗中途启动，会读取左上角 HUD 的当前关卡、难度与房间进度并继续这一局。本次对局以实际读到的关卡和难度为准，优先于「旅馆关卡」与「目标难度」设置；新开对局仍使用这些设置。"
+
+msgid "Resume Current Run must be true or false."
+msgstr "「中途继续当前对局」必须是 true 或 false。"
+
+msgid ""
+"Requested difficulty tier: Follow Current keeps the tier selected on the "
+"registration page; Lowest = first unlocked tier; Highest = highest unlocked "
+"tier; One Below Highest = highest unlocked tier minus Tier Offset; "
+"Difficulty I to Difficulty V requests that fixed tier."
+msgstr ""
+"请求的难度档位：「跟随当前选择」保留登记页当前选中的档位；「最低已解锁难度」＝首个已解锁档位；「最高已解锁难度」＝当前最高已解锁档位；「最高难度低一档」＝最高已解锁档位下调「距最高难度档数」档；「难度"
+" I」至「难度 V」固定选择该档位。"
+
+msgid ""
+"Hotel level to enter: Current Level uses whichever level the lobby opens; "
+"Glory Years, Whispers and Secrets, and Modern Times select that level "
+"instead. Switching levels returns to the lobby first; the task stops if the "
+"level cannot be confirmed."
+msgstr ""
+"要进入的旅馆关卡：「当前关卡」使用大厅打开时默认显示的关卡；「辉煌岁月层级」「窃语与秘辛层级」「摩登时代层级」会改为进入对应关卡。切换关卡前会先返回旅馆大厅；无法确认关卡时任务停止。"
+
+msgid ""
+"Recommended team to use when the party is empty: First Available applies the"
+" first enabled suggestion; Recommended 1-3 choose the Nth enabled row; "
+"Manual stops and asks you to set the party yourself. Existing party members "
+"are never replaced."
+msgstr ""
+"阵容为空时使用的推荐队伍：「第一组可用推荐」应用列表中的第一个可用方案；「推荐队伍 1–3」选择第 N "
+"个可用方案；「手动编队」会停止并提示玩家自行编队。不会替换已有角色。"
+
+msgid ""
+"Difficulty must be Lowest, Highest, One Below Highest, Follow Current, or "
+"Difficulty I to Difficulty V."
+msgstr "目标难度必须是「最低已解锁难度」「最高已解锁难度」「最高难度低一档」「跟随当前选择」或「难度 I」至「难度 V」。"
+
+msgid ""
+"Level must be Current Level, Glory Years, Whispers and Secrets, or Modern "
+"Times."
+msgstr "旅馆关卡必须是「当前关卡」「辉煌岁月层级」「窃语与秘辛层级」或「摩登时代层级」。"
+
+msgid ""
+"Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
+"or Manual."
+msgstr "推荐队伍必须是「第一组可用推荐」「推荐队伍 1」「推荐队伍 2」「推荐队伍 3」或「手动编队」。"

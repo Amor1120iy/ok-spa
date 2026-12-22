@@ -22,10 +22,19 @@ stock exporter happily packs as "logs".  Here the order is:
    whatever budget is left.
 
 The manifest lists the error screenshots that were included.
+
+The adapter targets ok-script 3.0.31 exactly.  Before replacing the framework
+builder, :func:`log_export_contract_issues` compares the installed version,
+the mirrored budget constants and ``build_log_archive``'s parameter list and
+defaults with what this module was written against; on any mismatch
+``install_log_export`` logs the reason and leaves the stock exporter in place
+(removal condition: delete this module's installer once upstream ships the
+classification/priority fix tracked by the U5 draft).
 """
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import time
@@ -33,6 +42,15 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ok import Logger
+
+from src.compat.ok_script.executor_contract import (
+    EXPECTED_OK_SCRIPT_VERSION,
+    installed_ok_script_version,
+)
+
+logger = Logger.get_logger(__name__)
 
 # Mirrored from ok.util.log_export (ok-script 3.0.31) so the budget rules stay
 # the ones the framework's diagnostics page was written for.
@@ -70,6 +88,93 @@ ERROR_SCREENSHOT_LIMIT = 8
 ERROR_SCREENSHOT_SHARE = 2
 
 _INSTALL_MARKER = '_ok_spa_error_aware_log_export'
+
+# The stock module surface this adapter mirrors (ok-script 3.0.31).  A change
+# here means the copy below may no longer match the framework's exporter.
+FRAMEWORK_CONSTANTS = {
+    'DEFAULT_MAX_BYTES': DEFAULT_MAX_BYTES,
+    'DEFAULT_MAX_AGE_SECONDS': DEFAULT_MAX_AGE_SECONDS,
+    'COMPRESS_LEVEL': COMPRESS_LEVEL,
+    'MAX_LOG_READ_BYTES': MAX_LOG_READ_BYTES,
+    'MANIFEST_RESERVE': MANIFEST_RESERVE,
+    'STORED_SUFFIXES': STORED_SUFFIXES,
+    'MANIFEST_NAME': MANIFEST_NAME,
+}
+# (parameter name, default) of ok.util.log_export.build_log_archive.
+FRAMEWORK_BUILDER_PARAMETERS = (
+    ('zip_path', inspect.Parameter.empty),
+    ('log_folders', inspect.Parameter.empty),
+    ('image_folders', inspect.Parameter.empty),
+    ('max_bytes', DEFAULT_MAX_BYTES),
+    ('max_age_seconds', DEFAULT_MAX_AGE_SECONDS),
+    ('now', None),
+    ('info_lines', ()),
+)
+_MISSING = object()
+
+
+def log_export_contract_issues(module=None):
+    """Return every mismatch between the framework log exporter and this adapter.
+
+    ``module`` defaults to the installed ``ok.util.log_export``; tests may pass
+    a stand-in.  An empty list means :func:`install_log_export` may replace
+    ``build_log_archive`` safely.
+    """
+
+    issues = []
+    version = installed_ok_script_version()
+    if version != EXPECTED_OK_SCRIPT_VERSION:
+        issues.append(
+            f'installed ok-script {version or "unknown"} does not match supported '
+            f'{EXPECTED_OK_SCRIPT_VERSION}'
+        )
+    if module is None:
+        import ok.util.log_export as module
+
+    for name, expected in FRAMEWORK_CONSTANTS.items():
+        actual = getattr(module, name, _MISSING)
+        if actual is _MISSING:
+            issues.append(f'ok.util.log_export.{name} is missing')
+        elif actual != expected:
+            issues.append(
+                f'ok.util.log_export.{name} changed: expected {expected!r}, found {actual!r}'
+            )
+
+    builder = getattr(module, 'build_log_archive', None)
+    if not callable(builder):
+        issues.append('ok.util.log_export.build_log_archive is missing or not callable')
+        return issues
+    try:
+        parameters = list(inspect.signature(builder).parameters.values())
+    except (TypeError, ValueError) as exc:
+        issues.append(f'ok.util.log_export.build_log_archive signature cannot be read: {exc}')
+        return issues
+    names = [parameter.name for parameter in parameters]
+    expected_names = [name for name, _default in FRAMEWORK_BUILDER_PARAMETERS]
+    if names != expected_names:
+        issues.append(
+            'ok.util.log_export.build_log_archive parameters changed: '
+            f'expected {expected_names}, found {names}'
+        )
+        return issues
+    for parameter, (name, default) in zip(parameters, FRAMEWORK_BUILDER_PARAMETERS):
+        if parameter.kind is not inspect.Parameter.POSITIONAL_OR_KEYWORD:
+            issues.append(
+                f'ok.util.log_export.build_log_archive parameter {name!r} is no longer '
+                'positional-or-keyword'
+            )
+            continue
+        if default is inspect.Parameter.empty:
+            if parameter.default is not inspect.Parameter.empty:
+                issues.append(
+                    f'ok.util.log_export.build_log_archive parameter {name!r} should be required'
+                )
+        elif parameter.default != default:
+            issues.append(
+                f'ok.util.log_export.build_log_archive default for {name!r} changed: '
+                f'expected {default!r}, found {parameter.default!r}'
+            )
+    return issues
 
 
 @dataclass
@@ -390,10 +495,24 @@ def build_log_archive(zip_path, log_folders, image_folders, max_bytes: int = DEF
 
 
 def install_log_export():
-    """Make ok-script's "Export Logs" use :func:`build_log_archive`; idempotent."""
+    """Make ok-script's "Export Logs" use :func:`build_log_archive`.
+
+    Idempotent; returns ``True`` when the adapter is (already) installed and
+    ``False`` when the ok-script 3.0.31 contract does not match (the stock
+    exporter then stays untouched and the reason is logged).
+    """
     import ok.util.log_export as framework_export
 
-    if getattr(framework_export.build_log_archive, _INSTALL_MARKER, False):
-        return
+    current = getattr(framework_export, 'build_log_archive', None)
+    if current is build_log_archive or getattr(current, _INSTALL_MARKER, False):
+        return True
+    issues = log_export_contract_issues(framework_export)
+    if issues:
+        logger.error(
+            'error-aware log export not installed; ok-script 3.0.31 contract mismatch: '
+            + '; '.join(issues)
+        )
+        return False
     setattr(build_log_archive, _INSTALL_MARKER, True)
     framework_export.build_log_archive = build_log_archive
+    return True

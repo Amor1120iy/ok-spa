@@ -89,7 +89,7 @@ config = {
     # “已启用 ADB”，启动后就会探测本机 MuMu 等模拟器并尝试拉起 adb / adb_connect。
     # 省略该键后只枚举 Windows 窗口，不会启动 adb 服务或探测 Android 模拟器。
     'start_timeout': 120,
-    # ok-script 3.0.23 的 supported_resolution.ratio 仅支持单一比例，且会强制
+    # ok-script 3.0.31 的 supported_resolution.ratio 仅支持单一比例，且会强制
     # 修正相对坐标。由 src.resolution 在启动时校验，坐标以实际画幅为准。
     'resolution_modes': {
         '16:9': (1280, 720),

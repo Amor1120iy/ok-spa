@@ -188,29 +188,31 @@ class TestQuickLaunch(unittest.TestCase):
 
     @patch.object(ql, '_activate_window', return_value=True)
     @patch.object(ql, 'launcher_status')
-    @patch.object(ql.time, 'sleep')
-    def test_click_start_button_clicks_center_of_status_button(self, sleep, status, activate):
+    def test_click_start_button_clicks_center_of_status_button(self, status, activate):
         status.return_value = ql.LauncherButton('开始游戏', 1498, 888, 1740, 948)
-        calls = []
-        fake_api = SimpleNamespace(
-            SetCursorPos=lambda pos: calls.append(('SetCursorPos', pos)),
-            mouse_event=lambda *args: calls.append(('mouse_event', args[0])),
-        )
-        fake_con = SimpleNamespace(MOUSEEVENTF_LEFTDOWN=2, MOUSEEVENTF_LEFTUP=4)
-        with patch.dict(sys.modules, {'win32api': fake_api, 'win32con': fake_con}):
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point') as click:
             self.assertTrue(ql.click_start_button(123))
-        self.assertEqual(calls[0], ('SetCursorPos', (1619, 918)))
-        self.assertEqual([c[1] for c in calls[1:]], [2, 4])
+        click.assert_called_once_with(123, 1619, 918)
+
+    @patch.object(ql, '_activate_window', return_value=True)
+    @patch.object(ql, 'launcher_status', return_value=ql.LauncherButton('开始游戏', 10, 20, 110, 60))
+    def test_click_start_button_reports_refused_click(self, status, activate):
+        from src.compat.ok_script.launcher_click import LauncherClickError
+        refusal = LauncherClickError('官方启动器不在前台，已取消点击。')
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point', side_effect=refusal):
+            with self.assertRaises(ql.QuickLaunchError) as ctx:
+                ql.click_start_button(123)
+        self.assertIn('开始游戏', str(ctx.exception))
+        self.assertIn('不在前台', str(ctx.exception))
+        self.assertIs(ctx.exception.__cause__, refusal)
 
     @patch.object(ql, '_activate_window', return_value=True)
     @patch.object(ql, 'launcher_status')
     def test_click_start_button_skips_when_launcher_reports_running(self, status, activate):
         status.return_value = ql.LauncherButton('游戏运行中', 1498, 888, 1740, 948)
-        fake_api = SimpleNamespace(SetCursorPos=Mock(), mouse_event=Mock())
-        with patch.dict(sys.modules, {'win32api': fake_api, 'win32con': SimpleNamespace()}):
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point') as click:
             self.assertFalse(ql.click_start_button(123))
-        fake_api.SetCursorPos.assert_not_called()
-        fake_api.mouse_event.assert_not_called()
+        click.assert_not_called()
 
     @patch.object(ql, '_activate_window', return_value=False)
     def test_click_start_button_requires_foreground(self, activate):
@@ -307,28 +309,18 @@ class TestQuickLaunch(unittest.TestCase):
 
     @patch.object(ql, '_activate_window', return_value=True)
     @patch.object(ql, 'launcher_status')
-    @patch.object(ql.time, 'sleep')
-    def test_click_update_button_clicks_center_of_update_button(self, sleep, status, activate):
+    def test_click_update_button_clicks_center_of_update_button(self, status, activate):
         status.return_value = ql.LauncherButton('更新游戏', 1498, 888, 1740, 948)
-        calls = []
-        fake_api = SimpleNamespace(
-            SetCursorPos=lambda pos: calls.append(('SetCursorPos', pos)),
-            mouse_event=lambda *args: calls.append(('mouse_event', args[0])),
-        )
-        fake_con = SimpleNamespace(MOUSEEVENTF_LEFTDOWN=2, MOUSEEVENTF_LEFTUP=4)
-        with patch.dict(sys.modules, {'win32api': fake_api, 'win32con': fake_con}):
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point') as click:
             ql._click_update_button(123)
-        self.assertEqual(calls[0], ('SetCursorPos', (1619, 918)))
-        self.assertEqual([c[1] for c in calls[1:]], [2, 4])
+        click.assert_called_once_with(123, 1619, 918)
 
     @patch.object(ql, '_activate_window', return_value=True)
     @patch.object(ql, 'launcher_status', return_value=ql.LauncherButton('更新中', 1, 1, 2, 2))
     def test_click_update_button_skips_when_state_already_changed(self, status, activate):
-        fake_api = SimpleNamespace(SetCursorPos=Mock(), mouse_event=Mock())
-        with patch.dict(sys.modules, {'win32api': fake_api, 'win32con': SimpleNamespace()}):
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point') as click:
             ql._click_update_button(123)
-        fake_api.SetCursorPos.assert_not_called()
-        fake_api.mouse_event.assert_not_called()
+        click.assert_not_called()
 
     @patch.object(ql, 'find_launcher_window', return_value=123)
     @patch.object(ql, '_ensure_window_visible')
@@ -474,13 +466,11 @@ class TestQuickLaunch(unittest.TestCase):
     @patch.object(ql, '_activate_window', return_value=True)
     @patch.object(ql, 'launcher_status', return_value=ql.LauncherButton('更新中', 1, 1, 2, 2))
     def test_click_start_button_rejects_update_state(self, status, activate):
-        fake_api = SimpleNamespace(SetCursorPos=Mock(), mouse_event=Mock())
-        with patch.dict(sys.modules, {'win32api': fake_api, 'win32con': SimpleNamespace()}):
+        with patch('src.compat.ok_script.launcher_click.click_launcher_point') as click:
             with self.assertRaises(ql.QuickLaunchError) as ctx:
                 ql.click_start_button(123)
         self.assertIn('更新', str(ctx.exception))
-        fake_api.SetCursorPos.assert_not_called()
-        fake_api.mouse_event.assert_not_called()
+        click.assert_not_called()
 
     @patch.object(ql, 'find_launcher_window', side_effect=[0, 0, 123])
     @patch.object(ql.time, 'sleep')
@@ -714,6 +704,24 @@ class TestQuickLaunch(unittest.TestCase):
         controller._wait_until_device_ready.assert_called_once_with()
         controller.resize_to_requested_size.assert_called_once_with()
         communicate.starting_emulator.emit.assert_called_with(True, None, 0)
+
+    @patch.object(ql, 'communicate')
+    @patch.object(ql, 'launch_via_official_launcher')
+    @patch.object(ql, 'is_game_running', return_value=False)
+    def test_missing_post_launch_wait_degrades_with_clear_error(self, running, launch, communicate):
+        controller = self._controller()
+        del controller._wait_until_device_ready
+        device = {'device': 'windows', 'connected': False}
+        ql.install_game_launch(controller)
+        with patch.object(__import__('ok').og, 'device_manager', self._manager(device)):
+            self.assertFalse(controller.start_device(initial_refresh_done=True))
+        communicate.starting_emulator.emit.assert_called_once()
+        args = communicate.starting_emulator.emit.call_args.args
+        self.assertEqual(args[0], True)
+        self.assertIn('不兼容', args[1])
+        self.assertIn('_wait_until_device_ready', args[1])
+        controller._wait_until_started_window_stable.assert_not_called()
+        controller.resize_to_requested_size.assert_not_called()
 
     @patch.object(ql, 'communicate')
     @patch.object(ql, 'launch_via_official_launcher')
@@ -1303,3 +1311,96 @@ class TestGameWindowResolutionSetting(unittest.TestCase):
             self.assertIsNone(ql.child_session_game_window_size())
         with patch('ok.og', SimpleNamespace()):
             self.assertIsNone(ql.child_session_game_window_size())
+
+
+class TestLauncherClick(unittest.TestCase):
+    """Launcher buttons are clicked through ok-script's PynputInteraction.
+
+    Safety checks run first: a hidden, minimised, unfocused or covered launcher
+    is never clicked, and nothing is sent when the probes themselves fail.
+    """
+
+    def setUp(self):
+        from src.compat.ok_script import launcher_click
+        self.module = launcher_click
+        self.gui = Mock()
+        self.gui.GetAncestor.side_effect = lambda hwnd, flag: hwnd
+        self.gui.IsWindow.return_value = True
+        self.gui.IsWindowVisible.return_value = True
+        self.gui.IsIconic.return_value = False
+        self.gui.GetForegroundWindow.return_value = 123
+        self.gui.WindowFromPoint.return_value = 123
+
+    def _patched(self, interaction):
+        return (patch.dict(sys.modules, {'win32gui': self.gui}),
+                patch.object(self.module, '_pynput_interaction', return_value=interaction))
+
+    def _assert_refused(self, interaction, message, factory_called=False):
+        modules, factory_patch = self._patched(interaction)
+        with modules, factory_patch as factory:
+            with self.assertRaises(self.module.LauncherClickError) as ctx:
+                self.module.click_launcher_point(123, 1619, 918)
+        self.assertIn(message, str(ctx.exception))
+        if factory_called:
+            factory.assert_called_once_with(123)
+        else:
+            factory.assert_not_called()
+        interaction.click.assert_not_called()
+
+    def test_foreground_target_clicks_through_pynput_interaction(self):
+        interaction = Mock()
+        interaction.clickable.return_value = True
+        modules, factory_patch = self._patched(interaction)
+        with modules, factory_patch as factory:
+            self.module.click_launcher_point(123, 1619, 918)
+        factory.assert_called_once_with(123)
+        interaction.click.assert_called_once_with(1619, 918, down_time=0.05)
+
+    def test_hidden_window_is_refused(self):
+        self.gui.IsWindowVisible.return_value = False
+        self._assert_refused(Mock(), '不可见')
+
+    def test_minimised_window_is_refused(self):
+        self.gui.IsIconic.return_value = True
+        self._assert_refused(Mock(), '不可见')
+
+    def test_unfocused_launcher_is_refused(self):
+        self.gui.GetForegroundWindow.return_value = 456
+        self._assert_refused(Mock(), '不在前台')
+
+    def test_covered_button_is_refused(self):
+        self.gui.WindowFromPoint.return_value = 456
+        self._assert_refused(Mock(), '遮挡')
+
+    def test_focus_lost_at_the_framework_gate_is_refused(self):
+        interaction = Mock()
+        interaction.clickable.return_value = False
+        self._assert_refused(interaction, '失去前台', factory_called=True)
+
+    def test_invalid_coordinates_are_refused(self):
+        interaction = Mock()
+        modules, factory_patch = self._patched(interaction)
+        with modules, factory_patch as factory:
+            with self.assertRaises(self.module.LauncherClickError) as ctx:
+                self.module.click_launcher_point(123, None, 918)
+        self.assertIn('坐标无效', str(ctx.exception))
+        factory.assert_not_called()
+        interaction.click.assert_not_called()
+
+    def test_missing_win32gui_refuses_without_clicking(self):
+        interaction = Mock()
+        with patch.dict(sys.modules, {'win32gui': None}), \
+             patch.object(self.module, '_pynput_interaction', return_value=interaction) as factory:
+            with self.assertRaises(self.module.LauncherClickError):
+                self.module.click_launcher_point(123, 1619, 918)
+        factory.assert_not_called()
+        interaction.click.assert_not_called()
+
+    def test_stand_ins_use_screen_coordinates_and_launcher_foreground_gate(self):
+        with patch.dict(sys.modules, {'win32gui': self.gui}):
+            capture = self.module._ScreenPointCapture(123)
+            self.assertEqual(capture.get_abs_cords(1619, 918), (1619, 918))
+            window = self.module._LauncherWindow(123)
+            self.assertTrue(window.is_foreground())
+            self.gui.GetForegroundWindow.return_value = 456
+            self.assertFalse(window.is_foreground())
