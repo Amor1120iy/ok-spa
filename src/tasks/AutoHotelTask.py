@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from ok import Logger
 
+from src.activity_nav import make_hit
 from src.diagnostic_log import record_diagnostic
 from src.hotel.adapter import HotelSession
 from src.hotel.engine import HotelEngine
+from src.hotel.vision import HOTEL_LEVELS
 from src.task_control import is_task_cancel
 from src.task_icons import task_icon
 from src.tasks.foreground import ForegroundGuard
@@ -14,9 +16,28 @@ from src.tasks.MyBaseTask import MyBaseTask
 logger = Logger.get_logger(__name__)
 
 _DIFFICULTY_MODES = {
+    "Follow Current": "current",
     "Lowest": "lowest",
     "Highest": "highest",
     "One Below Highest": "highest_minus_1",
+    "Difficulty I": "I",
+    "Difficulty II": "II",
+    "Difficulty III": "III",
+    "Difficulty IV": "IV",
+    "Difficulty V": "V",
+}
+_LEVEL_MODES = {
+    "Current Level": "",
+    "Glory Years": HOTEL_LEVELS[0],
+    "Whispers and Secrets": HOTEL_LEVELS[1],
+    "Modern Times": HOTEL_LEVELS[2],
+}
+_TEAM_MODES = {
+    "First Available": 0,
+    "Recommended 1": 1,
+    "Recommended 2": 2,
+    "Recommended 3": 3,
+    "Manual": 4,
 }
 
 
@@ -29,51 +50,113 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
         self.name = "Hilbert Hotel"
         self.description = (
             "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, "
-            "16:9 at 1920x1080 reference): enter from the in-game main menu with "
-            "城中大事 visible, choose the requested difficulty, register, find "
+            "16:9 at 1920x1080 reference): enter from the open world (pressing Esc "
+            "to open the main menu when needed) or from the in-game main menu "
+            "with 城中大事 visible, choose the requested difficulty, register, find "
             "battle doors, walk through rooms, fight simplified battles, confirm "
             "the middle post-battle card, decline the stamina-for-reward offer, close "
-            "reward popups, and exit from the settlement summary. Stops and saves "
-            "a screenshot on unclear difficulty or progress, untrusted pages, "
+            "reward popups, and exit from the settlement summary. When Resume "
+            "Current Run is enabled, starting inside a room or fight reads the "
+            "current level, difficulty and progress from the top-left HUD and "
+            "continues that run instead of registering again. Stops and saves a "
+            "screenshot on unclear difficulty or progress, untrusted pages, "
             "combat failure, lost focus, or timeout. It never buys items or "
             "stamina, never chooses paid rewards, and never retries a failed battle."
         )
         self.default_config.update({
             "Difficulty": "Lowest",
             "Tier Offset": 1,
+            "Level": "Current Level",
+            "Team": "First Available",
+            "Resume Current Run": True,
         })
         self.config_description.update({
             "Difficulty": (
-                "Requested difficulty tier: Lowest = first unlocked tier; Highest = "
+                "Requested difficulty tier: Follow Current keeps the tier selected "
+                "on the registration page; Lowest = first unlocked tier; Highest = "
                 "highest unlocked tier; One Below Highest = highest unlocked tier "
-                "minus Tier Offset."
+                "minus Tier Offset; Difficulty I to Difficulty V requests that fixed tier."
             ),
             "Tier Offset": (
                 "How many tiers below the highest unlocked tier to choose when "
                 "Difficulty is One Below Highest (1-4). Ignored for other modes."
+            ),
+            "Level": (
+                "Hotel level to enter: Current Level uses whichever level the lobby "
+                "opens; Glory Years, Whispers and Secrets, and Modern Times select "
+                "that level instead. Switching levels returns to the lobby first; "
+                "the task stops if the level cannot be confirmed."
+            ),
+            "Team": (
+                "Recommended team to use when the party is empty: First Available "
+                "applies the first enabled suggestion; Recommended 1-3 choose the "
+                "Nth enabled row; Manual stops and asks you to set the party yourself. "
+                "Existing party members are never replaced."
+            ),
+            "Resume Current Run": (
+                "When enabled and the task starts inside an active room or battle, "
+                "read the current level, difficulty and room progress from the "
+                "top-left HUD and continue that run. The observed level and "
+                "difficulty take priority over the Level and Difficulty settings "
+                "for that in-progress run; new runs still use those settings."
             ),
         })
         self.config_type.update({
             "Difficulty": {
                 "options": list(_DIFFICULTY_MODES),
             },
+            "Level": {
+                "options": list(_LEVEL_MODES),
+            },
+            "Team": {
+                "options": list(_TEAM_MODES),
+            },
         })
 
     def validate_config(self, key, value):
         if key == "Difficulty":
             if value not in _DIFFICULTY_MODES:
-                return "Difficulty must be Lowest, Highest, or One Below Highest."
+                return (
+                    "Difficulty must be Lowest, Highest, One Below Highest, "
+                    "Follow Current, or Difficulty I to Difficulty V."
+                )
         elif key == "Tier Offset":
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 4:
                 return "Tier Offset must be an integer from 1 to 4."
+        elif key == "Level":
+            if value not in _LEVEL_MODES:
+                return (
+                    "Level must be Current Level, Glory Years, "
+                    "Whispers and Secrets, or Modern Times."
+                )
+        elif key == "Team":
+            if value not in _TEAM_MODES:
+                return (
+                    "Team must be First Available, Recommended 1, "
+                    "Recommended 2, Recommended 3, or Manual."
+                )
+        elif key == "Resume Current Run":
+            if not isinstance(value, bool):
+                return "Resume Current Run must be true or false."
         return None
 
     def run(self):
         difficulty = self.config.get("Difficulty", "Lowest")
         offset = self.config.get("Tier Offset", 1)
-        error = self.validate_config("Difficulty", difficulty)
-        if error is None:
-            error = self.validate_config("Tier Offset", offset)
+        level_choice = self.config.get("Level", "Current Level")
+        team_choice = self.config.get("Team", "First Available")
+        resume = self.config.get("Resume Current Run", True)
+        error = None
+        for key, value in (
+            ("Difficulty", difficulty),
+            ("Tier Offset", offset),
+            ("Level", level_choice),
+            ("Team", team_choice),
+            ("Resume Current Run", resume),
+        ):
+            error = self.validate_config(key, value)
+            if error is not None:
+                break
         if error:
             self.info_set("Task Result", error)
             self.log_warning(error, notify=True)
@@ -81,9 +164,14 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             self.capture_failure(error, code="invalid_config")
             return False
         mode = _DIFFICULTY_MODES[difficulty]
+        level = _LEVEL_MODES[level_choice]
+        team = _TEAM_MODES[team_choice]
         session = HotelSession(self)
         try:
-            result = HotelEngine(session, mode=mode, offset=offset).run()
+            result = HotelEngine(
+                session, mode=mode, offset=offset, level=level, team=team,
+                hit_factory=make_hit, resume=resume,
+            ).run()
         except Exception as exc:
             if is_task_cancel(exc):
                 raise
@@ -96,7 +184,9 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             self.log_warning(message, notify=True)
             record_diagnostic(
                 self, "task_outcome", outcome="unexpected_error", result=False,
-                mode=mode, offset=offset, error_type=type(exc).__name__, error=str(exc),
+                mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
+                error_type=type(exc).__name__, error=str(exc),
             )
             self.capture_failure(
                 message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
@@ -112,13 +202,17 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             self.log_info(message, notify=True)
             record_diagnostic(
                 self, "task_outcome", outcome="finished", result=True,
-                mode=mode, offset=offset, rooms=list(result.rooms), actions=result.actions,
+                mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
+                rooms=list(result.rooms), actions=result.actions,
             )
         else:
             self.log_warning(message, notify=True)
             record_diagnostic(
                 self, "task_outcome", outcome="stopped", result=False,
-                mode=mode, offset=offset, rooms=list(result.rooms), actions=result.actions,
+                mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
+                rooms=list(result.rooms), actions=result.actions,
             )
             self.capture_failure(message, code="hotel_stopped")
         return result.ok

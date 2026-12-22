@@ -102,9 +102,30 @@ _COFFEE_MODE_OPTIONS = (
 )
 
 _HOTEL_DIFFICULTY_OPTIONS = (
+    ("Follow Current", "跟随当前选择", "Follow current"),
     ("Lowest", "最低已解锁难度", "Lowest unlocked"),
     ("Highest", "最高已解锁难度", "Highest unlocked"),
     ("One Below Highest", "最高难度低一档", "One below highest"),
+    ("Difficulty I", "难度 I", "Difficulty I"),
+    ("Difficulty II", "难度 II", "Difficulty II"),
+    ("Difficulty III", "难度 III", "Difficulty III"),
+    ("Difficulty IV", "难度 IV", "Difficulty IV"),
+    ("Difficulty V", "难度 V", "Difficulty V"),
+)
+
+_HOTEL_LEVEL_OPTIONS = (
+    ("Current Level", "当前关卡", "Current level"),
+    ("Glory Years", "辉煌岁月层级", "Glory Years"),
+    ("Whispers and Secrets", "窃语与秘辛层级", "Whispers and Secrets"),
+    ("Modern Times", "摩登时代层级", "Modern Times"),
+)
+
+_HOTEL_TEAM_OPTIONS = (
+    ("First Available", "第一组可用推荐", "First available"),
+    ("Recommended 1", "推荐队伍 1", "Recommended 1"),
+    ("Recommended 2", "推荐队伍 2", "Recommended 2"),
+    ("Recommended 3", "推荐队伍 3", "Recommended 3"),
+    ("Manual", "手动编队", "Manual"),
 )
 
 
@@ -180,14 +201,20 @@ TASK_SETTINGS: dict[str, dict] = {
         "note_en": "Running the shop consumes service opportunities. A zero claim limit stops before collecting rewards.",
     },
     "AutoHotelTask": {
-        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选难度登记入住（空队伍时自动应用推荐搭档），逐房间战斗并完成免费结算退出。",
-        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers at the chosen difficulty (applying a recommended party when the lineup is empty), clears the rooms in simplified combat, and exits through the free settlement flow.",
+        "summary_zh": "从游戏内主菜单进入希尔伯特旅馆，按所选关卡、难度和推荐队伍登记入住，逐房间战斗并完成免费结算退出；也可在房间或战斗中途接管当前对局。",
+        "summary_en": "Enters Hilbert Hotel from the in-game main menu, registers with the chosen level, difficulty, and recommended team, clears the rooms in simplified combat, and exits through the free settlement flow; it can also resume an active room or battle from the top-left HUD.",
         "fields": (
+            _field(
+                "Level", "旅馆关卡", "Hotel level", kind="enum",
+                options=_HOTEL_LEVEL_OPTIONS,
+                tip_zh="要进入的旅馆关卡；当前关卡沿用大厅默认显示的关卡，具体关卡会先返回大厅再选择。",
+                tip_en="Hotel level to enter: Current Level uses whichever level the lobby opens, while a specific level returns to the lobby first.",
+            ),
             _field(
                 "Difficulty", "目标难度", "Target difficulty", kind="enum",
                 options=_HOTEL_DIFFICULTY_OPTIONS,
-                tip_zh="旅馆住宿时选择的目标难度档位。",
-                tip_en="Difficulty tier to choose for the hotel stay.",
+                tip_zh="旅馆住宿时选择的目标难度：跟随当前、按已解锁层级计算，或固定选择难度 I–V。",
+                tip_en="Difficulty tier for the stay: follow the current page, derive from unlocked tiers, or request a fixed tier I–V.",
             ),
             _field(
                 "Tier Offset", "距最高难度档数", "Tiers below highest",
@@ -195,9 +222,21 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="选择“最高难度低一档”时相对最高已解锁难度下调的档数。",
                 tip_en="How many tiers below the highest unlocked difficulty to choose for One Below Highest.",
             ),
+            _field(
+                "Team", "推荐队伍", "Recommended team", kind="enum",
+                options=_HOTEL_TEAM_OPTIONS,
+                tip_zh="四槽全空时应用哪个推荐方案；手动编队会在空阵容时停止并提示自行编队。",
+                tip_en="Recommended entry to apply when all four party slots are empty; Manual stops and asks you to set the party yourself.",
+            ),
+            _field(
+                "Resume Current Run", "中途继续当前对局", "Resume current run",
+                kind="bool",
+                tip_zh="在房间或战斗中途启动时，按左上角 HUD 显示的关卡、难度和进度继续当前对局。",
+                tip_en="Continue a room or battle already in progress using the level and difficulty shown in the top-left HUD.",
+            ),
         ),
-        "note_zh": "启动后会实际开战、在战后选卡时确认中间一张、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。只有四个队伍槽位都确认是空位且能看到「推荐搭档」时才会启用推荐阵容，其他情况不改动阵容并停下。遇到特殊页面、难度不明、战斗失败或房号冲突时会停下并截图。请先在游戏内打开主菜单并停留在可见「城中大事」的画面。",
-        "note_en": "Starting the task really starts fights, confirms the middle card whenever a post-battle selection appears, closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It uses a recommended party only when all four party slots are confirmed empty and 推荐搭档 is visible; otherwise it leaves the party unchanged and stops. It stops and saves a screenshot on special pages, unclear difficulty, battle failure, or conflicting room numbers. Open the in-game main menu with 城中大事 visible before starting.",
+        "note_zh": "启动后会实际开战、在战后选卡时用数字键 2 选中间一张再按 F 确认（不点击卡面）、关闭奖励弹窗并从结算页退出；只放弃消耗精力的奖励，不购买、不重新挑战。只有四个队伍槽位都确认是空位且能看到「推荐搭档」时才会按推荐队伍设置应用方案；已有阵容、手动编队或无法确认时会停下。遇到特殊页面、关卡/难度不明、战斗失败或房号冲突时会停下并截图。可从主菜单「城中大事」进入，也可在房间或战斗中途启动；开启「中途继续当前对局」时按左上角 HUD 接管当前对局。",
+        "note_en": "Starting the task really starts fights, selects the middle card with the number key 2 and confirms it with F whenever a post-battle selection appears (never clicking the card face), closes reward popups, and exits from the settlement summary. It declines stamina-for-reward offers and never buys items, buys stamina, or retries a failed battle. It applies the configured recommended team only when all four party slots are confirmed empty and 推荐搭档 is visible; it leaves the party unchanged and stops for an existing party, Manual, or an unconfirmed lineup. It stops and saves a screenshot on special pages, unclear level or difficulty, battle failure, or conflicting room numbers. Start from the in-game main menu with 城中大事 visible, or start inside a room or battle with Resume Current Run enabled to adopt the run from the top-left HUD.",
     },
     "AutoCollectCluesTask": {
         "summary_zh": "自动识别并点击画面中的线索，没有线索时按住 S 转动镜头继续寻找，最后结束观察。",

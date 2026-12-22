@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import time
 
-from src.frame_geometry import REF_HEIGHT, REF_WIDTH
+from src.frame_geometry import REF_HEIGHT, REF_WIDTH, geometry_of, map_reference_point
 from src.runtime_clock import active_monotonic, wait_while_paused
 from src.task_control import is_task_cancel, task_is_disabled
 
@@ -38,6 +38,7 @@ class ForegroundSession:
 
     def __init__(self, task):
         self.task = task
+        self._frame_geometry = None
 
     def _fail(self, message: str):
         raise self.EXIT_ERROR(message)
@@ -77,13 +78,17 @@ class ForegroundSession:
             if self.task.exit_is_set():
                 self._fail(self.STOPPED_MESSAGE)
             self._fail("未捕获到游戏画面，已停止")
-        return self._normalize_frame(frame)
+        normalized = self._normalize_frame(frame)
+        self._frame_geometry = geometry_of(normalized)
+        return normalized
 
     def click(self, x, y, delay=None):
         self._ensure_running()
+        relative_x, relative_y = map_reference_point(
+            x, y, (REF_WIDTH, REF_HEIGHT), self._frame_geometry)
         self.task.click_relative(
-            x / REF_WIDTH,
-            y / REF_HEIGHT,
+            relative_x,
+            relative_y,
             down_time=self.CLICK_DOWN_TIME,
             after_sleep=self.CLICK_AFTER_SLEEP,
         )
