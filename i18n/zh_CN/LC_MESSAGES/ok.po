@@ -1722,7 +1722,6 @@ msgstr "地产派遣"
 msgid "Activity Rewards"
 msgstr "活跃度奖励"
 
-
 msgid "Off"
 msgstr "关闭"
 
@@ -1770,7 +1769,6 @@ msgstr "未知补领模式。"
 
 msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
-
 
 msgid "Partner Gift Plan"
 msgstr "同谋赠礼计划"
@@ -2019,4 +2017,3 @@ msgstr "操作结果未确认，请人工核对，不重复点击。"
 
 msgid "Select a daily assistance mode."
 msgstr "请选择日常补领模式。"
-

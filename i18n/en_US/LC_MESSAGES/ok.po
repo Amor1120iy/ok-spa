@@ -1960,7 +1960,6 @@ msgstr "Estate Dispatch"
 msgid "Activity Rewards"
 msgstr "Activity Rewards"
 
-
 msgid "Off"
 msgstr "Off"
 
@@ -2008,7 +2007,6 @@ msgstr "Unknown assistance mode."
 
 msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
-
 
 msgid "Partner Gift Plan"
 msgstr "Partner Gift Plan"
@@ -2274,4 +2272,3 @@ msgstr "Action result was not confirmed; verify it manually and do not click aga
 
 msgid "Select a daily assistance mode."
 msgstr "Select a daily assistance mode."
-
