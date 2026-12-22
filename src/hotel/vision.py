@@ -553,7 +553,11 @@ def _door_groups(
             key = _door_key(word.text)
             if key in _DOOR_NAMES:
                 target_list = battle
-            elif key in _SUPPLY_DOOR_NAMES:
+            elif key in _SUPPLY_DOOR_NAMES or key.startswith("补给"):
+                # OCR often truncates 「补给商店」 to 「补给高」 or 「补给」
+                # while the camera turns.  No battle-door name starts with
+                # 「补给」, so the prefix is safe and keeps the fallback target
+                # visible across more frames.
                 target_list = supply
             else:
                 continue

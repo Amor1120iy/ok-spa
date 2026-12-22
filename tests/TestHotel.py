@@ -835,6 +835,12 @@ class TestHotelVision(unittest.TestCase):
         )
         self.assertEqual(vision.door_target(view), shop.center)
 
+    def test_truncated_supply_shop_label_is_still_a_fallback(self):
+        for text in ("补给高", "补给"):
+            shop = OcrWord(text, x=840, y=300, width=120, height=30)
+            view = StubView(locs={vision.DOOR_SEARCH: (shop,)})
+            self.assertEqual(vision.door_target(view), shop.center, text)
+
     def test_supply_label_suppresses_a_distant_battle_template_icon(self):
         # A shop NPC can have an overhead icon that matches the battle badge
         # template.  Once the shop label is readable, a template-only icon
@@ -1773,7 +1779,7 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
         self.assertGreaterEqual(session.time - held_since["at"], 2.0)
 
-    def test_walk_keeps_approaching_when_prompt_and_door_labels_both_disappear(self):
+    def test_room_change_without_prompt_keeps_searching_until_timeout(self):
         session = FakeSession()
         held_since = {"at": None}
 
@@ -1794,13 +1800,19 @@ class TestHotelEngine(unittest.TestCase):
         with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("未识别到可执行的旅馆操作", result.message)
+        self.assertIn("房间提示消失后仍未找到下一扇门", result.message)
         self.assertEqual(result.rooms, ((1, 3), (2, 3)))
         self.assertEqual(
             [a for a in session.actions if a[0] in ("down", "up")],
             [("down", "w"), ("up", "w")],
         )
-        self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
+        self.assertGreaterEqual(
+            sum(1 for a in session.actions if a[0] == "turn"), 1,
+        )
+        self.assertGreaterEqual(
+            session.time - held_since["at"],
+            hotel_engine.ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS,
+        )
         self.assertGreaterEqual(session.time - held_since["at"], 2.0)
 
     def test_walk_to_battle_door_does_not_turn_back_to_nearby_supply_shop(self):
@@ -1885,7 +1897,7 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual((action.kind, action.key), ("walk", "w"))
         self.assertFalse(engine._approach_supply)
 
-    def test_recent_supply_label_blocks_template_only_battle_match_during_flicker(self):
+    def test_supply_label_blocks_template_only_battle_match_for_the_room(self):
         session, engine = self._shop_scan_engine()
         shop_view = self._supply_room()
         action = engine._next_action(shop_view, shop_view.frame)
@@ -1897,11 +1909,152 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
         self.assertFalse(engine._approach_supply)
 
-        # Once the shop label has really gone, the same template is allowed
-        # again as the normal faded-label battle-door fallback.
+        # Once a shop has been seen in this room, its NPC icon must not
+        # become a battle-door target even after the old 2-second memory
+        # window has passed.
         session.time = hotel_engine.SHOP_LABEL_MEMORY_SECONDS + 0.5
         action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS + 1.0
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertFalse(engine._approach_supply)
+
+    def test_supply_approach_keeps_walking_when_label_disappears(self):
+        session, engine = self._shop_scan_engine()
+        off_center = self._supply_room(shop_x=vision.DOOR_AIM_X - 198)
+        first = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(first.kind, "turn")
+        self.assertFalse(engine._approach_supply)
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(off_center, off_center.frame)
+        self.assertTrue(engine._approach_supply)
+        self.assertEqual(action.kind, "turn")
+        self.assertEqual(action.label, "对准补给商店")
+        self.assertTrue(engine._supply_turned)
+
+        # The camera turned; OCR can no longer read the shop label.  This is
+        # still a committed supply approach and must walk, not sweep right.
+        session.time += 0.2
+        empty = room_view(1, 3, "I", doors=())
+        action = engine._next_action(empty, empty.frame)
         self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+        for _ in range(4):
+            session.time += 0.5
+            action = engine._next_action(empty, empty.frame)
+            self.assertEqual((action.kind, action.key), ("walk", "w"))
+            self.assertTrue(engine._approach_supply)
+
+        session.time = (
+            hotel_engine.SHOP_SCAN_SECONDS
+            + hotel_engine.APPROACH_TIMEOUT_SECONDS
+        )
+        action = engine._next_action(empty, empty.frame)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("接近补给商店后仍未打开商店页面", action.label)
+
+    def test_supply_approach_ignores_template_only_battle_icon(self):
+        session, engine = self._shop_scan_engine()
+        off_center = self._supply_room(shop_x=vision.DOOR_AIM_X - 198)
+        first = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(first.kind, "turn")
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(off_center, off_center.frame)
+        self.assertEqual(action.kind, "turn")
+        self.assertTrue(engine._approach_supply)
+
+        session.time += 0.2
+        template_view = room_view(1, 3, "I", doors=())
+        template_view.frame = TestHotelVision()._door_template_frame()
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+    def test_leaving_shop_keeps_supply_memory_until_the_room_changes(self):
+        session, engine = self._shop_scan_engine()
+        shop_view = self._supply_room()
+        engine._next_action(shop_view, shop_view.frame)
+        self.assertEqual(engine._shop_seen_room, (1, 3))
+        engine._shop_visited_room = (1, 3)
+        engine._shop_visited_at = 0.0
+        engine._reset_approach()
+        self.assertEqual(engine._shop_seen_room, (1, 3))
+
+        template_view = room_view(1, 3, "I", doors=())
+        template_view.frame = TestHotelVision()._door_template_frame()
+        session.time = hotel_engine.SHOP_LABEL_MEMORY_SECONDS + 1.0
+        action = engine._next_action(template_view, template_view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertEqual(action.label, "离开商店后继续寻找战斗门")
+
+        self.assertTrue(engine._observe_room((2, 3)))
+        self.assertIsNone(engine._shop_seen_room)
+        self.assertIsNone(engine._shop_visited_room)
+
+    def test_missing_room_prompt_keeps_scanning_instead_of_returning_none(self):
+        session, engine = self._shop_scan_engine()
+        view = room_view(1, 3, "I", prompt=False, doors=())
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("turn", "寻找战斗门", hotel_engine.SEEK_TURN),
+        )
+
+    def test_supply_scan_survives_missing_room_prompt_until_shop_commit(self):
+        session, engine = self._shop_scan_engine()
+        view = self._supply_room()
+        del view.texts[vision.ROOM_PROMPT]
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("turn", hotel_engine.SEEK_TURN))
+        self.assertIn("暂不进入补给商店", action.label)
+        self.assertFalse(engine._approach_supply)
+
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertEqual(action.label, "继续靠近补给商店")
+        self.assertTrue(engine._approach_supply)
+
+    def test_room_prompt_flicker_does_not_stop_the_run(self):
+        session = FakeSession()
+
+        def reader(frame):
+            downs = sum(1 for a in session.actions if a == ("down", "w"))
+            if downs > 0:
+                return room_view(1, 3, "I", prompt=False, start=True)
+            turns = sum(1 for a in session.actions if a[0] == "turn")
+            if turns < 2:
+                return room_view(1, 3, "I", prompt=False, doors=())
+            return room_view(
+                1, 3, "I", prompt=False, doors=(vision.DOOR_AIM_X,),
+            )
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertGreaterEqual(
+            sum(1 for action in session.actions if action[0] == "turn"), 2,
+        )
+        self.assertIn(("down", "w"), session.actions)
+        self.assertIn(("press", "f"), session.actions)
+        combat.run.assert_called_once()
 
     def test_shop_is_not_reentered_after_leaving_it_in_the_same_room(self):
         session, engine = self._shop_scan_engine()
@@ -2032,6 +2185,34 @@ class TestHotelEngine(unittest.TestCase):
         )
         self.assertEqual(result.actions, len(walks))
         self.assertNotIn(("press", "f"), session.actions)
+
+    def test_hourglass_search_survives_hint_disappearing(self):
+        session = FakeSession()
+        calls = {"n": 0}
+
+        def reader(frame):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return room_view(5, 12, "I", prompt=False, boss_hint=True)
+            # The hourglass hint OCR drops out after the first frame and the
+            # door-selection prompt has not returned yet.
+            return room_view(5, 12, "I", prompt=False)
+
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 0.6,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        self.assertNotIn("房间提示消失后仍未找到下一扇门", result.message)
+        self.assertGreaterEqual(
+            sum(1 for action in session.actions if action[0] == "turn"), 1,
+        )
 
     def test_hourglass_walk_starts_battle_when_prompt_appears(self):
         session = FakeSession()
