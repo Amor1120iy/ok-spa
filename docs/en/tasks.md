@@ -26,6 +26,9 @@ Coffee and Redvine each have a `Reward Claim Limit` of zero by default. Redvine 
 
 Use comma-separated names like `estate,daily,training`, optionally ending in `redvine` or `coffee`. Each run snapshots the individual tasks’ current settings. Check for overlapping daily steps. Each task starts in the world with no pending charges. Checkpoints live in `configs/recovery/profile-A.json` or `profile-B.json`. Verify an interrupted step in game before using Confirm and Skip, then select Resume separately. Keep unfinished settings unchanged. Tested offline only.
 
+**Daily Assistance** is experimental and off by default. Open the monthly card or estate dispatch page manually, or start the activity check from the world.
+
+Choose one action per run. Monthly claims require an explicit free or daily button. Dispatch requires capacity and a quick or free action. Ambiguous text, purchase prompts or missing receipts stop the run for manual review. Activity checks collect available roam rewards without farming points. Only simulated inputs have been tested.
 
 ## Combat Assistance {#combat-assistance}
 

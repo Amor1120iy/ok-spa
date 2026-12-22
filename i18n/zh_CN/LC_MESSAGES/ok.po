@@ -1684,6 +1684,22 @@ msgstr "方案 B"
 msgid "Profile Action"
 msgstr "方案操作"
 
+msgid "Daily Assistance"
+msgstr "日常补领"
+
+msgid "Assistance Mode"
+msgstr "补领模式"
+
+msgid "Monthly Card"
+msgstr "小月卡"
+
+msgid "Estate Dispatch"
+msgstr "地产派遣"
+
+msgid "Activity Rewards"
+msgstr "活跃度奖励"
+
+
 msgid "Off"
 msgstr "关闭"
 
@@ -1769,6 +1785,13 @@ msgid ""
 msgstr ""
 "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从大世界（必要时先按 Esc "
 "打开主菜单）或显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。开启「中途继续当前对局」后，在房间内或战斗中启动时会读取左上角 HUD 的当前关卡、难度与进度并继续这一局，不再重复登记。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
+
+msgid "Unknown assistance mode."
+msgstr "未知补领模式。"
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "实验功能，请先打开小月卡或地产派遣页面，或从大世界启动活跃度补领。"
+
 
 msgid "Partner Gift Plan"
 msgstr "同谋赠礼计划"
@@ -1885,3 +1908,30 @@ msgid ""
 "Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
 "or Manual."
 msgstr "推荐队伍必须是「第一组可用推荐」「推荐队伍 1」「推荐队伍 2」「推荐队伍 3」或「手动编队」。"
+
+msgid "Start the activity claim from the world."
+msgstr "请从大世界启动活跃度补领。"
+
+msgid "Activity claim result was not confirmed."
+msgstr "未确认活跃度补领结果。"
+
+msgid "Activity check completed."
+msgstr "活跃度检查完成。"
+
+msgid "No free action was confirmed; skipped."
+msgstr "未确认可用的免费操作，已跳过。"
+
+msgid "The page changed; skipped."
+msgstr "页面发生变化，已跳过。"
+
+msgid "Monthly card receipt confirmed."
+msgstr "已确认月卡奖励回执。"
+
+msgid "Dispatch success confirmed."
+msgstr "已确认派遣成功。"
+
+msgid "Action result was not confirmed; verify it manually and do not click again."
+msgstr "操作结果未确认，请人工核对，不重复点击。"
+
+msgid "Select a daily assistance mode."
+msgstr "请选择日常补领模式。"

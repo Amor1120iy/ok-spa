@@ -1903,6 +1903,22 @@ msgstr "Plan B"
 msgid "Profile Action"
 msgstr "Profile Action"
 
+msgid "Daily Assistance"
+msgstr "Daily Assistance"
+
+msgid "Assistance Mode"
+msgstr "Assistance Mode"
+
+msgid "Monthly Card"
+msgstr "Monthly Card"
+
+msgid "Estate Dispatch"
+msgstr "Estate Dispatch"
+
+msgid "Activity Rewards"
+msgstr "Activity Rewards"
+
+
 msgid "Off"
 msgstr "Off"
 
@@ -1998,6 +2014,13 @@ msgstr ""
 "saves a screenshot on unclear difficulty or progress, untrusted pages, "
 "combat failure, lost focus, or timeout. It never buys items or stamina, "
 "never chooses paid rewards, and never retries a failed battle."
+
+msgid "Unknown assistance mode."
+msgstr "Unknown assistance mode."
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+
 
 msgid "Partner Gift Plan"
 msgstr "Partner Gift Plan"
@@ -2131,3 +2154,30 @@ msgid ""
 msgstr ""
 "Team must be First Available, Recommended 1, Recommended 2, Recommended 3, "
 "or Manual."
+
+msgid "Start the activity claim from the world."
+msgstr "Start the activity claim from the world."
+
+msgid "Activity claim result was not confirmed."
+msgstr "Activity claim result was not confirmed."
+
+msgid "Activity check completed."
+msgstr "Activity check completed."
+
+msgid "No free action was confirmed; skipped."
+msgstr "No free action was confirmed; skipped."
+
+msgid "The page changed; skipped."
+msgstr "The page changed; skipped."
+
+msgid "Monthly card receipt confirmed."
+msgstr "Monthly card receipt confirmed."
+
+msgid "Dispatch success confirmed."
+msgstr "Dispatch success confirmed."
+
+msgid "Action result was not confirmed; verify it manually and do not click again."
+msgstr "Action result was not confirmed; verify it manually and do not click again."
+
+msgid "Select a daily assistance mode."
+msgstr "Select a daily assistance mode."
