@@ -2,6 +2,7 @@
 from copy import deepcopy
 from datetime import date
 
+from src.compat.ok_script.task_runner import app_of, prepare_foreground
 from src.daily_rewards import TaskRewardsSession
 from src.daily_rewards_reader import RewardsReader, gray, normalize_frame
 from src.pending_charges import default_ledger
@@ -12,6 +13,21 @@ from src.task_profiles import (TASKS, ProfileError, cycle_settings, execute,
                                parse_weekdays)
 from src.tasks.MyBaseTask import MyBaseTask
 from src.tasks.foreground import ForegroundGuard
+
+
+def _store_config_values(config, values):
+    """Write imported values through Config.__setitem__ so they reach disk.
+
+    ``Config.__setitem__`` silently drops a value its validator refuses, so the
+    write is read back and any key that did not stick is returned to the caller
+    instead of disappearing without a word.
+    """
+    stuck = []
+    for key, value in values.items():
+        config[key] = value
+        if config.get(key) != value:
+            stuck.append(key)
+    return stuck
 
 
 class TaskProfileTask(ForegroundGuard, MyBaseTask):
@@ -73,14 +89,14 @@ class TaskProfileTask(ForegroundGuard, MyBaseTask):
         profile = self.config.get("Selected Profile")
         action = self.config.get("Profile Action")
         if profile not in ("A", "B") or action not in ("Start", "Resume", "Confirm and Skip"):
-            raise ProfileError("请先选择方案和操作")
+            raise ProfileError("Choose a profile and an action first.")
         steps = parse_plan(self.config.get("Plan " + profile))
         registered = {type(task).__name__: task for task in self.executor.onetime_tasks}
         selected = {}
         for step in steps:
             task = registered.get(TASKS[step])
             if not task or task.enabled or task.running:
-                raise ProfileError(f"{step} 不可用或正在运行")
+                raise ProfileError(f"{step} is unavailable or already running.")
             selected[step] = task
         settings = {name: deepcopy(dict(task.config)) for name, task in selected.items()}
         ledger = default_ledger()
@@ -113,11 +129,17 @@ class TaskProfileTask(ForegroundGuard, MyBaseTask):
                 def enabled(self):
                     return parent.enabled and parent.executor.method is method
 
-            child = Step(self.executor, self._app)
+            child = Step(self.executor, app_of(self))
             child.config = deepcopy(settings[step])
             child.info = self.info
             self.info_set("Task Result", f"{profile} · {step}")
-            return child.enabled and child.run()
+            if not child.enabled:
+                return False
+            # A one-time run brings the window forward before its first frame
+            # (TaskExecutor._prepare_task_for_run); the step must do the same or
+            # a window lost between two steps makes ready() fail the plan.
+            prepare_foreground(self.executor)
+            return child.run()
 
         cycles = cycle_settings(self.config)
 
@@ -164,7 +186,14 @@ class TaskProfileTask(ForegroundGuard, MyBaseTask):
                 return str(exc)
 
         updates = import_profiles_text(text, defaults, validate)
+        # ok.util.config.Config only persists through its own __setitem__ (and a
+        # few list/save helpers); dict.update() would change memory and drop the
+        # values on restart. Assign every key, then confirm the write landed.
+        stuck = []
         for name, values in updates["tasks"].items():
-            tasks[name].config.update(values)
-        self.config.update(updates["profile"])
+            stuck.extend(f"{name} {key}" for key in _store_config_values(tasks[name].config, values))
+        stuck.extend(key for key in _store_config_values(self.config, updates["profile"]))
+        if stuck:
+            raise ProfileError(
+                "These imported settings were refused by the task: " + ", ".join(stuck) + ".")
         return updates

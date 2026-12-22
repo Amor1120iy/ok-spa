@@ -34,9 +34,9 @@ class ProfileError(RuntimeError):
 def parse_plan(text):
     steps = tuple(part.strip() for part in str(text).split(","))
     if len(set(steps)) != len(steps) or any(step not in TASKS for step in steps):
-        raise ProfileError("请使用已支持的任务名，且不要重复")
+        raise ProfileError("Use supported task names only, without duplicates.")
     if any(step in ("coffee", "redvine") for step in steps[:-1]):
-        raise ProfileError("咖啡或卡牌只能放在方案末尾")
+        raise ProfileError("Coffee or Card Game must be the last step.")
     return steps
 
 
@@ -50,7 +50,7 @@ def parse_weekdays(value):
     if not parts:
         return ()
     if any(not re.fullmatch(r"[1-7]", part) for part in parts):
-        raise ProfileError("执行日请使用 1–7（周一至周日），用英文逗号分隔")
+        raise ProfileError("Weekdays must be 1-7 (Monday-Sunday), separated by commas.")
     return tuple(sorted({int(part) for part in parts}))
 
 
@@ -68,7 +68,7 @@ def cycle_settings(values):
     for key, (low, high) in CYCLE_LIMITS.items():
         value = source[key]
         if type(value) is not int or not low <= value <= high:
-            raise ProfileError(f"{key} 必须是 {low}–{high} 的整数")
+            raise ProfileError(f"{key} must be an integer between {low} and {high}.")
         out[key] = value
     out["weekdays"] = list(parse_weekdays(source["weekdays"]))
     return out
@@ -104,46 +104,46 @@ def execute(path: Path, profile, steps, settings, action, ready, run_step, *,
         try:
             old = json.loads(path.read_text("utf-8"))
         except (ValueError, OSError) as exc:
-            raise ProfileError("无法读取进度，请人工核对") from exc
+            raise ProfileError("The saved progress cannot be read; check it by hand.") from exc
         if (not isinstance(old, dict) or type(old.get("pending")) is not bool
                 or type(old.get("next")) is not int or old["next"] < 0
                 or type(old.get("done")) is not bool or not isinstance(old.get("plan"), str)):
-            raise ProfileError("进度损坏，请人工核对")
+            raise ProfileError("The saved progress is corrupt; check it by hand.")
         if old["done"] and old["pending"]:
-            raise ProfileError("进度冲突，请人工核对")
+            raise ProfileError("The saved progress conflicts with the plan; check it by hand.")
         if not old["done"]:
             unfinished = True
             if old["plan"] != signature or old["next"] >= total:
-                raise ProfileError("任务顺序或设置已变化，请恢复原方案")
+                raise ProfileError("The task order or settings changed; restore the original plan.")
             state = old
         elif action != "Start":
-            raise ProfileError("方案已完成")
+            raise ProfileError("The plan is already complete.")
     elif action != "Start":
-        raise ProfileError("没有可恢复的进度")
+        raise ProfileError("There is no saved progress to resume.")
 
     if action == "Start" and cycles["weekdays"] and weekday is not None:
         if (int(weekday) + 1) not in cycles["weekdays"]:
-            raise ProfileError("今天不在方案执行日，已跳过")
+            raise ProfileError("Today is not one of the plan weekdays; nothing was run.")
 
     if ledger is not None:
         snapshot = ledger.snapshot()
         if snapshot["corrupt"]:
-            raise ProfileError("方案资源账本无法读取或已损坏，请人工核对")
+            raise ProfileError("The profile resource ledger cannot be read or is corrupt; check it by hand.")
         if snapshot["pending"] and not state["pending"]:
             # The checkpoint settled but the ledger did not, so only the
             # resource record is outstanding. Confirm and Skip may archive it
             # without replaying anything; nothing else may.
             if action != "Confirm and Skip":
-                raise ProfileError("方案资源账本有待核记录，请先核对")
+                raise ProfileError("The profile resource ledger has an unresolved entry; check it first.")
             try:
                 ledger.skip()
             except Exception as exc:
                 raise ProfileError(str(exc)) from exc
-            return "已归档人工核对的资源记录，未执行新任务"
+            return "Archived the resource record that needed a check; nothing new was run."
 
     if state["pending"]:
         if action != "Confirm and Skip":
-            raise ProfileError("请核对上一步结果，再选择确认并跳过")
+            raise ProfileError("Check the previous step result first, then choose Confirm and Skip.")
         if ledger is not None and ledger.snapshot()["pending"]:
             try:
                 ledger.skip()
@@ -152,17 +152,17 @@ def execute(path: Path, profile, steps, settings, action, ready, run_step, *,
         state["next"] += 1
         state.update(pending=False, done=state["next"] >= total)
         save(path, state)
-        return "已跳过人工核对的步骤，未执行新任务"
+        return "Skipped a step that needed a human check; nothing new was run."
     if action == "Confirm and Skip" or (action == "Start" and unfinished):
-        raise ProfileError("存在进度时请选择继续，不能重放已完成步骤")
+        raise ProfileError("Progress exists: resume instead of replaying finished steps.")
     if action not in ("Start", "Resume"):
-        raise ProfileError("请选择开始或继续")
+        raise ProfileError("Choose Start or Resume.")
     wait = sleep or time.sleep
     for index in range(state["next"], total):
         step = steps[index % len(steps)]
         cycle = index // len(steps) + 1
         if not ready():
-            raise ProfileError("请核对待核记录、连接和大世界画面后重试")
+            raise ProfileError("Check the pending charges, the connection and the open world, then retry.")
         state.update(pending=True, done=False)
         save(path, state)
         resources = ()
@@ -174,7 +174,7 @@ def execute(path: Path, profile, steps, settings, action, ready, run_step, *,
                 except Exception as exc:
                     raise ProfileError(str(exc)) from exc
         if run_step(step) is not True:
-            raise ProfileError(f"{step} 未确认完成，已暂停，请核对后再操作")
+            raise ProfileError(f"{step} was not confirmed finished; paused for you to check it.")
         if resources:
             try:
                 ledger.settle()
@@ -186,7 +186,7 @@ def execute(path: Path, profile, steps, settings, action, ready, run_step, *,
             delay = cycles["interval"] if (index + 1) % len(steps) == 0 else cycles["cooldown"]
             if delay:
                 wait(delay)
-    return "方案已完成"
+    return "The plan is complete."
 
 
 def _portable_value(value):
@@ -270,42 +270,42 @@ def import_profiles_text(text, defaults_by_task, validator=None):
     try:
         data = json.loads(text)
     except (TypeError, ValueError) as exc:
-        raise ProfileError("方案文件不是有效的 JSON") from exc
+        raise ProfileError("The profile file is not valid JSON.") from exc
     if not isinstance(data, dict):
-        raise ProfileError("方案文件格式无效")
+        raise ProfileError("The profile file has an invalid shape.")
     if data.get("format") != EXPORT_FORMAT or data.get("version") != EXPORT_VERSION:
-        raise ProfileError("方案文件版本或格式不受支持")
+        raise ProfileError("The profile file version or format is unsupported.")
     plans = data.get("plans")
     if not isinstance(plans, dict) or set(plans) != {"Plan A", "Plan B"}:
-        raise ProfileError("方案文件缺少 Plan A / Plan B")
+        raise ProfileError("The profile file is missing Plan A / Plan B.")
     for text_plan in plans.values():
         if not isinstance(text_plan, str):
-            raise ProfileError("方案顺序必须是文本")
+            raise ProfileError("A plan order must be text.")
         parse_plan(text_plan)
     cycles = cycle_settings(data.get("cycles") or {})
     selected = data.get("selected", "A")
     if selected not in ("A", "B"):
-        raise ProfileError("选择的方案无效")
+        raise ProfileError("The selected profile is invalid.")
     raw_tasks = data.get("task_settings") or {}
     if not isinstance(raw_tasks, dict):
-        raise ProfileError("任务设置格式无效")
+        raise ProfileError("The task settings have an invalid shape.")
     task_updates = {}
     for task_name, values in raw_tasks.items():
         if task_name not in TASKS.values() or task_name not in defaults_by_task:
-            raise ProfileError(f"方案文件包含未知任务：{task_name}")
+            raise ProfileError(f"The profile file names an unknown task: {task_name}.")
         if not isinstance(values, dict):
-            raise ProfileError(f"{task_name} 的设置格式无效")
+            raise ProfileError(f"The settings for {task_name} have an invalid shape.")
         defaults = defaults_by_task[task_name]
         checked = {}
         for key, value in values.items():
             if key.startswith("_") or key not in defaults:
-                raise ProfileError(f"{task_name} 包含不允许导入的设置：{key}")
+                raise ProfileError(f"{task_name} carries a setting that cannot be imported: {key}.")
             if not _portable_value(value) or not _valid_task_value(defaults[key], value):
-                raise ProfileError(f"{task_name} 的设置 {key} 类型或内容无效")
+                raise ProfileError(f"The {key} setting of {task_name} has the wrong type or content.")
             if callable(validator):
                 problem = validator(task_name, key, value)
                 if problem:
-                    raise ProfileError(f"{task_name} 的 {key} 无效：{problem}")
+                    raise ProfileError(f"The {key} setting of {task_name} is invalid: {problem}.")
             checked[key] = _clean_value(value)
         task_updates[task_name] = checked
     profile = {

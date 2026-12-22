@@ -81,7 +81,7 @@ class ProfileLedger:
         with self._lock:
             state, problem = self._load(require_clean=True)
             if state["pending"]:
-                raise ProfileLedgerError("上一步资源结果尚未核对，不能继续方案")
+                raise ProfileLedgerError("The previous step resource result is not checked yet; the plan cannot continue.")
             record = {
                 "cycle": int(cycle),
                 "step": str(step),
@@ -106,12 +106,12 @@ class ProfileLedger:
             state, problem = self._load(require_clean=True)
             pending = state["pending"]
             if pending is None:
-                raise ProfileLedgerError("没有待核的方案资源记录")
+                raise ProfileLedgerError("There is no pending resource record to resolve.")
             for resource, amount in consumed.items():
                 if resource not in RESOURCE_KINDS:
-                    raise ProfileLedgerError(f"未知资源类型：{resource}")
+                    raise ProfileLedgerError(f"Unknown resource kind: {resource}.")
                 if type(amount) is not int or amount < 0:
-                    raise ProfileLedgerError("资源数量必须是非负整数")
+                    raise ProfileLedgerError("A resource amount must be a non-negative integer.")
             archived = dict(pending)
             archived.update(
                 resolution=resolution,
@@ -132,12 +132,12 @@ class ProfileLedger:
                 return _empty(), None
             state = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError, UnicodeError) as exc:
-            problem = f"方案资源账本无法读取或已损坏（{type(exc).__name__}）"
+            problem = f"The profile resource ledger cannot be read or is corrupt ({type(exc).__name__})."
             if require_clean:
                 raise ProfileLedgerError(problem) from exc
             return _empty(), problem
         if not _valid(state):
-            problem = "方案资源账本格式无效"
+            problem = "The profile resource ledger has an invalid shape."
             if require_clean:
                 raise ProfileLedgerError(problem)
             return _empty(), problem
@@ -147,4 +147,4 @@ class ProfileLedger:
         try:
             atomic_write_json(self.path, state)
         except OSError as exc:
-            raise ProfileLedgerError("无法写入方案资源账本") from exc
+            raise ProfileLedgerError("The profile resource ledger cannot be written.") from exc

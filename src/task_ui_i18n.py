@@ -153,6 +153,25 @@ def _estate_desc(match: re.Match) -> str:
     return f"普通收益 {match['amount']}（{match['rate']}/分钟），余额 {match['balance']}"
 
 
+# Profile steps are keyed by the plan's task ids; their display names live in
+# the catalog, so renaming a task only needs the catalog updated.
+_PROFILE_STEP_EN = {
+    "estate": "City Estate Income",
+    "daily": "Daily Automation",
+    "training": "Auto Training",
+    "redvine": "Redvine Card Game",
+    "coffee": "Coffee Workshop",
+}
+
+
+def _profile_step_zh(step: str) -> str:
+    return _catalog_text(_PROFILE_STEP_EN.get(step, step))
+
+
+def _profile_result_zh(match: re.Match) -> str:
+    return f"方案 {match['profile']} · {_profile_step_zh(match['step'])}"
+
+
 _RULES = []
 
 
@@ -163,6 +182,41 @@ def _rule(pattern: str, render):
 def _format(fmt: str):
     return lambda match: fmt.format(**match.groupdict())
 
+
+# Profiles validate their own cycle settings and their import files, so those
+# sentences are assembled at runtime from a key, a task name or a range.
+_rule(
+    r"(?P<field>.+?) must be an integer between (?P<low>-?\d+) and (?P<high>-?\d+)\.",
+    lambda m: f"{_field_zh(m['field'])}必须是 {m['low']} 到 {m['high']} 之间的整数。",
+)
+_rule(
+    r"The profile file names an unknown task: (?P<task>[^.]*)\.",
+    lambda m: f"方案文件包含未知任务：{m['task']}。",
+)
+_rule(
+    r"The settings for (?P<task>[^.]*) have an invalid shape\.",
+    lambda m: f"{m['task']} 的设置格式无效。",
+)
+_rule(
+    r"(?P<task>[^.:]+) carries a setting that cannot be imported: (?P<key>[^.]*)\.",
+    lambda m: f"{m['task']} 包含不允许导入的设置：{m['key']}。",
+)
+_rule(
+    r"The (?P<key>[^.]*) setting of (?P<task>[^.]*) has the wrong type or content\.",
+    lambda m: f"{m['task']} 的设置 {_field_zh(m['key'])}类型或内容无效。",
+)
+_rule(
+    r"The (?P<key>[^.]*) setting of (?P<task>[^.]*) is invalid: (?P<problem>.*)\.",
+    lambda m: f"{m['task']} 的 {_field_zh(m['key'])}无效：{m['problem']}。",
+)
+_rule(
+    r"These imported settings were refused by the task: (?P<keys>.*)\.",
+    lambda m: f"以下导入设置被任务拒绝：{m['keys']}。",
+)
+_rule(
+    r"The profile resource ledger cannot be read or is corrupt \((?P<error>[^)]*)\)\.",
+    lambda m: f"方案资源账本无法读取或已损坏（{m['error']}）。",
+)
 
 # Config validators produce field names and ranges dynamically.  Complete
 # catalog sentences take precedence, so these cover newly added or changed
@@ -402,6 +456,18 @@ _rule(
     _format("因 {error} 停止，未重试；如果领取点击可能已经发送，请检查游戏内余额。"),
 )
 
+
+# A profile step runs as its own task; its progress and refusals name the task
+# by plan key, so both halves of the sentence are rendered here.
+_rule(
+    r"(?P<step>[a-z]+) was not confirmed finished; paused for you to check it\.",
+    lambda m: f"{_profile_step_zh(m['step'])}未确认完成，已暂停，请核对后再操作。",
+)
+_rule(
+    r"(?P<step>[a-z]+) is unavailable or already running\.",
+    lambda m: f"{_profile_step_zh(m['step'])}不可用或正在运行。",
+)
+_rule(r"(?P<profile>[AB]) · (?P<step>[a-z]+)", _profile_result_zh)
 
 # Keep task output locale-independent. Also handle mixed-language results
 # emitted by earlier builds. Localize the base through its own catalog/rule.

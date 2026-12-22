@@ -19,6 +19,7 @@ from src.tasks.AutoRedeemCodeTask import AutoRedeemCodeTask
 from src.tasks.AutoResolveTask import AutoResolveTask
 from src.tasks.AutoSkipStoryTask import AutoSkipStoryTask
 from src.tasks.AutoTrainingTask import AutoTrainingTask
+from src.tasks.TaskProfileTask import TaskProfileTask
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +36,7 @@ TASKS = (
     AutoResolveTask,
     AutoSkipStoryTask,
     AutoTrainingTask,
+    TaskProfileTask,
 )
 
 
@@ -46,6 +48,24 @@ class TestTaskUiI18n(unittest.TestCase):
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(QLocale("zh_HK")))
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(QLocale("en_US")))
         self.assertFalse(task_ui_i18n._uses_simplified_chinese(None))
+
+    def test_profile_sentences_localize_their_step_names(self):
+        cases = {
+            "training was not confirmed finished; paused for you to check it.":
+                "自动历练未确认完成，已暂停，请核对后再操作。",
+            "coffee is unavailable or already running.": "咖啡工坊不可用或正在运行。",
+            "A · training": "方案 A · 自动历练",
+            "B · estate": "方案 B · 城市地产收益",
+            "The saved progress is corrupt; check it by hand.": "方案进度已损坏，请人工核对。",
+            "Choose a profile and an action first.": "请先选择方案和操作。",
+            "Choose Start or Resume.": "请选择「开始」或「继续」。",
+            "The plan is already complete.": "方案已完成。",
+        }
+        for english, chinese in cases.items():
+            with self.subTest(text=english):
+                self.assertEqual(localize_task_text(english), chinese)
+        # An unknown step key keeps its plan id rather than disappearing.
+        self.assertEqual(localize_task_text("A · mystery"), "方案 A · mystery")
 
     def test_translation_memories_match_their_catalogs(self):
         for locale in ("zh_CN", "en_US"):
