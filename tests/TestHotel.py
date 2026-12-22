@@ -1016,6 +1016,79 @@ class TestHotelEngine(unittest.TestCase):
                 )
                 self.assertIn("未重复点击", result.message)
 
+    def test_registration_click_retries_when_page_stays_after_click(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if len(_clicks(session)) < 2:
+                return registration_view(selected="III")
+            return StubView(texts={vision.FAILURE_TITLE: "战斗失败"})
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("战斗失败", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [vision.REGISTER_BUTTON_CLICK, vision.REGISTER_BUTTON_CLICK],
+        )
+        self.assertEqual(engine.actions, 2)
+
+    def test_registration_click_retries_are_bounded(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: registration_view(selected="III"),
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("登记入住连续点击后页面仍未切换", result.message)
+        self.assertEqual(
+            [click[1:] for click in _clicks(session)],
+            [vision.REGISTER_BUTTON_CLICK] * hotel_engine.MAX_REGISTER_CLICKS,
+        )
+        self.assertEqual(engine.actions, hotel_engine.MAX_REGISTER_CLICKS)
+
+    def test_registration_loading_screen_does_not_repeat_the_click(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if not _clicks(session):
+                return registration_view(selected="III")
+            if session.time < 15.0:
+                return StubView()
+            return StubView(texts={vision.SUMMARY_TITLE: "住宿中止"})
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("住宿中止", result.message)
+        self.assertEqual(len(_clicks(session)), 1)
+
+    def test_registration_transition_timeout_stops_after_one_click(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if not _clicks(session):
+                return registration_view(selected="III")
+            return StubView()
+
+        engine = HotelEngine(
+            session, mode="III", reader=reader,
+            hit_factory=lambda f: None, combat_factory=lambda s: Mock(),
+        )
+        result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("登记入住后页面未进入房间", result.message)
+        self.assertEqual(len(_clicks(session)), 1)
+
     def test_team_setup_uses_configured_recommended_row(self):
         session = FakeSession()
         first = OcrWord("应用", x=1210, y=330, width=48, height=24)

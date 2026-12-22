@@ -44,6 +44,9 @@ SEEK_TURN = "right"
 CARD_SELECT_TIMEOUT_SECONDS = 3.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
 RETRY_SECONDS = 2.5
+REGISTER_RETRY_SECONDS = 3.0
+REGISTER_TRANSITION_TIMEOUT_SECONDS = 25.0
+MAX_REGISTER_CLICKS = 3
 REWARD_COOLDOWN_SECONDS = 1.5
 MAX_REWARD_POPUPS = 3
 MAX_BONUS_CLICKS = 3
@@ -125,6 +128,8 @@ class HotelEngine:
             else None
         )
         self.register_sent = False
+        self._register_clicked_at = None
+        self._register_clicks = 0
         self.last_progress: tuple[int, int] | None = None
         self.rooms: list[tuple[int, int]] = []
         self.actions = 0
@@ -248,6 +253,13 @@ class HotelEngine:
             elif action.label.startswith("应用推荐搭档"):
                 self._team_apply_at = now
                 self._team_apply_clicks += 1
+            elif action.label.startswith("登记入住"):
+                # A click can be lost during a game frame hitch or an input
+                # focus transition.  Record the attempt so the engine can
+                # verify that the page changed and retry a bounded number of
+                # times instead of treating the first click as final.
+                self._register_clicked_at = now
+                self._register_clicks += 1
             elif action.label.startswith("住宿激励："):
                 self._bonus_clicked_at = now
                 self._bonus_clicks += 1
@@ -684,7 +696,38 @@ class HotelEngine:
             return HotelAction("turn", "寻找战斗门", key=SEEK_TURN)
 
         if self.register_sent:
-            return None
+            if self._register_clicked_at is None:
+                return None
+            elapsed = now - self._register_clicked_at
+            if elapsed >= REGISTER_RETRY_SECONDS:
+                registration = registration_action(
+                    view, mode=self.mode, offset=self.offset,
+                    level=self.level or None, team=self.team,
+                )
+                if (registration is not None
+                        and registration.label.startswith("登记入住")):
+                    if self._register_clicks >= MAX_REGISTER_CLICKS:
+                        return HotelAction(
+                            "stop",
+                            "登记入住连续点击后页面仍未切换，已停止（未重复入住）。",
+                        )
+                    # The registration page is still actionable after the
+                    # grace period, so the click was not accepted.  Clear the
+                    # latch and let the normal two-frame confirmation send one
+                    # more click; a loading screen or first room is still
+                    # waited for normally.
+                    self.register_sent = False
+                elif elapsed >= REGISTER_TRANSITION_TIMEOUT_SECONDS:
+                    return HotelAction(
+                        "stop",
+                        "登记入住后页面未进入房间，已停止并保留当前画面。",
+                    )
+                else:
+                    self._known_wait = True
+                    return None
+            else:
+                self._known_wait = True
+                return None
         current_level = vision.registration_level(view)
         if current_level is not None:
             if self.level and current_level != self.level:
