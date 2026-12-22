@@ -172,7 +172,8 @@ def reward_popup_view():
 def settlement_prompt_view(current=1, total=1, *, interaction="领取奖励"):
     view = room_view(current, total, "I", prompt=False)
     view.texts[vision.ROOM_START_HINT] = "交互后结算本局(可选)消耗精力换取奖励"
-    view.texts[vision.SETTLEMENT_INTERACTION] = interaction
+    if interaction:
+        view.texts[vision.SETTLEMENT_INTERACTION] = interaction
     return view
 
 
@@ -797,9 +798,14 @@ class TestHotelVision(unittest.TestCase):
         self.assertIsNone(vision.settlement_action(StubView(texts={
             vision.SETTLEMENT_INTERACTION: "退房离店",
         })))
-        self.assertIsNone(vision.settlement_action(
-            settlement_prompt_view(interaction="单倍领取"),
-        ))
+        hint_only = vision.settlement_action(
+            settlement_prompt_view(interaction=""),
+        )
+        self.assertEqual((hint_only.kind, hint_only.key), ("press", "f"))
+        self.assertEqual(
+            vision.settlement_action(settlement_prompt_view(interaction="单倍领取")),
+            prompt,
+        )
         self.assertNotEqual(
             vision.settlement_action(bonus_modal_view()), prompt,
         )
@@ -3024,6 +3030,51 @@ class TestHotelEngine(unittest.TestCase):
             [action for action in session.actions if action[0] == "press"],
             [("press", "f")],
         )
+
+    def test_final_cleared_hint_only_presses_f_without_searching_hourglass(self):
+        session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=True, message="战斗胜利。", frame=None,
+        )
+
+        def reader(frame):
+            press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            clicks = len(_clicks(session))
+            if press_f == 0:
+                return room_view(12, 12, "I", prompt=False, start=True)
+            if press_f == 1:
+                # Template 52: the left objective says 「交互后结算本局」,
+                # but the central interaction prompt is not visible.
+                return settlement_prompt_view(12, 12, interaction="")
+            if clicks == 0:
+                return bonus_modal_view()
+            if clicks == 1:
+                return reward_popup_view()
+            if clicks == 2:
+                return settlement_page_view()
+            return home_view()
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat, reward="double",
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertTrue(result.ok, f"{result.message} actions={session.actions}")
+        self.assertEqual(result.rooms, ((12, 12),))
+        self.assertIn("结算奖励：双倍领取", result.message)
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"],
+            [("press", "f"), ("press", "f")],
+        )
+        combat.run.assert_called_once()
 
     def test_final_room_walks_to_target_then_starts_boss(self):
         session = FakeSession()

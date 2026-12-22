@@ -1054,9 +1054,6 @@ def settlement_action(view: FrameView) -> HotelAction | None:
     hint = view.text(ROOM_START_HINT, scale=view.text_scale)
     if "交互后结算本局" not in hint:
         return None
-    interaction = view.text(SETTLEMENT_INTERACTION, scale=view.text_scale)
-    if "领取奖励" not in interaction and "退房离店" not in interaction:
-        return None
     return HotelAction("press", "领取本局结算奖励", key="f")
 
 
