@@ -361,8 +361,43 @@ class TestHotelVision(unittest.TestCase):
         self.assertTrue(vision.room_prompt(view, (3, 12)))
         view.texts[vision.ROOM_PROMPT] = "选锋商店进入下一房间"
         self.assertTrue(vision.room_prompt(view, (3, 12)))
+        # Real failure frames (2026-12-22 12:28): while the camera swept right,
+        # the shop sign/icon covered the middle of the prompt.  OCR kept the
+        # opening "选择一扇门" and trailing "房间" but garbled the middle.
+        for garbled in (
+            "选择一扇门进笑辛店房间",
+            "选择一扇门进笑辛点房间",
+            "选择一扇门进关下点房间",
+            "选择一扇门进欠牵点房间",
+        ):
+            view.texts[vision.ROOM_PROMPT] = garbled
+            self.assertTrue(vision.room_prompt(view, (9, 12)), garbled)
         view.texts[vision.ROOM_PROMPT] = "选择商店"
         self.assertFalse(vision.room_prompt(view, (3, 12)))
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进入商店"
+        self.assertFalse(vision.room_prompt(view, (3, 12)))
+
+    def test_covered_room_prompt_keeps_scanning_instead_of_stopping(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(9, 12, "III", prompt=False),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.expected_tier = "III"
+        engine._tier_verified = True
+        engine.last_progress = (9, 12)
+        engine.rooms = [(9, 12)]
+        view = room_view(9, 12, "III", prompt=False)
+        view.texts[vision.ROOM_PROMPT] = "选择一扇门进笑辛店房间"
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("turn", "寻找战斗门", "right"),
+        )
 
     def test_registration_selects_lowest_and_confirms_when_ready(self):
         view = registration_view(selected="II")

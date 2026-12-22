@@ -766,9 +766,17 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
     # together with door-choice evidence.
     if "选择一扇门进入下一房" in text:
         return True
-    return "进入下一房" in text and any(
+    if "进入下一房" in text and any(
         marker in text for marker in ("门", "选择", "商店")
-    )
+    ):
+        return True
+    # The middle of the prompt is the part the shop sign covers while the
+    # camera sweeps.  OCR then still reads the opening "选择一扇门" and the
+    # trailing "房间", but garbles everything between them (real failure:
+    # "选择一扇门进笑辛店房间").  Accept that stable head + tail instead of
+    # turning a covered prompt into an unknown frame and stopping.
+    prefix = text.find("选择一扇门")
+    return prefix >= 0 and "房" in text[prefix + len("选择一扇门"):]
 
 
 def room_level(view: FrameView) -> str | None:
