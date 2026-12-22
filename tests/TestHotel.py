@@ -2934,6 +2934,97 @@ class TestHotelEngine(unittest.TestCase):
         ])
         combat.run.assert_called_once()
 
+    def test_final_cleared_searches_settlement_with_forward_holds_and_turns(self):
+        session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=True, message="战斗胜利。", frame=None,
+        )
+
+        def reader(frame):
+            press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            turns = sum(
+                1 for a in session.actions
+                if a == ("turn", hotel_engine.SEEK_TURN)
+            )
+            clicks = len(_clicks(session))
+            if press_f == 0:
+                return room_view(12, 12, "I", prompt=False, start=True)
+            if press_f == 1:
+                if turns == 0:
+                    return room_view(
+                        12, 12, "I", prompt=False, boss_hint=True,
+                    )
+                return settlement_prompt_view(12, 12, interaction="退房离店")
+            if clicks == 0:
+                return bonus_modal_view()
+            if clicks == 1:
+                return reward_popup_view()
+            if clicks == 2:
+                return settlement_page_view()
+            return home_view()
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat, reward="double",
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertTrue(result.ok, f"{result.message} actions={session.actions}")
+        self.assertEqual(result.rooms, ((12, 12),))
+        self.assertIn("结算奖励：双倍领取", result.message)
+        combat.run.assert_called_once()
+        turns = [
+            action for action in session.actions
+            if action[0] == "turn"
+        ]
+        self.assertGreaterEqual(len(turns), 1)
+        first_walk = session.actions.index(("down", "w"))
+        first_turn = session.actions.index(
+            ("turn", hotel_engine.SEEK_TURN),
+        )
+        self.assertLess(first_walk, first_turn)
+        self.assertEqual(
+            [action for action in session.actions if action[0] == "press"],
+            [("press", "f"), ("press", "f")],
+        )
+
+    def test_final_cleared_settlement_search_times_out_without_prompt(self):
+        session = FakeSession()
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=True, message="战斗胜利。", frame=None,
+        )
+
+        def reader(frame):
+            press_f = sum(1 for a in session.actions if a == ("press", "f"))
+            if press_f == 0:
+                return room_view(12, 12, "I", prompt=False, start=True)
+            return room_view(12, 12, "I", prompt=False, boss_hint=True)
+
+        engine = HotelEngine(
+            session, mode="lowest", reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("首领战结束后寻找结算沙漏超时", result.message)
+        combat.run.assert_called_once()
+        self.assertTrue(
+            any(action == ("down", "w") for action in session.actions),
+        )
+        self.assertTrue(
+            any(
+                action == ("turn", hotel_engine.SEEK_TURN)
+                for action in session.actions
+            ),
+        )
+        self.assertEqual(
+            [action for action in session.actions if action[0] == "press"],
+            [("press", "f")],
+        )
+
     def test_final_room_walks_to_target_then_starts_boss(self):
         session = FakeSession()
         combat = Mock()

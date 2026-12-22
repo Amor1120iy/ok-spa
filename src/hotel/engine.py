@@ -105,6 +105,12 @@ ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS = 20.0
 # still find an hourglass that started off-centre.  Both phases stay inside the
 # bounded hourglass timeout above.
 HOURGLASS_WALK_SECONDS = 3.0
+# After the final boss dies the player can be far outside the settlement
+# hourglass's interaction range.  Give the settlement prompt a short grace
+# period first, then alternate forward holds and right turns until it appears.
+SETTLEMENT_PROMPT_GRACE_SECONDS = 3.0
+SETTLEMENT_WALK_SECONDS = 3.0
+SETTLEMENT_SEARCH_TIMEOUT_SECONDS = 30.0
 # The tiny HUD difficulty can disappear from OCR for a moment while the camera
 # turns.  Once the room counter and expected tier are known, keep acting for a
 # bounded grace period instead of treating the empty OCR result as an unknown
@@ -249,6 +255,9 @@ class HotelEngine:
         self._hourglass_turns_done = 0
         self._final_cleared_room = None
         self._prompt_missing_since = None
+        self._settlement_search_since = None
+        self._settlement_walk_attempts = 0
+        self._settlement_turns_done = 0
         self._tier_missing_since = None
         self._door_gain = None
         self._door_turn_sample = None
@@ -319,6 +328,8 @@ class HotelEngine:
             )
             if action.label == "转向对准沙漏":
                 self._hourglass_turns_done += 1
+            elif action.label == "转向寻找结算目标":
+                self._settlement_turns_done += 1
         else:
             return self._stop("旅馆动作无法识别，已停止")
         now = self.clock()
@@ -454,9 +465,15 @@ class HotelEngine:
                     return ("lost", None)
                 if self.last_progress and room != self.last_progress:
                     return ("room", room)
+                final_cleared = (
+                    final and self._final_cleared_room == room
+                )
                 if self._room_start(view) or (final and (
-                    vision.final_boss_action(view) is not None
-                    or vision.settlement_action(view) is not None
+                    vision.settlement_action(view) is not None
+                    or (
+                        not final_cleared
+                        and vision.final_boss_action(view) is not None
+                    )
                 )):
                     self._walk_stop_frame = frame
                     return ("start", None)
@@ -553,16 +570,30 @@ class HotelEngine:
         if not final and self._approach_walk_blind:
             self._approach_blind_walks += 1
             self._approach_walk_blind = False
+        settlement_search = (
+            final and self._final_cleared_room == self.last_progress
+        )
+        if settlement_search:
+            self._settlement_walk_attempts += 1
         self.actions += 1
         self._pending = None
         self._walk_stop_frame = None
-        self._info(
-            "旅馆阶段",
-            "靠近最终目标" if final
-            else ("靠近补给商店" if self._approach_supply else "靠近战斗门"),
+        phase = (
+            "靠近结算目标" if settlement_search
+            else "靠近最终目标" if final
+            else "靠近补给商店" if self._approach_supply
+            else "靠近战斗门"
         )
-        self._log("按住前进并监听新帧")
-        outcome = self._hold_walk(ROOM_WALK_SECONDS, final=final)
+        self._info("旅馆阶段", phase)
+        self._log(
+            "按住前进寻找结算沙漏并监听结算提示"
+            if settlement_search else "按住前进并监听新帧"
+        )
+        outcome = self._hold_walk(
+            SETTLEMENT_WALK_SECONDS if settlement_search
+            else ROOM_WALK_SECONDS,
+            final=final,
+        )
         if outcome is not None:
             kind, value = outcome
             if kind == "stop":
@@ -621,6 +652,9 @@ class HotelEngine:
         self._hourglass_turns_done = 0
         self._final_cleared_room = None
         self._prompt_missing_since = None
+        self._settlement_search_since = None
+        self._settlement_walk_attempts = 0
+        self._settlement_turns_done = 0
         self._tier_missing_since = None
         self._door_turn_sample = None
 
@@ -1000,20 +1034,38 @@ class HotelEngine:
             final_room = room[0] == room[1]
             if final_room and self._final_cleared_room == room:
                 # After the boss is defeated only the settlement interaction
-                # is valid.  If its prompt is temporarily unreadable, wait for
-                # the next frame instead of following an old hourglass hint.
+                # is valid.  Give the prompt a short grace period, then search
+                # for the settlement hourglass with bounded forward holds and
+                # right turns.  Standing still used to stop outside its range.
                 if self._prompt_missing_since is None:
                     self._prompt_missing_since = now
-                elif (
-                    now - self._prompt_missing_since
-                    >= ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS
+                if self._settlement_search_since is None:
+                    if (
+                        now - self._prompt_missing_since
+                        < SETTLEMENT_PROMPT_GRACE_SECONDS
+                    ):
+                        self._known_wait = True
+                        return None
+                    self._settlement_search_since = now
+                    self._settlement_walk_attempts = 0
+                    self._settlement_turns_done = 0
+                if (
+                    now - self._settlement_search_since
+                    >= SETTLEMENT_SEARCH_TIMEOUT_SECONDS
                 ):
                     return HotelAction(
                         "stop",
-                        "首领战结束后仍未识别到结算入口，已停止并保留当前画面。",
+                        "首领战结束后寻找结算沙漏超时，已停止并保留当前画面。",
                     )
-                self._known_wait = True
-                return None
+                if (
+                    self._settlement_walk_attempts == 0
+                    or self._settlement_turns_done
+                    >= self._settlement_walk_attempts
+                ):
+                    return HotelAction("walk_final", "靠近结算目标", key="w")
+                return HotelAction(
+                    "turn", "转向寻找结算目标", key=SEEK_TURN,
+                )
             if self._room_start(view):
                 return HotelAction(
                     "battle",
