@@ -2134,3 +2134,165 @@ msgstr "Action result was not confirmed; verify it manually and do not click aga
 
 msgid "Select a daily assistance mode."
 msgstr "Select a daily assistance mode."
+
+msgid "Task Profiles"
+msgstr "Task Profiles"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+
+msgid "Selected Profile"
+msgstr "Selected Profile"
+
+msgid "Plan A"
+msgstr "Plan A"
+
+msgid "Plan B"
+msgstr "Plan B"
+
+msgid "Profile Action"
+msgstr "Profile Action"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Resume"
+msgstr "Resume"
+
+msgid "Confirm and Skip"
+msgstr "Confirm and Skip"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+
+msgid "Invalid profile option."
+msgstr "Invalid profile option."
+
+msgid "Profile Repeat"
+msgstr "Profile Repeat"
+
+msgid "Profile Interval (s)"
+msgstr "Profile Interval (s)"
+
+msgid "Profile Cooldown (s)"
+msgstr "Profile Cooldown (s)"
+
+msgid "Profile Weekdays"
+msgstr "Profile Weekdays"
+
+msgid "How many times to run the whole plan (1–99)."
+msgstr "How many times to run the whole plan (1–99)."
+
+msgid "Seconds to wait between completed plan cycles (0–86400)."
+msgstr "Seconds to wait between completed plan cycles (0–86400)."
+
+msgid "Seconds to wait between steps inside a cycle (0–86400)."
+msgstr "Seconds to wait between steps inside a cycle (0–86400)."
+
+msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+msgstr "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+
+msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
+msgstr "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
+
+msgid "Use supported task names only, without duplicates."
+msgstr "Use supported task names only, without duplicates."
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "Coffee or Card Game must be the last step."
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "The saved progress cannot be read; check it by hand."
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "The saved progress is corrupt; check it by hand."
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "The saved progress conflicts with the plan; check it by hand."
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "The task order or settings changed; restore the original plan."
+
+msgid "The plan is already complete."
+msgstr "The plan is already complete."
+
+msgid "There is no saved progress to resume."
+msgstr "There is no saved progress to resume."
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "Check the previous step result first, then choose Confirm and Skip."
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "Skipped a step that needed a human check; nothing new was run."
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "Progress exists: resume instead of replaying finished steps."
+
+msgid "Choose Start or Resume."
+msgstr "Choose Start or Resume."
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "Check the pending charges, the connection and the open world, then retry."
+
+msgid "The plan is complete."
+msgstr "The plan is complete."
+
+msgid "Choose a profile and an action first."
+msgstr "Choose a profile and an action first."
+
+msgid "A"
+msgstr "A"
+
+msgid "B"
+msgstr "B"
+
+msgid "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
+msgstr "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
+
+msgid "Today is not one of the plan weekdays; nothing was run."
+msgstr "Today is not one of the plan weekdays; nothing was run."
+
+msgid "The profile resource ledger cannot be read or is corrupt; check it by hand."
+msgstr "The profile resource ledger cannot be read or is corrupt; check it by hand."
+
+msgid "The profile resource ledger has an unresolved entry; check it first."
+msgstr "The profile resource ledger has an unresolved entry; check it first."
+
+msgid "Archived the resource record that needed a check; nothing new was run."
+msgstr "Archived the resource record that needed a check; nothing new was run."
+
+msgid "The profile file is not valid JSON."
+msgstr "The profile file is not valid JSON."
+
+msgid "The profile file has an invalid shape."
+msgstr "The profile file has an invalid shape."
+
+msgid "The profile file version or format is unsupported."
+msgstr "The profile file version or format is unsupported."
+
+msgid "The profile file is missing Plan A / Plan B."
+msgstr "The profile file is missing Plan A / Plan B."
+
+msgid "A plan order must be text."
+msgstr "A plan order must be text."
+
+msgid "The selected profile is invalid."
+msgstr "The selected profile is invalid."
+
+msgid "The task settings have an invalid shape."
+msgstr "The task settings have an invalid shape."
+
+msgid "The previous step resource result is not checked yet; the plan cannot continue."
+msgstr "The previous step resource result is not checked yet; the plan cannot continue."
+
+msgid "There is no pending resource record to resolve."
+msgstr "There is no pending resource record to resolve."
+
+msgid "The profile resource ledger has an invalid shape."
+msgstr "The profile resource ledger has an invalid shape."
+
+msgid "The profile resource ledger cannot be written."
+msgstr "The profile resource ledger cannot be written."
+
+msgid "These imported settings were refused by the task."
+msgstr "These imported settings were refused by the task."

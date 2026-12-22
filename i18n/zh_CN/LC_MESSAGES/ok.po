@@ -1879,3 +1879,165 @@ msgstr "操作结果未确认，请人工核对，不重复点击。"
 
 msgid "Select a daily assistance mode."
 msgstr "请选择日常补领模式。"
+
+msgid "Task Profiles"
+msgstr "任务方案"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "实验功能。用英文逗号分隔任务名，中断后需人工核对才能跳过。"
+
+msgid "Selected Profile"
+msgstr "选择方案"
+
+msgid "Plan A"
+msgstr "方案 A"
+
+msgid "Plan B"
+msgstr "方案 B"
+
+msgid "Profile Action"
+msgstr "方案操作"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Resume"
+msgstr "继续"
+
+msgid "Confirm and Skip"
+msgstr "确认并跳过"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "可填 estate、daily、training、redvine 或 coffee。卡牌或咖啡只能放在最后。"
+
+msgid "Invalid profile option."
+msgstr "方案选项无效。"
+
+msgid "Profile Repeat"
+msgstr "方案重复次数"
+
+msgid "Profile Interval (s)"
+msgstr "循环间隔（秒）"
+
+msgid "Profile Cooldown (s)"
+msgstr "步骤冷却（秒）"
+
+msgid "Profile Weekdays"
+msgstr "执行日"
+
+msgid "How many times to run the whole plan (1–99)."
+msgstr "整个方案连续执行的次数，1–99。"
+
+msgid "Seconds to wait between completed plan cycles (0–86400)."
+msgstr "两轮方案之间等待的秒数，0–86400。"
+
+msgid "Seconds to wait between steps inside a cycle (0–86400)."
+msgstr "同一轮内两个步骤之间等待的秒数，0–86400。"
+
+msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+msgstr "可选，用英文逗号分隔 1–7（周一至周日）；留空表示每天执行。"
+
+msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
+msgstr "自动完成希尔伯特旅馆的自由行动流程（简体中文界面，参考分辨率 1920×1080、画面比例 16:9）：从显示「城中大事」的游戏内主菜单进入，选择目标难度、登记入住、寻找战斗门、逐房间前进，完成简化战斗，在战后选卡时确认中间一张，放弃消耗精力的奖励，关闭奖励弹窗并从结算页退出。遇到难度或进度不明、不在信任范围的页面、战斗失败、失去焦点或超时即停止并保存截图。不会购买物品或体力，不会选择付费奖励，也不会在战斗失败后重试。"
+
+msgid "Use supported task names only, without duplicates."
+msgstr "请使用已支持的任务名，且不要重复。"
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "咖啡或红藤卡牌只能放在方案末尾。"
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "无法读取方案进度，请人工核对。"
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "方案进度已损坏，请人工核对。"
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "方案进度与当前方案不一致，请人工核对。"
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "任务顺序或设置已变化，请恢复原方案。"
+
+msgid "The plan is already complete."
+msgstr "方案已完成。"
+
+msgid "There is no saved progress to resume."
+msgstr "没有可恢复的进度。"
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "请先核对上一步的结果，再选择「确认并跳过」。"
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "已跳过需要人工核对的项目，未执行新任务。"
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "存在方案进度时请选择继续，不能重放已完成步骤。"
+
+msgid "Choose Start or Resume."
+msgstr "请选择「开始」或「继续」。"
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "请先核对扣费记录、连接和大世界画面，再重试。"
+
+msgid "The plan is complete."
+msgstr "方案已完成。"
+
+msgid "Choose a profile and an action first."
+msgstr "请先选择方案和操作。"
+
+msgid "A"
+msgstr "方案 A"
+
+msgid "B"
+msgstr "方案 B"
+
+msgid "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
+msgstr "执行日必须是 1-7（周一至周日），用英文逗号分隔。"
+
+msgid "Today is not one of the plan weekdays; nothing was run."
+msgstr "今天不在方案执行日，未执行任何步骤。"
+
+msgid "The profile resource ledger cannot be read or is corrupt; check it by hand."
+msgstr "方案资源账本无法读取或已损坏，请人工核对。"
+
+msgid "The profile resource ledger has an unresolved entry; check it first."
+msgstr "方案资源账本有待核记录，请先核对。"
+
+msgid "Archived the resource record that needed a check; nothing new was run."
+msgstr "已归档人工核对的资源记录，未执行新任务。"
+
+msgid "The profile file is not valid JSON."
+msgstr "方案文件不是有效的 JSON。"
+
+msgid "The profile file has an invalid shape."
+msgstr "方案文件格式无效。"
+
+msgid "The profile file version or format is unsupported."
+msgstr "方案文件版本或格式不受支持。"
+
+msgid "The profile file is missing Plan A / Plan B."
+msgstr "方案文件缺少 Plan A / Plan B。"
+
+msgid "A plan order must be text."
+msgstr "方案顺序必须是文本。"
+
+msgid "The selected profile is invalid."
+msgstr "选择的方案无效。"
+
+msgid "The task settings have an invalid shape."
+msgstr "任务设置格式无效。"
+
+msgid "The previous step resource result is not checked yet; the plan cannot continue."
+msgstr "上一步资源结果尚未核对，不能继续方案。"
+
+msgid "There is no pending resource record to resolve."
+msgstr "没有待核的方案资源记录。"
+
+msgid "The profile resource ledger has an invalid shape."
+msgstr "方案资源账本格式无效。"
+
+msgid "The profile resource ledger cannot be written."
+msgstr "无法写入方案资源账本。"
+
+msgid "These imported settings were refused by the task."
+msgstr "以下导入设置被任务拒绝。"
