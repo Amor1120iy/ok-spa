@@ -19,9 +19,14 @@ def order(card):
 
 
 def unseen(cards, st):
-    known = set(cards) | set(st.get('seen', []))
-    return [r + s for r in advise.RANKS if not (st.get('no_face') and r in 'JQK')
-            for s in 'MRSF' if r + s not in known]
+    return strategy.unseen(cards, st)
+
+
+def without(hand, picked):
+    left = list(hand)
+    for card in picked:
+        left.remove(card)
+    return left
 
 
 def groups(hand, alliance):
@@ -86,7 +91,14 @@ def candidates(cards, st, base, choices):
             add('play', alt['位置'], alt)
     if st['disc']:
         def keep(group):
-            add('discard', [i for i, c in reversed(list(enumerate(cards, 1))) if c not in group][:5], best)
+            saved = list(group)
+            drop = []
+            for i, card in enumerate(cards, 1):
+                if card in saved:
+                    saved.remove(card)
+                else:
+                    drop.append(i)
+            add('discard', drop[::-1][:5], best)
         keep(best['计分牌'])
         ranks, suits = groups(cards, '同盟' in strategy.names(st))
         keep([c for v in ranks.values() if len(v) >= 2 for c in v])

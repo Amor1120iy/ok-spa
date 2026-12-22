@@ -73,6 +73,12 @@ _TABS = {
 # target card, and every post-click check remain strict.
 _HEADING_SCORE = .86
 _TAB_SCORE = .73
+# On a real 1600x900 WGC frame normalized to 1920x1080, the unselected
+# 「历练」 tab inside the F2 to-do panel scored 0.879 while the selected
+# 「城中漫游」 tab and the bottom-left foot glyph scored 0.922 and 0.983.
+# Unrelated screens stay below 0.34, and the brightness checks below still
+# have to pass, so .85 keeps a wide margin without accepting a wrong tab.
+_NAV_TAB_SCORE = .85
 # Camera deltas live in camera_control and are re-exported above for callers
 # and tests that calibrate the training reward search.
 _TURNS = {"reward_" + name: name
@@ -836,7 +842,7 @@ def recognize(frame, task, hit, in_run=False, target=EXERCISE):
 def navigation_scene(frame, task, hit):
     """Recognise world/menu/roam/todo pages from the same 1920x1080 frame."""
     if hit("roam", 290, 191, 497, 281, .90):
-        point = hit("training_nav_tab", 547, 200, 775, 276, .90)
+        point = hit("training_nav_tab", 547, 200, 775, 276, _NAV_TAB_SCORE)
         if (point and hit("foot", 215, 732, 352, 880, .90)
                 and frame[225:255, 251:295, :3].mean() > 135
                 and frame[225:255, 540:600, :3].mean() < 55):

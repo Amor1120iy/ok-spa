@@ -1,10 +1,17 @@
-"""Simplified Chinese copy for ok-script's built-in settings views.
+"""Project-owned copy for ok-script's built-in settings views.
 
 Task names and descriptions already have their own catalog.  The application
 shell around them - Settings, Basic Options, Game Launch, App Launcher and the
 Notification page - is owned by ok-script, so its English strings cannot be
 edited in this repository's PO files.  This focused translator fills that gap
-without changing config keys, stored values or English/other-language UIs.
+without changing config keys or stored values.
+
+The interaction picker in the connection popover is the one exception that is
+translated for every language: ok-script has no catalog entry for the
+project-owned ``CursorSyncBackground`` backend, so its card would show only
+the class name.  Those labels are project copy, Chinese for the Simplified
+Chinese UI and English for all other languages (ok-script falls back to
+English as well).
 """
 
 from __future__ import annotations
@@ -226,11 +233,32 @@ _TEXT_BY_CONTEXT = {
     "app": _APP_ZH,
 }
 
+#: ok-script's connection popover renders every interaction method as a card:
+#: ``_t("SelectInteractionListView", name)`` is split on " - " into a title and
+#: a description.  Project-owned backends are not in ok-script's catalog, so
+#: their short label lives here.
+_INTERACTION_LABELS = {
+    "CursorSyncBackground": (
+        "CursorSyncBackground - 后台，实验性，兼容性待确认",
+        "CursorSyncBackground - Background, experimental, compatibility unconfirmed",
+    ),
+}
+
+
+def _interaction_label(source_text):
+    """Return the ``title - description`` card label for a project interaction."""
+    label = _INTERACTION_LABELS.get(source_text)
+    if label is None:
+        return None
+    return label[0] if uses_simplified_chinese_ui() else label[1]
+
 
 class _AppUiTranslator(QTranslator):
-    """Translate only the shell strings above while Simplified Chinese is active."""
+    """Translate ok-script shell strings and the project interaction cards."""
 
     def translate(self, context, sourceText, disambiguation=None, n=-1):
+        if context == "SelectInteractionListView":
+            return _interaction_label(sourceText)
         if not uses_simplified_chinese_ui():
             return None
         text = _TEXT_BY_CONTEXT.get(context, {}).get(sourceText)

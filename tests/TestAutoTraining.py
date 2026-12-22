@@ -43,7 +43,8 @@ from src.training_flow import (Scene, TrainingSkip, TrainingTargetUnavailable, _
                                _goal_shift, _goal_scroll_step, _goal_words,
                                _reward_marker,
                                _same_view, _stamina_cost, _turn_anchor_x, goal_scene,
-                               normalize_frame, recognize, TrainingFlow)
+                               navigation_scene, normalize_frame, recognize,
+                               TrainingFlow)
 from src.training_reader import (TRAINING_DUNGEON_OPTIONS, TRAINING_GROUPS,
                                  TrainingBill, TrainingDetail,
                                  TrainingReader, TrainingReceipt, parse_bill,
@@ -472,6 +473,16 @@ class TestTrainingFlowRecognition(unittest.TestCase):
             flow.sample()
         self.assertEqual(flow.diagnostic_context()["observed_pages"],
                          ["double", "unknown"])
+
+    def test_real_todo_roam_frame_identifies_the_training_tab_to_click(self):
+        frame = cv2.imread("tests/images/training_todo_roam_16x9.png",
+                           cv2.IMREAD_COLOR)
+        self.assertIsNotNone(frame)
+        self.assertEqual(frame.shape[:2], (1080, 1920))
+
+        view = navigation_scene(frame, object(), make_hit(frame))
+
+        self.assertEqual((view.page, view.point), ("roam", (669, 240)))
 
     def test_f2_training_overview_selects_the_target_category(self):
         frame = np.zeros((1080, 1920, 3), np.uint8)

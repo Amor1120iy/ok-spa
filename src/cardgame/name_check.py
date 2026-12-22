@@ -97,3 +97,33 @@ def shop_name(title, desc, known):
     if t in known and not any(n in REF for n in near if n != t):
         return t, f"{t}: nothing similar"
     return None, f"{t}: unconfirmed, {why}"
+
+
+def held_name(title, desc, held):
+    """Identify one already-owned knower from its sell-popup name and description.
+
+    An exact name is accepted even without a reference description.  A fuzzy
+    match is only allowed for names of at least three characters, with exactly
+    one edit and a unique best candidate, and still needs the description to
+    agree.  ``None`` means never sell on an unconfirmed popup.
+    """
+    t = ALIAS.get(hanzi(title), hanzi(title))
+    if not t:
+        return None, "no name line"
+    exact = [n for n in held if n == t]
+    if exact:
+        name, how = exact[0], "exact"
+    else:
+        ranked = sorted((dist(t, n), n) for n in held)
+        if not (
+            ranked
+            and ranked[0][0] == 1
+            and len(ranked[0][1]) >= 3
+            and (len(ranked) == 1 or ranked[1][0] > 1)
+        ):
+            return None, f"{t}: no unique held name"
+        name, how = ranked[0][1], f"{t}->{ranked[0][1]}"
+    if name not in REF:
+        return (name, how + ", no reference") if how == "exact" else (None, how + ", no reference")
+    got, why = by_description(desc, held)
+    return (name, f"{how} {why}") if got == name else (None, f"{how} but {why}")

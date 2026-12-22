@@ -571,6 +571,35 @@ class ExceptionAndRetryTests(RunnerTestBase):
 
 
 class CharacterSwitchTests(RunnerTestBase):
+    def test_stop_after_one_returns_cleared_without_switching(self):
+        done_page = page([L("挑战", 1600, 900), L("已通关 3/3", 500, 250)])
+        self.s.set_page(done_page)
+        r = self.new_runner(mode="campaign", stop_after_one=True)
+        state = {"losses": 0, "errors": 0, "last": None, "tried": False}
+        self.assertEqual(r._campaign_body(state), "character_cleared")
+        self.assertEqual(self.s.clicks, [])
+
+    def test_kurati_character_is_recorded_and_sets_only_the_moon_feather_rule(self):
+        char_page = page([L("库拉蒂", 500, 250), L("挑战", 1600, 900)])
+        self.s.set_page(char_page)
+        r = self.new_runner(mode="campaign", prefer_flush=True)
+        state = {"losses": 0, "errors": 0, "last": None, "tried": False}
+        with mock.patch.object(r, "_campaign_click") as click:
+            self.assertIsNone(r._campaign_body(state))
+        click.assert_called_once_with(1680, 950, 5, action="挑战", retry=True)
+        with open(os.path.join(self.tmp, "character.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"no_face": False, "moon_feather": True})
+        r._new_run()
+        self.assertTrue(r.st["prefer_flush"])
+
+    def test_flush_preference_is_only_applied_to_moon_feather_runs(self):
+        r = self.new_runner(mode="campaign", prefer_flush=True)
+        r._new_run()
+        self.assertFalse(r.st.get("prefer_flush", False))
+        r._write_character({"no_face": False, "moon_feather": True})
+        r._new_run()
+        self.assertIs(r.st["prefer_flush"], True)
+
     def test_right_arrow_uses_fixed_coordinate_and_switches_to_next_character(self):
         next_page = page([L("挑战", 1600, 900), L("角色二", 400, 200)])
         done_page = page([L("挑战", 1600, 900), L("已通关 3/3", 500, 250)])
@@ -697,6 +726,23 @@ class CharacterSwitchTests(RunnerTestBase):
 
 
 class PilotInvariantTests(RunnerTestBase):
+    def test_kuxiu_growth_is_rewarded_once_for_the_same_round(self):
+        victory = page([L("胜利奖励", 960, 200), L("秘密线索", 960, 300)])
+        self.s.set_page(victory)
+        r = self.new_runner(mode="single")
+        r.st.update({
+            "cur_round": "2/3",
+            "disc": 3,
+            "knowers": [{"id": "kuxiu", "name": "苦修", "mult": 1}],
+        })
+        for _ in range(2):
+            with mock.patch("src.cardgame.pilot._campaign_page", side_effect=[False, True]), \
+                    mock.patch.object(r, "_table_click") as click:
+                self.assertEqual(r.pilot.run(), "idle")
+            click.assert_called_once()
+        self.assertEqual(r.st["knowers"][0]["mult"], 1.3)
+        self.assertEqual(r.st["rewarded_round"], "2/3")
+
     def test_campaign_rechecks_summary_and_lobby_after_loading_frames(self):
         # The first OCR read after each transition is an animation. The next
         # page must reach the campaign even if the pilot got there first.

@@ -11,9 +11,11 @@ ok-script 自带的 ``PostMessageInteraction`` 只投递窗口消息：部分 UM
    发送 ``WM_ACTIVATEAPP(TRUE, 前台线程 id)`` 伪装激活，结束后恢复。
 
 本类继承 ``PostMessageInteraction``，因此键盘、滚轮、长按等仍走框架原有的
-纯窗口消息路径；只覆盖 ``click``（光标同步点击）与 ``mouse_down`` /
-``mouse_up``（长按期间维持应用激活状态）。``is_background_interaction`` 会把
-本类识别为后台后端，任务守卫不再要求游戏位于 OS 前台。
+纯窗口消息路径；覆盖 ``click``（光标同步点击）与 ``mouse_down`` /
+``mouse_up``（长按期间维持应用激活状态），并屏蔽框架的 ``WM_ACTIVATE``
+伪造（只保留本类同步投递的 ``WM_ACTIVATEAPP`` 应用激活状态）。
+``is_background_interaction`` 会把本类识别为后台后端，任务守卫不再要求游戏
+位于 OS 前台。
 
 前台回落（仿 Els 的 ``perform``）：实测游戏窗口已经在前台时，再向它投递
 ``WM_LBUTTONDOWN``/``WM_LBUTTONUP`` 反而不会被客户端当成点击（自动历练的
@@ -30,21 +32,23 @@ ok-script 自带的 ``PostMessageInteraction`` 只投递窗口消息：部分 UM
 把游戏窗口切回真实前台并使用真实鼠标/键盘，完成后游戏保持在前台；菜单点击
 与战斗按键仍走本类的后台路径。详见 ``src/compat/ok_script/navigation.py``。
 
-激活状态复位（实测）：后台点击伪造的 ``WM_ACTIVATE(WA_ACTIVE)`` 会让引擎
-认为窗口已经激活（并清掉“激活时重新捕获鼠标”的标记），而结束时只补发
-``WM_ACTIVATEAPP(FALSE)`` 没有对应的失活流程。此后真正把游戏切回前台时，
-引擎可能不再捕获鼠标，表现为光标常显、镜头不跟随，要 Alt+Tab 出去再回来
-才恢复。因此本类记录自己伪造过窗口激活，在每次后台点击结束以及切回真实
-前台之前，按真实失活的顺序补发 ``WM_ACTIVATE(WA_INACTIVE)``，让随后的真实
-激活与 Alt+Tab 回来时一样。
+激活状态（实测 + 上游核实）：ok-script 的 ``PostMessageInteraction`` 在发送
+键鼠消息前会投递 ``WM_ACTIVATE(WA_ACTIVE)`` 伪装窗口激活。实测这会让引擎
+Slate 误以为窗口已经激活（并清掉“激活时重新捕获鼠标”的标记），之后真正把
+游戏切回前台时引擎不再重新捕获鼠标，表现为光标常显、镜头不跟随，要 Alt+Tab
+出去再回来才恢复；加载界面期间手动切回游戏也会稳定复现。Els 最新版
+（v0.2.18）已不再发送 ``WM_ACTIVATE``：客户端只用应用激活状态过滤后台鼠标
+消息（“Do not change system focus or send WM_ACTIVATE. Real foreground
+activation takes over.”）。因此本类屏蔽框架的 ``WM_ACTIVATE`` 伪造，只同步
+投递 ``WM_ACTIVATEAPP(TRUE/FALSE)``（每次后台点击/长按前后，以及切回真实
+前台之前补发 FALSE），不改变系统焦点。
 
-消息顺序（实测）：只把伪造激活/撤销用 ``PostMessage`` 放进队列时，游戏在
-后台被节流，队列里的撤销消息可能晚于 ``SetForegroundWindow`` 触发的真实
+消息顺序（实测）：只把伪造的应用激活/撤销用 ``PostMessage`` 放进队列时，游戏
+在后台被节流，队列里的撤销消息可能晚于 ``SetForegroundWindow`` 触发的真实
 激活才被处理，把刚切回前台的窗口又置为失活（现象仍是光标常显、镜头不跟随，
-手动 Alt+Tab 出去再回来才恢复）。所以伪造的 ``WM_ACTIVATE(WA_ACTIVE)``、
-``WM_ACTIVATEAPP(TRUE/FALSE)`` 与撤销的 ``WM_ACTIVATE(WA_INACTIVE)`` 全部
-改为 ``SendMessageTimeout`` 同步送达：鼠标/键盘消息总是在伪造激活被处理
-之后才投递，切回真实前台也一定发生在撤销被处理之后。
+手动 Alt+Tab 出去再回来才恢复）。所以伪造的 ``WM_ACTIVATEAPP(TRUE/FALSE)``
+改为 ``SendMessageTimeout`` 同步送达：鼠标消息总是在伪造激活被处理之后才
+投递，切回真实前台也一定发生在撤销被处理之后。
 
 核实依据（ok-script==3.0.31）：``BaseInteraction`` 没有提供“移动真实光标后
 再向目标窗口投递消息”的能力，也没有后台输入的应用激活状态管理；这是项目级
@@ -166,8 +170,6 @@ class CursorSyncBackground(PostMessageInteraction):
         self._held_real_keys: set[str] = set()
         # 是否已经向游戏投递了 WM_ACTIVATEAPP(TRUE) 且尚未恢复。
         self._spoofed_app_state = False
-        # 是否向游戏伪造投递过 WM_ACTIVATE(WA_ACTIVE) 且尚未撤销。
-        self._spoofed_window_activation = False
         # 最近一次 click 是否真正投递了按下/抬起（None 表示尚未尝试）。
         self.last_click_succeeded = None
 
@@ -232,18 +234,21 @@ class CursorSyncBackground(PostMessageInteraction):
             return False
 
     def activate(self, hwnd=None):
-        """覆盖框架的 PostMessage 激活：同步发送，游戏真在前台时不发。"""
-        if self._game_is_foreground():
-            return False
-        return self._send_activation_message(
-            win32con.WM_ACTIVATE, win32con.WA_ACTIVE, hwnd=hwnd
-        )
+        """屏蔽框架的 ``WM_ACTIVATE(WA_ACTIVE)`` 伪造，返回 False 表示未发送。"""
+        return False
 
     def deactivate(self, hwnd=None):
-        """覆盖框架的失活：同步发送 ``WM_ACTIVATE(WA_INACTIVE)``。"""
-        return self._send_activation_message(
-            win32con.WM_ACTIVATE, win32con.WA_INACTIVE, hwnd=hwnd
-        )
+        """屏蔽 ``WM_ACTIVATE(WA_INACTIVE)``：本类不再伪造窗口激活。"""
+        return False
+
+    def try_activate(self, force=False):
+        """不伪造 ``WM_ACTIVATE``（仿 Els v0.2.18）。
+
+        框架的 ``PostMessageInteraction.try_activate`` 会投递
+        ``WM_ACTIVATE(WA_ACTIVE)``；实测它让引擎 Slate 误以为窗口已激活，真实
+        切回前台时不再重新捕获鼠标（光标常显、镜头不跟随）。后台鼠标所需的
+        应用激活状态由 ``_app_state_enter`` 同步投递 ``WM_ACTIVATEAPP(TRUE)``。
+        """
 
     def _app_state_enter(self):
         with self._state_lock:
@@ -254,80 +259,35 @@ class CursorSyncBackground(PostMessageInteraction):
         with self._state_lock:
             if self._held_mouse_keys:
                 return
-            if not self._spoofed_app_state and not self._spoofed_window_activation:
+            if not self._spoofed_app_state:
                 return
             # 期间用户把游戏切回前台时，真正的激活已生效，不能再发 FALSE。
             if not self._game_is_foreground():
-                if self._spoofed_app_state:
-                    self._send_app_state(False)
-                self._release_spoofed_window_activation()
+                self._send_app_state(False)
             self._spoofed_app_state = False
-            self._spoofed_window_activation = False
-
-    def try_activate(self, force=False):
-        """记录框架是否向目标窗口伪造投递了 ``WM_ACTIVATE(WA_ACTIVE)``。"""
-        before = self._activated_hwnds
-        super().try_activate(force)
-        if (
-            self._activated_hwnds
-            and self._activated_hwnds != before
-            and not self._game_is_foreground()
-        ):
-            self._spoofed_window_activation = True
 
     def on_visible(self, visible):
-        # 真实的前后台切换已经发生，之前伪造的窗口激活被真实状态取代。
+        # 真实的前后台切换由系统投递真正的 WM_ACTIVATEAPP，之前伪造的应用
+        # 激活状态被真实状态取代；清掉记录，避免下次后台点击误以为仍激活。
         super().on_visible(visible)
-        self._spoofed_window_activation = False
-
-    def _release_spoofed_window_activation(self):
-        """撤销伪造的窗口激活：仿真实失活补发 ``WM_ACTIVATE(WA_INACTIVE)``。
-
-        只发送 ``WM_ACTIVATE(WA_ACTIVE)`` 会让引擎走“激活”流程并清掉激活时
-        重新捕获鼠标的标记，却没有对应的失活流程；之后真正切回前台时引擎可能
-        不再捕获鼠标（光标常显、镜头不跟随）。这里按真实失活的顺序补发消息，
-        让引擎回到“后台但曾在鼠标捕获中失活”的干净状态。消息同步送达。
-        返回是否发送了消息。
-        """
-        if not self._spoofed_window_activation:
-            return False
-        self._spoofed_window_activation = False
-        # 下一次后台输入需要重新投递 WA_ACTIVE。
-        self._activated_hwnds = ()
-        if self._game_is_foreground():
-            return False
-        base_hwnd = self.hwnd_window.hwnd
-        current_hwnd = self.hwnd
-        hwnds = (base_hwnd,) if current_hwnd == base_hwnd else (base_hwnd, current_hwnd)
-        sent = False
-        for hwnd in hwnds:
-            if not hwnd:
-                continue
-            try:
-                if self.deactivate(hwnd=hwnd):
-                    sent = True
-            except Exception:
-                logger.debug("send WM_ACTIVATE(WA_INACTIVE) failed")
-        return sent
+        with self._state_lock:
+            self._spoofed_app_state = False
 
     def release_spoofed_activation(self):
-        """切回真实前台之前，撤销后台点击伪造的应用/窗口激活状态。
+        """切回真实前台之前，撤销后台点击伪造的应用激活状态。
 
-        按真实“失活→激活”的顺序同步发送 ``WM_ACTIVATEAPP(FALSE)`` 与
-        ``WM_ACTIVATE(WA_INACTIVE)``，返回后再让调用方切回真实前台。
+        只同步补发 ``WM_ACTIVATEAPP(FALSE)``（绝不发 ``WM_ACTIVATE``），返回后
+        再让调用方切回真实前台。
         """
         with self._state_lock:
             if self._game_is_foreground():
                 # 真实激活已经发生，之前的伪造状态被取代，不需要也不能再补发消息。
                 self._spoofed_app_state = False
-                self._spoofed_window_activation = False
-                self._activated_hwnds = ()
                 return False
             sent = False
             if self._spoofed_app_state:
-                sent = self._send_app_state(False) or sent
+                sent = self._send_app_state(False)
                 self._spoofed_app_state = False
-            sent = self._release_spoofed_window_activation() or sent
         return sent
 
     # ---- 长按（战斗连击等）-----------------------------------------------
@@ -357,15 +317,6 @@ class CursorSyncBackground(PostMessageInteraction):
         if not self._cursor_ready(goal):
             return False
         return _point_hits_window(base, goal[0], goal[1])
-
-    def move(self, x, y, down_btn=0):
-        # 游戏已在前台时不再投递 WM_ACTIVATE：真实激活已生效，多余的激活消息
-        # 只会干扰客户端状态；光标同步移动本身仍保留。
-        if self._game_is_foreground():
-            long_position = self.update_mouse_pos(x, y, activate=False)
-            self.post(win32con.WM_MOUSEMOVE, down_btn, long_position)
-            return long_position
-        return super().move(x, y, down_btn=down_btn)
 
     def scroll(self, x, y, scroll_amount):
         if not self._game_is_foreground():

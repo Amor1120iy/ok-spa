@@ -194,6 +194,31 @@ class TestAutoCardGameTask(unittest.TestCase):
         task.log_info.assert_called_once_with(message, notify=True)
         task.log_warning.assert_not_called()
 
+    def test_advanced_card_options_are_opt_in_and_forwarded_only_when_enabled(self):
+        task = self.make_task()
+        options = {
+            "Use E_s Strategy": "experimental_strategy",
+            "Allow Selling Knowers": "allow_sell",
+            "Kurati Flush Strategy": "prefer_flush",
+            "Stop After One Character": "stop_after_one",
+        }
+        for key in options:
+            self.assertIs(task.default_config[key], False)
+            self.assertIsNotNone(task.validate_config(key, 1))
+            self.assertIsNotNone(task.validate_config(key, "true"))
+        task.config["Use E_s Strategy"] = True
+        task.config["Allow Selling Knowers"] = True
+        task.config["Kurati Flush Strategy"] = True
+        task.config["Stop After One Character"] = True
+        with patch("src.tasks.AutoCardGameTask.CardSession"), \
+                patch("src.tasks.AutoCardGameTask.ensure_ready"), \
+                patch("src.tasks.AutoCardGameTask.CardGameRunner") as runner_cls:
+            runner_cls.return_value.run.return_value = "character_cleared"
+            self.assertTrue(task.run())
+        for argument in options.values():
+            self.assertIs(runner_cls.call_args.kwargs[argument], True)
+        self.assertIn("current character is cleared", task.info_set.call_args.args[1])
+
     def test_passes_enabled_rewards_and_handles_normal_status(self):
         task = self.make_task()
         task.config["Claim Rewards"] = True

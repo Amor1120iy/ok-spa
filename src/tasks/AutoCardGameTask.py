@@ -36,6 +36,10 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
         self.default_config.update({
             "Reward Claim Limit": 0,
             "Claim Rewards": False,
+            "Use E_s Strategy": False,
+            "Allow Selling Knowers": False,
+            "Kurati Flush Strategy": False,
+            "Stop After One Character": False,
         })
         self.config_description.update({
             "Reward Claim Limit": "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings.",
@@ -45,6 +49,24 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
                 "passes are spent. Any stamina or travel-pass refill/supplement prompt, or "
                 "purchase prompt, is always cancelled."
             ),
+            "Use E_s Strategy": (
+                "Opt in to the upstream E_s turn planner: paired rollouts over the full hand, "
+                "higher shopping targets and optional knower selling. Disabled by default."
+            ),
+            "Allow Selling Knowers": (
+                "Only with Use E_s Strategy: let the shop sell a verified, non-core, non-fated "
+                "knower when that funds a better offer. Every sale rechecks the popup name, "
+                "description and refund, and stops on an unconfirmed balance or knower count. "
+                "Disabled by default."
+            ),
+            "Kurati Flush Strategy": (
+                "Only on Kurati's moon/feather deck: prefer same-family flush planning. "
+                "Ignored on other characters; disabled by default."
+            ),
+            "Stop After One Character": (
+                "When the current character reaches 3/3, report success and stop instead "
+                "of advancing to the next character. Disabled by default."
+            ),
         })
 
     def validate_config(self, key, value):
@@ -52,6 +74,18 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             return "Reward Claim Limit must be an integer from 0 to 99."
         if key == "Claim Rewards" and not isinstance(value, bool):
             return "Claim Rewards must be true or false."
+        if key in (
+            "Use E_s Strategy",
+            "Allow Selling Knowers",
+            "Kurati Flush Strategy",
+            "Stop After One Character",
+        ) and not isinstance(value, bool):
+            return {
+                "Use E_s Strategy": "Use E_s Strategy must be true or false.",
+                "Allow Selling Knowers": "Allow Selling Knowers must be true or false.",
+                "Kurati Flush Strategy": "Kurati Flush Strategy must be true or false.",
+                "Stop After One Character": "Stop After One Character must be true or false.",
+            }[key]
         return None
 
     def run(self):
@@ -66,7 +100,16 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             budget = ClaimBudget(self.name, limit if rewards else 0, CardGameExit)
             budget.preflight()
             ensure_ready("vine", session)
-            runner = CardGameRunner(session, rewards=rewards, mode="campaign")
+            options = {}
+            for key, argument in (
+                ("Use E_s Strategy", "experimental_strategy"),
+                ("Allow Selling Knowers", "allow_sell"),
+                ("Kurati Flush Strategy", "prefer_flush"),
+                ("Stop After One Character", "stop_after_one"),
+            ):
+                if self.config.get(key) is True:
+                    options[argument] = True
+            runner = CardGameRunner(session, rewards=rewards, mode="campaign", **options)
             runner.claim_budget = budget
             status = runner.run()
             budget.check_complete()
@@ -128,6 +171,8 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
                 self.record_consumption("travel_pass", 5 * budget.confirmed)
         if status == "all_cleared":
             message = "Card Game campaign finished: all characters are cleared."
+        elif status == "character_cleared":
+            message = "Card Game run finished: the current character is cleared."
         else:
             message = f"Card Game run finished ({status})."
         if budget.limit:

@@ -125,9 +125,9 @@ def evaluate(cards, st, joy=(), discards=4):
             red += 8
         if n == '双射之冠' and pair:
             red += 8
-        # 同盟同族也可能含对子，孪生之冠只加一次。强化模式下也奖励
-        # 带杂牌的近成同族，使模拟器愿意保留同花听牌。
-        if n == '孪生之冠' and (pair or (offline and flush and len(cnt) < len(used))):
+        # 同盟同族也可能含对子，孪生之冠只加一次。强化模式或库拉蒂
+        # （月亮/羽毛牌组）下也奖励带杂牌的近成同族，保留同花听牌。
+        if n == '孪生之冠' and (pair or ((offline or st.get('moon_feather')) and flush and len(cnt) < len(used))):
             blue += 50
         if n == '默契之冠' and name in ('双发', '三二互证'):
             blue += 60

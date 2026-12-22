@@ -354,40 +354,50 @@ class TestCursorSyncHold(CursorSyncTestBase):
         self.assertEqual(self.interaction._held_mouse_keys, set())
 
 
-class TestCursorSyncActivationCleanup(CursorSyncTestBase):
-    """伪造的窗口激活必须在后台输入结束时撤销，切回真实前台前也要先复位。"""
+class TestCursorSyncAppStateSpoof(CursorSyncTestBase):
+    """只伪造应用激活状态（WM_ACTIVATEAPP），绝不伪造窗口激活（WM_ACTIVATE）。"""
 
-    def test_background_click_releases_spoofed_window_activation(self):
+    def test_background_click_only_spoofs_app_state(self):
         self.assertTrue(self.interaction.click(150, 260))
         kinds = [m[1] for m in self.messages_of(
             win32con.WM_ACTIVATE, WM_ACTIVATEAPP,
             win32con.WM_LBUTTONDOWN, win32con.WM_LBUTTONUP)]
         self.assertEqual(kinds, [
-            win32con.WM_ACTIVATE, WM_ACTIVATEAPP,
-            win32con.WM_LBUTTONDOWN, win32con.WM_LBUTTONUP,
-            WM_ACTIVATEAPP, win32con.WM_ACTIVATE,
+            WM_ACTIVATEAPP, win32con.WM_LBUTTONDOWN, win32con.WM_LBUTTONUP, WM_ACTIVATEAPP,
         ])
-        activate, deactivate = self.messages_of(win32con.WM_ACTIVATE)
-        self.assertEqual((activate[0], activate[2]), (GAME_HWND, win32con.WA_ACTIVE))
-        self.assertEqual((deactivate[0], deactivate[2]), (GAME_HWND, win32con.WA_INACTIVE))
-        # 已经按真实失活补发，下一次后台输入需要重新投递激活。
-        self.assertEqual(self.interaction._activated_hwnds, ())
-        self.assertFalse(self.interaction._spoofed_window_activation)
+        app_on, app_off = self.messages_of(WM_ACTIVATEAPP)
+        self.assertEqual((app_on[0], app_on[2], app_on[3]), (GAME_HWND, 1, 77))
+        self.assertEqual((app_off[0], app_off[2], app_off[3]), (GAME_HWND, 0, 77))
+        self.assertEqual(self.messages_of(win32con.WM_ACTIVATE), [])
+        self.assertFalse(self.interaction._spoofed_app_state)
 
-    def test_every_background_click_re_activates_then_releases(self):
+    def test_every_background_click_activates_then_releases(self):
         self.assertTrue(self.interaction.click(150, 260))
         self.assertTrue(self.interaction.click(150, 260))
-        wparams = [m[2] for m in self.messages_of(win32con.WM_ACTIVATE)]
-        self.assertEqual(wparams, [
-            win32con.WA_ACTIVE, win32con.WA_INACTIVE,
-            win32con.WA_ACTIVE, win32con.WA_INACTIVE,
-        ])
+        wparams = [m[2] for m in self.messages_of(WM_ACTIVATEAPP)]
+        self.assertEqual(wparams, [1, 0, 1, 0])
+
+    def test_keyboard_and_move_never_send_window_activation(self):
+        self.interaction.send_key("w")
+        self.interaction.move(100, 100)
+        self.interaction.input_text("ab")
+        kinds = [m[1] for m in self.messages]
+        self.assertNotIn(win32con.WM_ACTIVATE, kinds)
+        self.assertNotIn(WM_ACTIVATEAPP, kinds)
+        self.assertIn(win32con.WM_KEYDOWN, kinds)
+        self.assertIn(win32con.WM_KEYUP, kinds)
         self.assertEqual(self.interaction._activated_hwnds, ())
 
-    def test_release_spoofed_activation_replays_deactivate_before_real_activation(self):
-        self.interaction.try_activate()
+    def test_activate_overrides_are_disabled(self):
+        self.assertFalse(self.interaction.activate(GAME_HWND))
+        self.assertFalse(self.interaction.deactivate(GAME_HWND))
+        self.interaction.try_activate(force=True)
+        self.assertEqual(self.messages, [])
+        self.assertEqual(self.interaction._activated_hwnds, ())
+
+    def test_release_spoofed_activation_sends_only_app_state_synchronously(self):
         self.interaction._app_state_enter()
-        self.assertEqual(self.interaction._activated_hwnds, (GAME_HWND,))
+        self.assertTrue(self.interaction._spoofed_app_state)
         self.messages.clear()
         self.sync_messages.clear()
         sleeps = []
@@ -395,17 +405,12 @@ class TestCursorSyncActivationCleanup(CursorSyncTestBase):
 
         self.assertTrue(self.interaction.release_spoofed_activation())
 
-        self.assertEqual([m[1] for m in self.messages],
-                         [WM_ACTIVATEAPP, win32con.WM_ACTIVATE])
-        self.assertEqual(self.messages[0][2], 0)
-        self.assertEqual(self.messages[1][2], win32con.WA_INACTIVE)
+        self.assertEqual([m[1] for m in self.messages], [WM_ACTIVATEAPP])
+        self.assertEqual((self.messages[0][2], self.messages[0][3]), (0, 77))
         # 撤销消息同步送达，不再靠 sleep 等游戏处理队列。
         self.assertEqual(sleeps, [])
-        self.assertEqual([m[1] for m in self.sync_messages],
-                         [WM_ACTIVATEAPP, win32con.WM_ACTIVATE])
-        self.assertEqual(self.interaction._activated_hwnds, ())
+        self.assertEqual([m[1] for m in self.sync_messages], [WM_ACTIVATEAPP])
         self.assertFalse(self.interaction._spoofed_app_state)
-        self.assertFalse(self.interaction._spoofed_window_activation)
 
         # 已经复位，再调用不应重复补发。
         self.messages.clear()
@@ -415,18 +420,14 @@ class TestCursorSyncActivationCleanup(CursorSyncTestBase):
 
     def test_activation_and_cleanup_are_sent_synchronously_not_posted(self):
         self.assertTrue(self.interaction.click(150, 260))
-        # 伪造激活、应用激活与撤销都走 SendMessageTimeout，进入 posted 队列的
-        # 只有鼠标消息：这样它们不会被迟到的队列消息覆盖真实前台激活。
-        self.assertEqual([m[1] for m in self.posted_messages].count(win32con.WM_ACTIVATE), 0)
-        self.assertEqual([m[1] for m in self.posted_messages].count(WM_ACTIVATEAPP), 0)
-        self.assertEqual([m[1] for m in self.sync_messages], [
-            win32con.WM_ACTIVATE, WM_ACTIVATEAPP,
-            WM_ACTIVATEAPP, win32con.WM_ACTIVATE,
-        ])
-        self.assertEqual([m[2] for m in self.sync_messages], [
-            win32con.WA_ACTIVE, 1, 0, win32con.WA_INACTIVE,
-        ])
-        self.assertEqual([m[3] for m in self.sync_messages], [0, 77, 77, 0])
+        # 应用激活与撤销都走 SendMessageTimeout，进入 posted 队列的只有鼠标
+        # 消息：这样它们不会被迟到的队列消息覆盖真实前台激活。
+        posted_kinds = [m[1] for m in self.posted_messages]
+        self.assertEqual(posted_kinds.count(win32con.WM_ACTIVATE), 0)
+        self.assertEqual(posted_kinds.count(WM_ACTIVATEAPP), 0)
+        self.assertEqual([m[1] for m in self.sync_messages], [WM_ACTIVATEAPP, WM_ACTIVATEAPP])
+        self.assertEqual([m[2] for m in self.sync_messages], [1, 0])
+        self.assertEqual([m[3] for m in self.sync_messages], [77, 77])
         self.assertTrue(all(m[4] == (win32con.SMTO_ABORTIFHUNG | win32con.SMTO_BLOCK)
                             for m in self.sync_messages))
         self.assertTrue(all(m[5] == cursor_sync.ACTIVATION_MESSAGE_TIMEOUT_MS
@@ -437,7 +438,6 @@ class TestCursorSyncActivationCleanup(CursorSyncTestBase):
         self.assertTrue(self.interaction.click(150, 260))
         self.assertEqual(self.messages_of(win32con.WM_ACTIVATE, WM_ACTIVATEAPP), [])
         self.assertEqual(self.sync_messages, [])
-        self.assertFalse(self.interaction._spoofed_window_activation)
         self.assertFalse(self.interaction._spoofed_app_state)
 
     def test_activation_send_failure_does_not_break_background_click(self):
@@ -449,7 +449,6 @@ class TestCursorSyncActivationCleanup(CursorSyncTestBase):
         self.assertEqual(self.messages_of(win32con.WM_ACTIVATE, WM_ACTIVATEAPP), [])
 
     def test_release_spoofed_activation_is_noop_when_game_is_already_foreground(self):
-        self.interaction.try_activate()
         self.interaction._app_state_enter()
         self.messages.clear()
         self.foreground_hwnd = GAME_HWND
@@ -458,18 +457,19 @@ class TestCursorSyncActivationCleanup(CursorSyncTestBase):
 
         self.assertEqual(self.messages, [])
         self.assertFalse(self.interaction._spoofed_app_state)
-        self.assertFalse(self.interaction._spoofed_window_activation)
-        self.assertEqual(self.interaction._activated_hwnds, ())
 
-    def test_real_visibility_change_supersedes_spoofed_activation(self):
-        self.interaction.try_activate()
+    def test_real_visibility_change_supersedes_spoofed_app_state(self):
+        self.interaction._app_state_enter()
+        self.assertTrue(self.interaction._spoofed_app_state)
         self.interaction.on_visible(True)
-        self.assertEqual(self.interaction._activated_hwnds, ())
+        self.assertFalse(self.interaction._spoofed_app_state)
         self.messages.clear()
-        self.foreground_hwnd = GAME_HWND
-        self.interaction.on_visible(True)
-        self.assertFalse(self.interaction.release_spoofed_activation())
+        self.interaction._app_state_exit()
         self.assertEqual(self.messages, [])
+        # 用户又切回后台后，下一次后台点击需要重新投递 WM_ACTIVATEAPP(TRUE)。
+        self.foreground_hwnd = OTHER_HWND
+        self.assertTrue(self.interaction.click(150, 260))
+        self.assertEqual([m[2] for m in self.messages_of(WM_ACTIVATEAPP)], [1, 0])
 
 
 class TestCursorSyncClassification(unittest.TestCase):
@@ -516,6 +516,107 @@ class TestCursorSyncClassification(unittest.TestCase):
         base.user_busy = True
         self.assertFalse(interaction.click(150, 260))
         self.assertIs(interaction.last_click_succeeded, False)
+
+    def test_interaction_picker_label_is_short_and_marks_it_experimental(self):
+        from src.app_ui_i18n import _AppUiTranslator
+
+        translator = _AppUiTranslator()
+        for chinese, expected_description in (
+            (
+                True,
+                "后台，实验性，兼容性待确认",
+            ),
+            (
+                False,
+                "Background, experimental, compatibility unconfirmed",
+            ),
+        ):
+            with self.subTest(chinese=chinese), patch(
+                "src.app_ui_i18n.uses_simplified_chinese_ui", return_value=chinese
+            ):
+                label = translator.translate("SelectInteractionListView", "CursorSyncBackground")
+                self.assertIsInstance(label, str)
+                parsed_title, separator, description = label.partition(" - ")
+                self.assertEqual(separator, " - ")
+                self.assertEqual(parsed_title, "CursorSyncBackground")
+                self.assertEqual(description, expected_description)
+                self.assertNotIn("Els", label)
+                self.assertNotIn("移植", label)
+
+    def test_interaction_picker_label_does_not_override_ok_script_methods(self):
+        from src.app_ui_i18n import _AppUiTranslator
+
+        translator = _AppUiTranslator()
+        for chinese in (True, False):
+            with self.subTest(chinese=chinese), patch(
+                "src.app_ui_i18n.uses_simplified_chinese_ui", return_value=chinese
+            ):
+                for name in ("Pynput", "PyDirect", "PostMessage", "ChildSession"):
+                    self.assertIsNone(
+                        translator.translate("SelectInteractionListView", name)
+                    )
+                self.assertIsNone(translator.translate("OtherContext", "CursorSyncBackground"))
+
+    def test_qt_interaction_picker_card_uses_the_project_label(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        script = "\n".join(
+            [
+                "import json",
+                "from types import SimpleNamespace",
+                "from PySide6.QtWidgets import QApplication",
+                "from ok.ui.qt.common.config import Language, cfg",
+                "from ok.ui.qt.util.app import install_translator",
+                "from ok.ui.qt.shell.connection import interaction_options",
+                "from src.app_ui_i18n import install_app_ui_i18n",
+                "app = QApplication([])",
+                "cfg.language = Language.CHINESE_SIMPLIFIED",
+                "install_translator(app)",
+                "install_app_ui_i18n()",
+                "names = ['Pynput', 'PyDirect', 'CursorSyncBackground']",
+                "dm = SimpleNamespace(",
+                "    config={},",
+                "    windows_capture_config={'interaction': names},",
+                "    available_interaction_methods=lambda device=None: list(names),",
+                "    get_preferred_interaction=lambda: 'CursorSyncBackground',",
+                ")",
+                "options, index, _ = interaction_options(dm, {'device': 'windows'})",
+                "print('ZH=' + json.dumps([options[0][0], options[2][:2], index], ensure_ascii=False))",
+                "cfg.language = Language.ENGLISH",
+                "install_translator(app)",
+                "options, index, _ = interaction_options(dm, {'device': 'windows'})",
+                "print('EN=' + json.dumps([options[0][0], options[2][:2], index], ensure_ascii=False))",
+            ]
+        )
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        zh_line = next(line for line in lines if line.startswith("ZH="))
+        en_line = next(line for line in lines if line.startswith("EN="))
+        zh = json.loads(zh_line[len("ZH="):])
+        en = json.loads(en_line[len("EN="):])
+        self.assertEqual(zh[0], "Pynput")
+        self.assertEqual(zh[1][0], "CursorSyncBackground")
+        self.assertEqual(zh[1][1], "后台，实验性，兼容性待确认")
+        self.assertEqual(zh[2], 2)
+        self.assertEqual(en[0], "Pynput")
+        self.assertEqual(en[1][0], "CursorSyncBackground")
+        self.assertEqual(en[1][1], "Background, experimental, compatibility unconfirmed")
+        self.assertEqual(en[2], 2)
 
 
 if __name__ == "__main__":

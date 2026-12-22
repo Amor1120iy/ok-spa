@@ -707,6 +707,42 @@ msgstr ""
 msgid "Claim Rewards"
 msgstr "领取奖励"
 
+msgid "Use E_s Strategy"
+msgstr "使用 E_s 策略（实验性）"
+
+msgid ""
+"Opt in to the upstream E_s turn planner: paired rollouts over the full hand, "
+"higher shopping targets and optional knower selling. Disabled by default."
+msgstr ""
+"启用上游 E_s 出牌规划：对完整手牌做配对推演，采用更高的商店购买目标，并可选择出售知者。默认关闭。"
+
+msgid "Allow Selling Knowers"
+msgstr "允许出售知者"
+
+msgid ""
+"Only with Use E_s Strategy: let the shop sell a verified, non-core, non-fated"
+" knower when that funds a better offer. Every sale rechecks the popup name, "
+"description and refund, and stops on an unconfirmed balance or knower count."
+" Disabled by default."
+msgstr ""
+"仅在启用 E_s 策略时生效：当出售能换来更好的商店报价时，允许出售已核实、非核心且非命定知者。每次出售都会重新核对弹窗名称、说明与退款，余额或知者数量无法确认时停止。默认关闭。"
+
+msgid "Kurati Flush Strategy"
+msgstr "库拉蒂同花策略"
+
+msgid ""
+"Only on Kurati's moon/feather deck: prefer same-family flush planning. "
+"Ignored on other characters; disabled by default."
+msgstr "仅在库拉蒂的月/羽牌组中生效：优先按同族同花规划。其他角色忽略此项；默认关闭。"
+
+msgid "Stop After One Character"
+msgstr "单角色通关后停止"
+
+msgid ""
+"When the current character reaches 3/3, report success and stop instead of "
+"advancing to the next character. Disabled by default."
+msgstr "当前角色达到 3/3 时报告成功并停止，不再切换下一角色。默认关闭。"
+
 msgid ""
 "After a win, click 结算 → 继续 → 领取奖励 instead of 跳过. Each claim costs 5 travel "
 "passes; disabled by default, so rewards are skipped and no travel passes are"
@@ -722,11 +758,26 @@ msgstr "模式必须是日常、速刷或峰值。"
 msgid "Claim Rewards must be true or false."
 msgstr "领取奖励必须是 true 或 false。"
 
+msgid "Use E_s Strategy must be true or false."
+msgstr "使用 E_s 策略必须是 true 或 false。"
+
+msgid "Allow Selling Knowers must be true or false."
+msgstr "允许出售知者必须是 true 或 false。"
+
+msgid "Kurati Flush Strategy must be true or false."
+msgstr "库拉蒂同花策略必须是 true 或 false。"
+
+msgid "Stop After One Character must be true or false."
+msgstr "单角色通关后停止必须是 true 或 false。"
+
 msgid "Coffee Workshop run finished."
 msgstr "咖啡工坊营业已完成。"
 
 msgid "Card Game campaign finished: all characters are cleared."
 msgstr "红藤卡牌推关完成：所有角色均已通关。"
+
+msgid "Card Game run finished: the current character is cleared."
+msgstr "红藤卡牌运行完成：当前角色已通关。"
 
 msgid "Card Game template files are missing or unusable."
 msgstr "红藤卡牌模板文件缺失或无法使用。"

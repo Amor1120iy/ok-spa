@@ -56,6 +56,17 @@ class CardNameCheckTests(unittest.TestCase):
         self.assertIn("孪生之冠", name_check.similar("李生之冠", self.KNOWN))
         self.assertIn("孪生之冠", name_check.similar("孪之冠", self.KNOWN))
 
+    def test_selling_rechecks_the_held_name_and_description(self):
+        held = ["双射之冠", "加冕", "苦修"]
+        self.assertEqual(name_check.held_name("加冕", name_check.REF["加冕"], held)[0], "加冕")
+        self.assertEqual(
+            name_check.held_name("李生之冠", name_check.REF["孪生之冠"], ["孪生之冠", "加冕"])[0],
+            "孪生之冠",
+        )
+        self.assertIsNone(name_check.held_name("李生之冠", "", ["孪生之冠", "加冕"])[0])
+        self.assertIsNone(name_check.held_name("保温杯", "保温杯", held)[0])
+        self.assertIsNone(name_check.held_name("加冕", "双射之冠 打出的传闻包含成对类型", held)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

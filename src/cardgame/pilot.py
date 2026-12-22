@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 try:  # imported as ``src.cardgame.pilot``
-    from . import planner
+    from . import es_play, planner
     from .errors import CardGameExit
     from .runner import (
         DISC_BTN,
@@ -258,7 +258,10 @@ class CardGamePilot:
             money = r._money()
             st["money"] = money if money is not None and 0 <= money <= 150 else None
             st["balance_round"] = rnd
-        action, idx, best = planner.choose(cards, st, opp - me)
+        if getattr(r, "experimental_strategy", False):
+            action, idx, best = es_play.choose(cards, st, opp - me)
+        else:
+            action, idx, best = planner.choose(cards, st, opp - me)
         check_action(action, idx, len(cards), st["disc"])
         r._log(rnd, me, "/", opp, "出弃", st["plays"], st["disc"], " ".join(cards), best["牌型"], best["分数"], action, idx)
         # Never act on a number/hand that changed while we were planning.
@@ -327,10 +330,12 @@ class CardGamePilot:
                     st["banner"] = match[1]
                 r._table_click(960, 300, ("回合开始",), 0.9)
             elif "剩余出牌次数" in t or ("胜利奖励" in t and "秘密线索" in t):
-                for knower in st.get("knowers", []):
-                    if knower.get("name") == "苦修" and st.get("disc", 0) >= 3:
-                        knower["mult"] = round(knower.get("mult", 1) + 0.3, 2)
-                r._save_state()
+                if st.get("cur_round") != st.get("rewarded_round"):
+                    for knower in st.get("knowers", []):
+                        if knower.get("name") == "苦修" and st.get("disc", 0) >= 3:
+                            knower["mult"] = round(knower.get("mult", 1) + 0.3, 2)
+                    st["rewarded_round"] = st.get("cur_round")
+                    r._save_state()
                 r._log("胜利", st.get("cur_round"))
                 # clue/victory page: skip at once, then wait until the reward
                 # heading is really gone instead of always sleeping a full second

@@ -258,6 +258,10 @@ class CardGameRunner:
         max_errors=6,
         max_transient=120,
         max_character_hops=8,
+        experimental_strategy=False,
+        allow_sell=False,
+        prefer_flush=False,
+        stop_after_one=False,
     ):
         if mode not in ("campaign", "single", "pilot"):
             raise ValueError("mode must be 'campaign', 'single' or 'pilot'")
@@ -285,6 +289,12 @@ class CardGameRunner:
         self.max_errors = int(max_errors)
         self.max_transient = int(max_transient)
         self.max_character_hops = int(max_character_hops)
+        self.experimental_strategy = bool(experimental_strategy)
+        # Selling is part of the E_s shop only; a stray switch must never
+        # change the classic mode's transactions.
+        self.allow_sell = bool(allow_sell and self.experimental_strategy)
+        self.prefer_flush = bool(prefer_flush)
+        self.stop_after_one = bool(stop_after_one)
 
         if state_path is None and state_dir is None:
             state_dir = getattr(session, "state_dir", None)
@@ -331,6 +341,9 @@ class CardGameRunner:
 
     def _new_run(self):
         self.st = self.store.new_run(self.st)
+        if self.st.get("moon_feather"):
+            self.st["prefer_flush"] = self.prefer_flush
+            self._save_state()
 
     # ------------------------------------------------------- session wrappers
     def _log(self, *args):
@@ -852,13 +865,20 @@ class CardGameRunner:
             return None
         if _btn(ls, "挑战"):  # character page
             if _DONE_RE.search(t):  # character done: right arrow -> next character
+                if self.stop_after_one:
+                    self._log("当前角色已通关，按设置停止")
+                    return "character_cleared"
                 result = self._switch_character()
                 if result == "all_cleared":
                     self._log("STOP 下一个角色未解锁，全部角色已打完")
                     return "all_cleared"
                 self._log("角色全通，切到下一个角色", t[:80])
                 return None
-            self._write_character(dict(no_face="没有人物" in t))
+            moon_feather = "库拉蒂" in t or ("26张月亮" in t and "26张羽毛" in t)
+            rules = dict(no_face="没有人物" in t)
+            if moon_feather:
+                rules["moon_feather"] = True
+            self._write_character(rules)
             self._log("点挑战")
             self._campaign_click(*FIX["挑战"], 5, action="挑战", retry=True)
             return None
@@ -896,7 +916,7 @@ class CardGameRunner:
                     if kicks >= 120:
                         raise _Stop("长时间无可操作按钮，已停止")
                     continue
-                if action in ("single_done", "all_cleared"):
+                if action in ("single_done", "all_cleared", "character_cleared"):
                     if self._unconfirmed is not None:
                         self._stop_unconfirmed()
                     return action

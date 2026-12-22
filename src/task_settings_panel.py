@@ -189,10 +189,30 @@ TASK_SETTINGS: dict[str, dict] = {
                 tip_zh="自动领取红藤卡牌奖励。",
                 tip_en="Automatically claims Redvine card rewards.",
             ),
+            _field(
+                "Use E_s Strategy", "使用 E_s 策略（实验性）", "Use E_s strategy (experimental)", kind="bool",
+                tip_zh="启用上游 v1.0.21 的 E_s 配对推演、较高商店购买目标和可选知者出售；默认仍使用经典策略。",
+                tip_en="Enables upstream's E_s paired rollouts, higher shop targets, and optional Knower selling; the classic strategy stays the default.",
+            ),
+            _field(
+                "Allow Selling Knowers", "允许出售知者", "Allow selling Knowers", kind="bool",
+                tip_zh="仅与 E_s 策略同时开启时生效；出售前逐次核对弹窗、退款与知者数量，无法确认时停止。",
+                tip_en="Effective only with E_s; each sale rechecks the popup, refund, and Knower count and stops if unconfirmed.",
+            ),
+            _field(
+                "Kurati Flush Strategy", "库拉蒂同花策略", "Kurati flush strategy", kind="bool",
+                tip_zh="仅库拉蒂的月/羽牌组生效：优先按同族同花规划；其他角色忽略。",
+                tip_en="Only for Kurati's moon/feather deck: prefer same-family flush planning; ignored for other characters.",
+            ),
+            _field(
+                "Stop After One Character", "单角色通关后停止", "Stop after one cleared character", kind="bool",
+                tip_zh="当前角色达到 3/3 后直接报告成功并停止，不再切换到下一角色。",
+                tip_en="Report success and stop when the current character reaches 3/3 instead of advancing.",
+            ),
             _CLAIM_LIMIT,
         ),
-        "note_zh": "开启领奖且上限大于零时，每次消耗 5 行程。",
-        "note_en": "Enable claiming and set a positive limit to spend 5 travel passes per claim.",
+        "note_zh": "开启领奖且上限大于零时，每次消耗 5 行程。高级策略选项默认全部关闭，仅经离线测试。",
+        "note_en": "Enable claiming and set a positive limit to spend 5 travel passes per claim. All advanced strategy options are off by default and tested offline only.",
     },
     "AutoCoffeeTask": {
         "summary_zh": "自动经营咖啡工坊，按所选模式完成营业、结算并领取奖励。",

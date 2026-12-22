@@ -112,5 +112,7 @@ class CardGameStore:
             "targets": copy.deepcopy(old.get("targets", {})),
         }
         st.update(self.read_character())  # e.g. no_face for a deck without J/Q/K
+        if st.get("moon_feather"):
+            st["prefer_flush"] = bool(old.get("prefer_flush", False))
         self.save_state(st)
         return st
