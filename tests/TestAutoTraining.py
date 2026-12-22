@@ -27,7 +27,7 @@ from src.tasks.AutoDailyTask import AutoDailyTask
 from src.tasks.AutoTrainingTask import AutoTrainingTask
 from src.training import TrainingReport, TrainingRunner, training_report_text
 from src.pending_charges import PendingChargeLedger
-from src import training_queue
+from src import training_goals, training_queue
 from src.training_options import (CHOOSE, NOT_SELECTED, SUPPORTED_CATEGORIES,
                                   TRAINING_DUNGEON_CATEGORY, dungeons_in)
 from src.training_budget import TrainingBudget, TrainingBudgetError, TrainingCharge
@@ -2569,10 +2569,14 @@ class TestAutoTrainingTask(unittest.TestCase):
             TRAINING_DUNGEON_CATEGORY, *SUPPORTED_CATEGORIES, "Training Mode", "Training Runs",
             "Training Claim Multiplier", "Training Reserved Stamina",
             "Training Combat Timeout (s)", training_queue.TRAINING_QUEUE_ENABLED,
-            training_queue.TRAINING_QUEUE,
+            training_queue.TRAINING_QUEUE, *training_goals.GOAL_KEYS,
         })
         self.assertFalse(task.default_config[training_queue.TRAINING_QUEUE_ENABLED])
         self.assertEqual(task.default_config[training_queue.TRAINING_QUEUE], [])
+        self.assertFalse(task.default_config[training_goals.TRAINING_GOAL_MODE])
+        self.assertEqual(task.default_config[training_goals.TRAINING_GOALS], "")
+        self.assertEqual(task.default_config[training_goals.TRAINING_INVENTORY], "")
+        self.assertEqual(task.default_config[training_goals.TRAINING_WEEKLY_REMAINING], "")
         self.assertEqual(task.config_type[training_queue.TRAINING_QUEUE], {})
         self.assertIn("Fixed Number of Runs", task.config_type["Training Mode"]["options"])
         self.assertIn("Auto", task.config_type["Training Claim Multiplier"]["options"])
