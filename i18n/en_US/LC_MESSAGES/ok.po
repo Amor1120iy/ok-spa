@@ -1838,31 +1838,33 @@ msgid "Hilbert Hotel"
 msgstr "Hilbert Hotel"
 
 msgid ""
-"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
-"1920x1080 reference): enter from the open world (pressing Esc to open the "
-"main menu when needed) or from the in-game main menu with 城中大事 visible, "
-"choose the requested difficulty, register, find battle doors, walk through "
-"rooms, fight simplified battles, confirm the middle post-battle card, "
-"decline the stamina-for-reward offer, close reward popups, and exit from the"
-" settlement summary. When Resume Current Run is enabled, starting inside a "
-"room or fight reads the current level, difficulty and progress from the "
-"top-left HUD and continues that run instead of registering again. Stops and "
-"saves a screenshot on unclear difficulty or progress, untrusted pages, "
-"combat failure, lost focus, or timeout. It never buys items or stamina, "
-"never chooses paid rewards, and never retries a failed battle."
+"Automates the Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 "
+"reference): enter from the open world (pressing Esc to open the main menu "
+"when needed) or from the in-game main menu with 城中大事 visible, choose the "
+"requested difficulty, register, find battle doors, walk through rooms, "
+"fight simplified battles, confirm the middle post-battle card, choose the "
+"configured final lodging reward (Double x120 by default, Single x60, or "
+"Decline for free), close reward popups, and exit from the settlement "
+"summary. When Resume Current Run is enabled, starting inside a room or "
+"fight reads the current level, difficulty and progress from the top-left "
+"HUD and continues that run instead of registering again. Stops and saves a "
+"screenshot on unclear difficulty or progress, untrusted pages, combat "
+"failure, lost focus, or timeout. It never buys items or stamina, and never "
+"retries a failed battle."
 msgstr ""
-"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
-"1920x1080 reference): enter from the open world (pressing Esc to open the "
-"main menu when needed) or from the in-game main menu with 城中大事 visible, "
-"choose the requested difficulty, register, find battle doors, walk through "
-"rooms, fight simplified battles, confirm the middle post-battle card, "
-"decline the stamina-for-reward offer, close reward popups, and exit from the"
-" settlement summary. When Resume Current Run is enabled, starting inside a "
-"room or fight reads the current level, difficulty and progress from the "
-"top-left HUD and continues that run instead of registering again. Stops and "
-"saves a screenshot on unclear difficulty or progress, untrusted pages, "
-"combat failure, lost focus, or timeout. It never buys items or stamina, "
-"never chooses paid rewards, and never retries a failed battle."
+"Automates the Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 "
+"reference): enter from the open world (pressing Esc to open the main menu "
+"when needed) or from the in-game main menu with 城中大事 visible, choose the "
+"requested difficulty, register, find battle doors, walk through rooms, "
+"fight simplified battles, confirm the middle post-battle card, choose the "
+"configured final lodging reward (Double x120 by default, Single x60, or "
+"Decline for free), close reward popups, and exit from the settlement "
+"summary. When Resume Current Run is enabled, starting inside a room or "
+"fight reads the current level, difficulty and progress from the top-left "
+"HUD and continues that run instead of registering again. Stops and saves a "
+"screenshot on unclear difficulty or progress, untrusted pages, combat "
+"failure, lost focus, or timeout. It never buys items or stamina, and never "
+"retries a failed battle."
 
 msgid "Difficulty"
 msgstr "Difficulty"
@@ -1879,19 +1881,11 @@ msgstr "One Below Highest"
 msgid "Tier Offset"
 msgstr "Tier Offset"
 
-msgid ""
-"Requested difficulty tier: Lowest = first unlocked tier; Highest = highest "
-"unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
-msgstr ""
-"Requested difficulty tier: Lowest = first unlocked tier; Highest = highest "
-"unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+msgid "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
+msgstr "Requested difficulty tier: Lowest = first unlocked tier; Highest = highest unlocked tier; One Below Highest = highest unlocked tier minus Tier Offset."
 
-msgid ""
-"How many tiers below the highest unlocked tier to choose when Difficulty is "
-"One Below Highest (1-4). Ignored for other modes."
-msgstr ""
-"How many tiers below the highest unlocked tier to choose when Difficulty is "
-"One Below Highest (1-4). Ignored for other modes."
+msgid "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
+msgstr "How many tiers below the highest unlocked tier to choose when Difficulty is One Below Highest (1-4). Ignored for other modes."
 
 msgid "Difficulty must be Lowest, Highest, or One Below Highest."
 msgstr "Difficulty must be Lowest, Highest, or One Below Highest."
@@ -1905,27 +1899,152 @@ msgstr "Child Session Game Resolution"
 msgid "Keep Game Resolution"
 msgstr "Keep Game Resolution"
 
-msgid ""
-"在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
-msgstr ""
-"After launching the game through the official launcher in the child session,"
-" whether to resize the game window client area to the selected resolution. "
-"The default, Keep Game Resolution, leaves the window untouched; picking a "
-"resolution only changes the window size for this run and never edits the "
-"game display settings or affects the main session."
+msgid "在子会话里通过官方启动器启动游戏后，是否把游戏窗口的客户区调整为指定分辨率。默认「保持游戏自身分辨率」，不调整窗口；选择具体分辨率后只调整本次运行时的窗口大小，不修改游戏自己的显示设置，也不影响主会话。"
+msgstr "After launching the game through the official launcher in the child session, whether to resize the game window client area to the selected resolution. The default, Keep Game Resolution, leaves the window untouched; picking a resolution only changes the window size for this run and never edits the game display settings or affects the main session."
 
 msgid "Reward Claim Limit"
 msgstr "Reward Claim Limit"
 
-msgid ""
-"Maximum claims per run (0–99). Zero disables claims. Review uncertain claims"
-" in task settings."
-msgstr ""
-"Maximum claims per run (0–99). Zero disables claims. Review uncertain claims"
-" in task settings."
+msgid "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings."
+msgstr "Maximum claims per run (0–99). Zero disables claims. Review uncertain claims in task settings."
 
 msgid "Reward Claim Limit must be an integer from 0 to 99."
 msgstr "Reward Claim Limit must be an integer from 0 to 99."
+
+msgid "Task Profiles"
+msgstr "Task Profiles"
+
+msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+msgstr "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
+
+msgid "Selected Profile"
+msgstr "Selected Profile"
+
+msgid "Plan A"
+msgstr "Plan A"
+
+msgid "Plan B"
+msgstr "Plan B"
+
+msgid "Profile Action"
+msgstr "Profile Action"
+
+msgid "Daily Assistance"
+msgstr "Daily Assistance"
+
+msgid "Assistance Mode"
+msgstr "Assistance Mode"
+
+msgid "Monthly Card"
+msgstr "Monthly Card"
+
+msgid "Estate Dispatch"
+msgstr "Estate Dispatch"
+
+msgid "Activity Rewards"
+msgstr "Activity Rewards"
+
+msgid "Off"
+msgstr "Off"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Resume"
+msgstr "Resume"
+
+msgid "Confirm and Skip"
+msgstr "Confirm and Skip"
+
+msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
+
+msgid "Invalid profile option."
+msgstr "Invalid profile option."
+
+msgid "Use supported task names only, without duplicates."
+msgstr "Use supported task names only, without duplicates."
+
+msgid "Coffee or Card Game must be the last step."
+msgstr "Coffee or Card Game must be the last step."
+
+msgid "The saved progress cannot be read; check it by hand."
+msgstr "The saved progress cannot be read; check it by hand."
+
+msgid "The saved progress is corrupt; check it by hand."
+msgstr "The saved progress is corrupt; check it by hand."
+
+msgid "The saved progress conflicts with the plan; check it by hand."
+msgstr "The saved progress conflicts with the plan; check it by hand."
+
+msgid "The task order or settings changed; restore the original plan."
+msgstr "The task order or settings changed; restore the original plan."
+
+msgid "The plan is already complete."
+msgstr "The plan is already complete."
+
+msgid "There is no saved progress to resume."
+msgstr "There is no saved progress to resume."
+
+msgid "Check the previous step result first, then choose Confirm and Skip."
+msgstr "Check the previous step result first, then choose Confirm and Skip."
+
+msgid "Skipped a step that needed a human check; nothing new was run."
+msgstr "Skipped a step that needed a human check; nothing new was run."
+
+msgid "Progress exists: resume instead of replaying finished steps."
+msgstr "Progress exists: resume instead of replaying finished steps."
+
+msgid "Choose Start or Resume."
+msgstr "Choose Start or Resume."
+
+msgid "Check the pending charges, the connection and the open world, then retry."
+msgstr "Check the pending charges, the connection and the open world, then retry."
+
+msgid "The plan is complete."
+msgstr "The plan is complete."
+
+msgid "Choose a profile and an action first."
+msgstr "Choose a profile and an action first."
+
+msgid "A"
+msgstr "A"
+
+msgid "B"
+msgstr "B"
+
+msgid ""
+"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
+"1920x1080 reference): enter from the open world (pressing Esc to open the "
+"main menu when needed) or from the in-game main menu with 城中大事 visible, "
+"choose the requested difficulty, register, find battle doors, walk through "
+"rooms, fight simplified battles, confirm the middle post-battle card, "
+"decline the stamina-for-reward offer, close reward popups, and exit from the"
+" settlement summary. When Resume Current Run is enabled, starting inside a "
+"room or fight reads the current level, difficulty and progress from the "
+"top-left HUD and continues that run instead of registering again. Stops and "
+"saves a screenshot on unclear difficulty or progress, untrusted pages, "
+"combat failure, lost focus, or timeout. It never buys items or stamina, "
+"never chooses paid rewards, and never retries a failed battle."
+msgstr ""
+"Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at "
+"1920x1080 reference): enter from the open world (pressing Esc to open the "
+"main menu when needed) or from the in-game main menu with 城中大事 visible, "
+"choose the requested difficulty, register, find battle doors, walk through "
+"rooms, fight simplified battles, confirm the middle post-battle card, "
+"decline the stamina-for-reward offer, close reward popups, and exit from the"
+" settlement summary. When Resume Current Run is enabled, starting inside a "
+"room or fight reads the current level, difficulty and progress from the "
+"top-left HUD and continues that run instead of registering again. Stops and "
+"saves a screenshot on unclear difficulty or progress, untrusted pages, "
+"combat failure, lost focus, or timeout. It never buys items or stamina, "
+"never chooses paid rewards, and never retries a failed battle."
+
+msgid "Unknown assistance mode."
+msgstr "Unknown assistance mode."
+
+msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
+msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 
 msgid "Partner Gift Plan"
 msgstr "Partner Gift Plan"
@@ -1986,6 +2105,18 @@ msgstr "Recommended 3"
 
 msgid "Manual"
 msgstr "Manual"
+
+msgid "Final Reward"
+msgstr "Final Reward"
+
+msgid "Double (x120)"
+msgstr "Double (x120)"
+
+msgid "Single (x60)"
+msgstr "Single (x60)"
+
+msgid "Decline (Free)"
+msgstr "Decline (Free)"
 
 msgid "Resume Current Run"
 msgstr "Resume Current Run"
@@ -2084,30 +2215,6 @@ msgstr "Enter one material=amount per line, including zero counts. A blank snaps
 msgid "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
 msgstr "Remaining clears for the two weekly dungeons this week, 0–3. Leave it empty when you have not checked the weekly page: goal mode then plans no weekly dungeon at all."
 
-msgid "Daily Assistance"
-msgstr "Daily Assistance"
-
-msgid "Assistance Mode"
-msgstr "Assistance Mode"
-
-msgid "Monthly Card"
-msgstr "Monthly Card"
-
-msgid "Estate Dispatch"
-msgstr "Estate Dispatch"
-
-msgid "Activity Rewards"
-msgstr "Activity Rewards"
-
-msgid "Off"
-msgstr "Off"
-
-msgid "Unknown assistance mode."
-msgstr "Unknown assistance mode."
-
-msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
-msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
-
 msgid "Start the activity claim from the world."
 msgstr "Start the activity claim from the world."
 
@@ -2135,39 +2242,6 @@ msgstr "Action result was not confirmed; verify it manually and do not click aga
 msgid "Select a daily assistance mode."
 msgstr "Select a daily assistance mode."
 
-msgid "Task Profiles"
-msgstr "Task Profiles"
-
-msgid "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
-msgstr "Experimental. Enter task names separated by commas. Check interrupted steps before skipping."
-
-msgid "Selected Profile"
-msgstr "Selected Profile"
-
-msgid "Plan A"
-msgstr "Plan A"
-
-msgid "Plan B"
-msgstr "Plan B"
-
-msgid "Profile Action"
-msgstr "Profile Action"
-
-msgid "Start"
-msgstr "Start"
-
-msgid "Resume"
-msgstr "Resume"
-
-msgid "Confirm and Skip"
-msgstr "Confirm and Skip"
-
-msgid "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
-msgstr "Use estate, daily, training, redvine or coffee. Put redvine or coffee last."
-
-msgid "Invalid profile option."
-msgstr "Invalid profile option."
-
 msgid "Profile Repeat"
 msgstr "Profile Repeat"
 
@@ -2191,60 +2265,6 @@ msgstr "Seconds to wait between steps inside a cycle (0–86400)."
 
 msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
 msgstr "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
-
-msgid "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
-msgstr "Automates the free-flow Hilbert Hotel run (Simplified Chinese UI, 16:9 at 1920x1080 reference): enter from the in-game main menu with 城中大事 visible, choose the requested difficulty, register, find battle doors, walk through rooms, fight simplified battles, confirm the middle post-battle card, decline the stamina-for-reward offer, close reward popups, and exit from the settlement summary. Stops and saves a screenshot on unclear difficulty or progress, untrusted pages, combat failure, lost focus, or timeout. It never buys items or stamina, never chooses paid rewards, and never retries a failed battle."
-
-msgid "Use supported task names only, without duplicates."
-msgstr "Use supported task names only, without duplicates."
-
-msgid "Coffee or Card Game must be the last step."
-msgstr "Coffee or Card Game must be the last step."
-
-msgid "The saved progress cannot be read; check it by hand."
-msgstr "The saved progress cannot be read; check it by hand."
-
-msgid "The saved progress is corrupt; check it by hand."
-msgstr "The saved progress is corrupt; check it by hand."
-
-msgid "The saved progress conflicts with the plan; check it by hand."
-msgstr "The saved progress conflicts with the plan; check it by hand."
-
-msgid "The task order or settings changed; restore the original plan."
-msgstr "The task order or settings changed; restore the original plan."
-
-msgid "The plan is already complete."
-msgstr "The plan is already complete."
-
-msgid "There is no saved progress to resume."
-msgstr "There is no saved progress to resume."
-
-msgid "Check the previous step result first, then choose Confirm and Skip."
-msgstr "Check the previous step result first, then choose Confirm and Skip."
-
-msgid "Skipped a step that needed a human check; nothing new was run."
-msgstr "Skipped a step that needed a human check; nothing new was run."
-
-msgid "Progress exists: resume instead of replaying finished steps."
-msgstr "Progress exists: resume instead of replaying finished steps."
-
-msgid "Choose Start or Resume."
-msgstr "Choose Start or Resume."
-
-msgid "Check the pending charges, the connection and the open world, then retry."
-msgstr "Check the pending charges, the connection and the open world, then retry."
-
-msgid "The plan is complete."
-msgstr "The plan is complete."
-
-msgid "Choose a profile and an action first."
-msgstr "Choose a profile and an action first."
-
-msgid "A"
-msgstr "A"
-
-msgid "B"
-msgstr "B"
 
 msgid "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
 msgstr "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
@@ -2296,3 +2316,19 @@ msgstr "The profile resource ledger cannot be written."
 
 msgid "These imported settings were refused by the task."
 msgstr "These imported settings were refused by the task."
+
+msgid ""
+"Final lodging reward to claim after clearing the last room: Double (x120) "
+"claims the double reward for 120 stamina, Single (x60) claims the single "
+"reward for 60 stamina, and Decline (Free) declines and spends no stamina. "
+"The task never buys stamina."
+msgstr ""
+"Final lodging reward to claim after clearing the last room: Double (x120) "
+"claims the double reward for 120 stamina, Single (x60) claims the single "
+"reward for 60 stamina, and Decline (Free) declines and spends no stamina. "
+"The task never buys stamina."
+
+msgid ""
+"Final Reward must be Double (x120), Single (x60), or Decline (Free)."
+msgstr ""
+"Final Reward must be Double (x120), Single (x60), or Decline (Free)."
