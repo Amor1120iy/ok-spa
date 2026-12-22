@@ -26,6 +26,7 @@ from src.hotel.vision import (
     entry_action,
     registration_action,
     room_evidence,
+    room_level,
     room_prompt,
     special_stop,
     target_tier,
@@ -59,6 +60,10 @@ HOME_CONFIRM_FRAMES = 2
 TEAM_SETUP_TIMEOUT_SECONDS = 4.0
 LEVEL_SWITCH_TIMEOUT_SECONDS = 6.0
 TIER_MISMATCH_FRAMES = 3
+# When the task is started in the middle of a run, give the small top-left HUD
+# a short window to produce a clear level name and difficulty.  Never guess
+# those values from the lobby settings when adopting an in-progress room.
+RESUME_OCR_TIMEOUT_SECONDS = 6.0
 DOOR_MEMORY_SECONDS = 1.5
 # A visible supply shop is not an immediate target.  Sweep the room first so
 # a battle door on the other side of the camera is not skipped in favour of
@@ -117,6 +122,7 @@ class HotelEngine:
         hit_factory=None,
         clock=None,
         combat_factory=None,
+        resume: bool = False,
     ):
         if mode not in vision.TIER_MODES:
             raise ValueError("旅馆难度模式无效")
@@ -124,11 +130,16 @@ class HotelEngine:
             raise ValueError("旅馆关卡设置无效")
         if type(team) is not int or team not in (0, 1, 2, 3, 4):
             raise ValueError("旅馆队伍设置无效")
+        if not isinstance(resume, bool):
+            raise ValueError("旅馆中途继续设置无效")
         self.session = session
         self.mode = mode
         self.offset = offset
         self.level = level
         self.team = team
+        self.resume = resume
+        self.resumed = False
+        self._resume_since = None
         self.task = session.task
         self.reader = reader or (lambda frame: FrameView(frame, self.task))
         self.hit_factory = hit_factory
@@ -621,6 +632,18 @@ class HotelEngine:
         ):
             return HotelAction("combat", "接管已开始的简化战斗")
 
+        # Starting the task during a fight is also a valid mid-run start.  The
+        # fight can finish before a room counter is readable; the room HUD is
+        # adopted afterwards, before any room/door decision is made.
+        if (
+            self.resume
+            and not self.register_sent
+            and self.last_progress is None
+            and self._exit_clicked_at is None
+            and find_combat_hud(view.frame) is not None
+        ):
+            return HotelAction("combat", "接管当前对局中已开始的简化战斗")
+
         room, tier = room_evidence(view, expected=self.expected_tier)
         if room is not None:
             # After clicking Exit the settlement animation can still expose a
@@ -630,6 +653,37 @@ class HotelEngine:
                 return None
             if not self._observe_room(room):
                 return HotelAction("stop", "房号或总数与已确认进度不符，未继续输入。")
+            if self.resume and not self.resumed and not self.register_sent:
+                if self._resume_since is None:
+                    self._resume_since = now
+                observed_level = (
+                    room_level(view) if tier is not None else None
+                )
+                if tier is None or observed_level is None:
+                    if now - self._resume_since >= RESUME_OCR_TIMEOUT_SECONDS:
+                        return HotelAction(
+                            "stop",
+                            "当前在房间内，但未能从左上角确认关卡与难度；"
+                            "请保持房间信息清晰后重试。",
+                        )
+                    self._known_wait = True
+                    return None
+                # The HUD is the source of truth for an already-started run:
+                # configured difficulty/level describe a new registration, not
+                # the room the player is standing in right now.
+                self.expected_tier = tier
+                self.level = observed_level
+                self.register_sent = True
+                self.resumed = True
+                self._register_clicked_at = None
+                self._register_clicks = 0
+                self._resume_since = None
+                message = (
+                    f"检测到进行中的对局：{observed_level}，难度{tier}，"
+                    f"进度{room[0]}/{room[1]}；从当前房间继续。"
+                )
+                self._info("旅馆中途继续", message)
+                self._log(message)
             if self.expected_tier is None:
                 return HotelAction(
                     "stop",

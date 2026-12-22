@@ -344,6 +344,14 @@ class TestHotelVision(unittest.TestCase):
         self.assertTrue(vision.room_prompt(view, (1, 3)))
         view.texts[vision.ROOM_PROMPT] = "选择一扇门进入下一房间 商店"
         self.assertTrue(vision.room_prompt(view, (1, 3)))
+        # Real failure frame (2026-12-22 10:28): the supply-shop label was
+        # merged into the prompt and replaced its first half.
+        view.texts[vision.ROOM_PROMPT] = "选锋商店扇门进入下一房间"
+        self.assertTrue(vision.room_prompt(view, (3, 12)))
+        view.texts[vision.ROOM_PROMPT] = "选锋商店进入下一房间"
+        self.assertTrue(vision.room_prompt(view, (3, 12)))
+        view.texts[vision.ROOM_PROMPT] = "选择商店"
+        self.assertFalse(vision.room_prompt(view, (3, 12)))
 
     def test_registration_selects_lowest_and_confirms_when_ready(self):
         view = registration_view(selected="II")
@@ -556,6 +564,16 @@ class TestHotelVision(unittest.TestCase):
     def test_room_evidence_reads_other_level_hud(self):
         view = room_view(2, 5, "II", level=vision.HOTEL_LEVELS[1])
         self.assertEqual(vision.room_evidence(view), ((2, 5), "II"))
+        self.assertEqual(vision.room_level(view), vision.HOTEL_LEVELS[1])
+        for level in vision.HOTEL_LEVELS:
+            self.assertEqual(
+                vision.room_level(room_view(1, 12, "III", level=level)),
+                level,
+            )
+        missing = room_view(1, 12, "I")
+        missing.wordmap[vision.ROOM_HUD] = ("进度", "1/12", "难度I")
+        missing.texts.pop(vision.ROOM_HUD_LINE, None)
+        self.assertIsNone(vision.room_level(missing))
 
     def test_entry_actions(self):
         interaction = StubView(texts={
@@ -1322,6 +1340,63 @@ class TestHotelEngine(unittest.TestCase):
         engine = HotelEngine(
             session, mode="lowest",
             reader=lambda frame: room_view(1, 3, "II", doors=(vision.DOOR_AIM_X,)),
+        )
+        result = engine.run()
+        self.assertIn("与目标难度 I 不符", result.message)
+        self.assertEqual(session.actions, [])
+
+    def test_resume_current_run_adopts_hud_and_keeps_scanning_after_merged_prompt(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if any(action[0] == "turn" for action in session.actions):
+                return StubView(texts={vision.ROOM_TITLE: "纪念品选择"})
+            view = room_view(3, 12, "III", doors=())
+            view.texts[vision.ROOM_PROMPT] = "选锋商店扇门进入下一房间"
+            return view
+
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=reader, hit_factory=lambda f: None, resume=True,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("纪念品选择", result.message)
+        self.assertEqual(
+            [action for action in session.actions if action[0] == "turn"],
+            [("turn", "right")],
+        )
+        self.assertTrue(engine.resumed)
+        self.assertEqual(engine.expected_tier, "III")
+        self.assertEqual(engine.level, vision.LAYER)
+        self.assertEqual(engine.last_progress, (3, 12))
+
+    def test_resume_waits_for_clear_hud_then_stops_without_guessing(self):
+        session = FakeSession()
+        view = room_view(1, 12, "I")
+        view.wordmap[vision.ROOM_HUD] = (
+            "进度", "1/12", vision.LAYER + "难度",
+        )
+        view.texts.pop(vision.ROOM_HUD_LINE, None)
+        engine = HotelEngine(
+            session, mode="lowest", reader=lambda frame: view,
+            hit_factory=lambda f: None, resume=True,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("未能从左上角确认关卡与难度", result.message)
+        self.assertFalse(engine.resumed)
+        self.assertEqual(session.actions, [])
+        self.assertGreaterEqual(session.time, hotel_engine.RESUME_OCR_TIMEOUT_SECONDS)
+
+    def test_resume_disabled_keeps_old_in_room_stop(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=lambda frame: room_view(1, 3, "III", doors=(vision.DOOR_AIM_X,)),
+            resume=False,
         )
         result = engine.run()
         self.assertIn("与目标难度 I 不符", result.message)
@@ -2546,6 +2621,7 @@ class TestAutoHotelTask(unittest.TestCase):
             "Tier Offset": 1,
             "Level": "Current Level",
             "Team": "First Available",
+            "Resume Current Run": True,
         })
         self.assertEqual(
             task.config_type["Difficulty"]["options"],
@@ -2597,6 +2673,10 @@ class TestAutoHotelTask(unittest.TestCase):
             self.assertIsNotNone(task.validate_config("Level", value))
         for value in ("Recommended 0", "Recommended 4", 0, None):
             self.assertIsNotNone(task.validate_config("Team", value))
+        for value in (True, False):
+            self.assertIsNone(task.validate_config("Resume Current Run", value))
+        for value in ("True", 1, 0, None):
+            self.assertIsNotNone(task.validate_config("Resume Current Run", value))
 
     def test_run_maps_difficulty_and_reports_stopped_result(self):
         from src.activity_nav import make_hit
@@ -2613,7 +2693,7 @@ class TestAutoHotelTask(unittest.TestCase):
         session_cls.assert_called_once_with(task)
         engine_cls.assert_called_once_with(
             session_cls.return_value, mode="highest_minus_1", offset=2,
-            level="", team=0, hit_factory=make_hit,
+            level="", team=0, hit_factory=make_hit, resume=True,
         )
         session_cls.return_value.close.assert_called_once()
         task.info_set.assert_called_once_with("Task Result", "已到战斗入口，已停止。")
@@ -2642,7 +2722,7 @@ class TestAutoHotelTask(unittest.TestCase):
             self.assertFalse(task.run())
         engine_cls.assert_called_once_with(
             session_cls.return_value, mode="III", offset=1,
-            level=HOTEL_LEVELS[1], team=2, hit_factory=make_hit,
+            level=HOTEL_LEVELS[1], team=2, hit_factory=make_hit, resume=True,
         )
 
     def test_invalid_level_or_team_stops_before_constructing_session(self):

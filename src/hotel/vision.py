@@ -744,10 +744,48 @@ def room_prompt(view: FrameView, progress: tuple[int, int] | None) -> bool:
         return False
     text = _clean(view.text(ROOM_PROMPT, scale=view.text_scale))
     # Nearby shop signs can be merged into this OCR line while the camera
-    # turns.  Keep the distinctive phrase instead of requiring the whole line
+    # turns.  Keep the distinctive suffix instead of requiring the whole line
     # to equal the exact prompt; one-character OCR slips such as 房闸 must not
-    # turn a cleared room into an unknown frame either.
-    return "选择一扇门进入下一房" in text
+    # turn a cleared room into an unknown frame either.  A shop label can also
+    # overwrite the first half of the prompt (for example
+    # "选锋商店扇门进入下一房间"), so accept the intact "进入下一房" suffix
+    # together with door-choice evidence.
+    if "选择一扇门进入下一房" in text:
+        return True
+    return "进入下一房" in text and any(
+        marker in text for marker in ("门", "选择", "商店")
+    )
+
+
+def room_level(view: FrameView) -> str | None:
+    """Read the hotel level name from the in-room HUD.
+
+    The level name sits next to the tiny difficulty suffix.  OCR may return
+    the whole HUD as one word or split it across words, so collect samples
+    from the same crops used for the room evidence and only accept a name
+    that is either unique or wins a multi-sample vote.
+    """
+    votes: dict[str, int] = {}
+
+    def add(text: str):
+        for name in HOTEL_LEVELS:
+            if name in text:
+                votes[name] = votes.get(name, 0) + 1
+
+    add("".join(view.words(ROOM_HUD, scale=view.text_scale)))
+    add("".join(view.words(ROOM_HUD, scale=2)))
+    add(view.text(ROOM_HUD_LINE, scale=view.text_scale))
+    add(view.text(ROOM_HUD_TIGHT, scale=view.text_scale))
+    if not votes:
+        return None
+    ranked = sorted(votes.items(), key=lambda item: item[1], reverse=True)
+    if len(ranked) == 1:
+        return ranked[0][0]
+    best, count = ranked[0]
+    second = ranked[1][1]
+    if count >= 2 and count > second:
+        return best
+    return None
 
 
 def door_direction(x: int) -> tuple[str, str]:
