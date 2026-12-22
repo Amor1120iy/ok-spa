@@ -124,7 +124,6 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
         message = "Coffee Workshop run finished."
         if budget.limit:
             message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
-        self.record_settled(budget.confirmed, "activity_reward")
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(self, "task_outcome", outcome="finished", result=True, mode=mode)

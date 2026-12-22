@@ -132,7 +132,6 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
             message = f"Card Game run finished ({status})."
         if budget.limit:
             message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
-        self.record_settled(budget.confirmed, "activity_reward")
         self.info_set("Task Result", message)
         self.log_info(message, notify=True)
         record_diagnostic(
