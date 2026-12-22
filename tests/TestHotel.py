@@ -2110,15 +2110,118 @@ class TestHotelEngine(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("接近战斗门后仍未出现开战提示", result.message)
         # The door label is gone, but the player is already approaching the
-        # chosen door: keep walking until the bounded approach timeout rather
-        # than turning away to search for an hourglass prompt.
+        # chosen door: only walk blind for a few holds, then reverse with S
+        # until the bounded approach timeout rather than turning away.
         self.assertGreaterEqual(result.actions, 2)
         self.assertEqual(session.saved, ["stop"])
         self.assertEqual([a for a in session.actions if a[0] == "turn"], [])
         self.assertEqual(
-            session.actions.count(("down", "w")), result.actions,
+            session.actions.count(("down", "w"))
+            + session.actions.count(("down", "s")),
+            result.actions,
         )
+        self.assertEqual(
+            session.actions.count(("down", "w")),
+            1 + hotel_engine.APPROACH_BLIND_WALK_LIMIT,
+        )
+        self.assertGreaterEqual(session.actions.count(("down", "s")), 1)
+        self.assertEqual(
+            session.actions.count(("down", "s")),
+            session.actions.count(("up", "s")),
+        )
+        first_back = next(
+            i for i, a in enumerate(session.actions)
+            if a == ("down", "s")
+        )
+        last_forward = max(
+            i for i, a in enumerate(session.actions)
+            if a == ("up", "w")
+        )
+        self.assertLess(last_forward, first_back)
         self.assertNotIn(("press", "f"), session.actions)
+
+    def test_approach_blind_walks_are_limited_then_s_finds_the_door_again(self):
+        session = FakeSession()
+        limit = hotel_engine.APPROACH_BLIND_WALK_LIMIT
+        back_started_at = {}
+
+        def reader(frame):
+            w_downs = sum(1 for a in session.actions if a == ("down", "w"))
+            s_downs = sum(1 for a in session.actions if a == ("down", "s"))
+            s_ups = sum(1 for a in session.actions if a == ("up", "s"))
+            if w_downs == 0:
+                return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+            if s_downs == 0:
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            if s_downs > s_ups:
+                back_started_at.setdefault("time", session.time)
+                if session.time - back_started_at["time"] >= 0.4:
+                    return room_view(
+                        1, 3, "I", doors=(vision.DOOR_AIM_X,),
+                    )
+                return room_view(1, 3, "I", doors=(), prompt=False)
+            if w_downs >= limit + 2:
+                return room_view(
+                    1, 3, "I", doors=(), prompt=False, start=True,
+                )
+            return room_view(1, 3, "I", doors=(vision.DOOR_AIM_X,))
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        # First walk follows the visible icon.  Four more blind holds are
+        # allowed, then S brings the icon back and one final W reaches the
+        # start prompt.
+        self.assertEqual(
+            [a[1] for a in session.actions if a[0] == "down"],
+            ["w"] * (limit + 1) + ["s", "w"],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_approaching_visible_icon_resets_backing_and_blind_walk_budget(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session, mode="III",
+            reader=lambda frame: room_view(
+                1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X,),
+            ),
+            hit_factory=lambda f: None,
+            clock=lambda: 10.0,
+        )
+        engine.register_sent = True
+        engine.last_progress = (1, 3)
+        engine.rooms = [(1, 3)]
+        engine._approach_started_at = 5.0
+        engine._approach_room = (1, 3)
+        engine._approach_blind_walks = hotel_engine.APPROACH_BLIND_WALK_LIMIT
+        engine._approach_backing = True
+        view = room_view(
+            1, 3, "III", prompt=False, doors=(vision.DOOR_AIM_X,),
+        )
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(
+            (action.kind, action.label, action.key),
+            ("walk", "继续靠近战斗门", "w"),
+        )
+        self.assertEqual(engine._approach_blind_walks, 0)
+        self.assertFalse(engine._approach_backing)
 
     def test_approaching_without_hint_keeps_walking_when_door_disappears(self):
         session = FakeSession()
