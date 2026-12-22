@@ -55,8 +55,11 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             "with 城中大事 visible, choose the requested difficulty, register, find "
             "battle doors, walk through rooms, fight simplified battles, confirm "
             "the middle post-battle card, decline the stamina-for-reward offer, close "
-            "reward popups, and exit from the settlement summary. Stops and saves "
-            "a screenshot on unclear difficulty or progress, untrusted pages, "
+            "reward popups, and exit from the settlement summary. When Resume "
+            "Current Run is enabled, starting inside a room or fight reads the "
+            "current level, difficulty and progress from the top-left HUD and "
+            "continues that run instead of registering again. Stops and saves a "
+            "screenshot on unclear difficulty or progress, untrusted pages, "
             "combat failure, lost focus, or timeout. It never buys items or "
             "stamina, never chooses paid rewards, and never retries a failed battle."
         )
@@ -65,6 +68,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             "Tier Offset": 1,
             "Level": "Current Level",
             "Team": "First Available",
+            "Resume Current Run": True,
         })
         self.config_description.update({
             "Difficulty": (
@@ -88,6 +92,13 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
                 "applies the first enabled suggestion; Recommended 1-3 choose the "
                 "Nth enabled row; Manual stops and asks you to set the party yourself. "
                 "Existing party members are never replaced."
+            ),
+            "Resume Current Run": (
+                "When enabled and the task starts inside an active room or battle, "
+                "read the current level, difficulty and room progress from the "
+                "top-left HUD and continue that run. The observed level and "
+                "difficulty take priority over the Level and Difficulty settings "
+                "for that in-progress run; new runs still use those settings."
             ),
         })
         self.config_type.update({
@@ -124,6 +135,9 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
                     "Team must be First Available, Recommended 1, "
                     "Recommended 2, Recommended 3, or Manual."
                 )
+        elif key == "Resume Current Run":
+            if not isinstance(value, bool):
+                return "Resume Current Run must be true or false."
         return None
 
     def run(self):
@@ -131,12 +145,14 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
         offset = self.config.get("Tier Offset", 1)
         level_choice = self.config.get("Level", "Current Level")
         team_choice = self.config.get("Team", "First Available")
+        resume = self.config.get("Resume Current Run", True)
         error = None
         for key, value in (
             ("Difficulty", difficulty),
             ("Tier Offset", offset),
             ("Level", level_choice),
             ("Team", team_choice),
+            ("Resume Current Run", resume),
         ):
             error = self.validate_config(key, value)
             if error is not None:
@@ -154,7 +170,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
         try:
             result = HotelEngine(
                 session, mode=mode, offset=offset, level=level, team=team,
-                hit_factory=make_hit,
+                hit_factory=make_hit, resume=resume,
             ).run()
         except Exception as exc:
             if is_task_cancel(exc):
@@ -169,6 +185,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="unexpected_error", result=False,
                 mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
                 error_type=type(exc).__name__, error=str(exc),
             )
             self.capture_failure(
@@ -186,6 +203,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="finished", result=True,
                 mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
                 rooms=list(result.rooms), actions=result.actions,
             )
         else:
@@ -193,6 +211,7 @@ class AutoHotelTask(ForegroundGuard, MyBaseTask):
             record_diagnostic(
                 self, "task_outcome", outcome="stopped", result=False,
                 mode=mode, offset=offset, level=level, team=team,
+                resume=resume,
                 rooms=list(result.rooms), actions=result.actions,
             )
             self.capture_failure(message, code="hotel_stopped")
