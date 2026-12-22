@@ -1934,19 +1934,58 @@ class TestHotelEngine(unittest.TestCase):
         )
         combat.run.assert_called_once()
 
-    def test_card_select_without_gold_button_stops_after_single_attempt(self):
+    def test_card_select_retries_number_key_until_gold(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms:
+                return home_view()
+            return card_view("催化剂选择", selected=selects >= 3)
+
+        engine = HotelEngine(
+            session, mode="lowest",
+            reader=reader,
+        )
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertGreater(session.time, 3.0)
+        self.assertEqual(_clicks(session), [])
+        self.assertEqual(session.actions.count(("press", "2")), 3)
+        self.assertEqual(session.actions.count(("press", "f")), 1)
+
+    def test_consecutive_same_title_cards_use_fresh_selection_state(self):
+        session = FakeSession()
+
+        def reader(frame):
+            selects = sum(1 for a in session.actions if a == ("press", "2"))
+            confirms = sum(1 for a in session.actions if a == ("press", "f"))
+            if confirms == 0:
+                return card_view("礼宾卡选择", selected=selects >= 1)
+            if confirms == 1:
+                return card_view("礼宾卡选择", selected=selects >= 2)
+            return home_view()
+
+        engine = HotelEngine(session, mode="lowest", reader=reader)
+        engine._exit_clicked_at = 0.0
+        result = engine.run()
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(session.actions.count(("press", "2")), 2)
+        self.assertEqual(session.actions.count(("press", "f")), 2)
+
+    def test_card_selection_is_handled_before_registration_or_first_room(self):
         session = FakeSession()
         engine = HotelEngine(
             session, mode="lowest",
-            reader=lambda frame: card_view("催化剂选择", selected=False),
+            reader=lambda frame: card_view("礼宾卡选择", selected=False),
+            hit_factory=lambda f: None,
         )
-        result = engine.run()
-        self.assertFalse(result.ok)
-        self.assertIn("确认按钮未点亮", result.message)
-        self.assertEqual(_clicks(session), [])
-        self.assertEqual(
-            [a for a in session.actions if a[0] == "press"], [("press", "2")],
-        )
+        view = card_view("礼宾卡选择", selected=False)
+        action = engine._next_action(view, view.frame)
+        self.assertIsNotNone(action)
+        self.assertEqual((action.kind, action.key), ("press", "2"))
 
     def test_card_confirm_does_not_repeat_while_page_persists(self):
         session = FakeSession()

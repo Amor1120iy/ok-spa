@@ -1,8 +1,9 @@
 """Bounded free-flow driver for the Hilbert Hotel activity.
 
 The driver enters, registers, walks through battle doors, fights simplified
-combat, confirms the middle post-battle card, declines the stamina offer,
-closes the obtained-reward popup and exits through the settlement summary.
+combat, handles every recognised card-selection page (including talent-triggered
+picks before the first room), declines the stamina offer, closes the
+obtained-reward popup and exits through the settlement summary.
 Anything that is not positively recognised stops with a screenshot.  Clicks,
 key presses and walks are confirmed on two consecutive fresh frames, while a
 reversible camera turn acts on one recognised frame and uses a proportional
@@ -41,7 +42,8 @@ UNKNOWN_FRAME_LIMIT = 40
 UNSTABLE_FRAME_LIMIT = 20
 MAX_ACTIONS = 240
 SEEK_TURN = "right"
-CARD_SELECT_TIMEOUT_SECONDS = 3.0
+CARD_SELECT_RETRY_SECONDS = 1.0
+CARD_SELECT_TIMEOUT_SECONDS = 30.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
 RETRY_SECONDS = 2.5
 REGISTER_RETRY_SECONDS = 3.0
@@ -140,6 +142,7 @@ class HotelEngine:
         self._known_wait = False
         self._card_page = None
         self._card_select_at = None
+        self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
         self._settlement_pressed_at = None
@@ -247,6 +250,8 @@ class HotelEngine:
             if self._pending_card_title is not None:
                 # Kept for a stray click action; card selection normally arrives
                 # as a press of the number key below.
+                if self._card_select_started_at is None:
+                    self._card_select_started_at = now
                 self._card_select_at = now
             elif action.label == "打开推荐搭档":
                 self._team_tab_at = now
@@ -274,6 +279,8 @@ class HotelEngine:
                 if action.key == "f":
                     self._card_confirm_at = now
                 else:
+                    if self._card_select_started_at is None:
+                        self._card_select_started_at = now
                     self._card_select_at = now
             elif action.label == "领取本局结算奖励":
                 self._settlement_pressed_at = now
@@ -417,6 +424,7 @@ class HotelEngine:
     def _reset_card(self):
         self._card_page = None
         self._card_select_at = None
+        self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
 
@@ -430,15 +438,26 @@ class HotelEngine:
         if title != self._card_page:
             self._card_page = title
             self._card_select_at = None
+            self._card_select_started_at = None
             self._card_confirm_at = None
         if action.key != "f":
-            if self._card_select_at is not None:
-                if now - self._card_select_at >= CARD_SELECT_TIMEOUT_SECONDS:
+            if self._card_confirm_at is not None:
+                # Confirming a card can reveal another card with the same title
+                # (for example a talent that grants several picks).  The new
+                # page starts unlit again, so it needs its own selection
+                # timers instead of inheriting the previous card's deadlines.
+                self._card_confirm_at = None
+                self._card_select_at = None
+                self._card_select_started_at = None
+            if self._card_select_started_at is not None:
+                if now - self._card_select_started_at >= CARD_SELECT_TIMEOUT_SECONDS:
                     return HotelAction(
                         "stop", f"{title}：按数字键选卡后确认按钮未点亮，已停止。",
                     )
-                self._known_wait = True
-                return None
+                if (self._card_select_at is not None
+                        and now - self._card_select_at < CARD_SELECT_RETRY_SECONDS):
+                    self._known_wait = True
+                    return None
             self._pending_card_title = title
             return action
         if self._card_confirm_at is not None:
@@ -490,6 +509,14 @@ class HotelEngine:
         self._known_wait = False
         self._pending_card_title = None
         now = self.clock()
+
+        # Card selection is a standalone page, not a post-battle phase.  A
+        # talent can open it before registration or the first room, and a
+        # single reward can show several cards in a row; always handle it
+        # before room/registration/battle logic.
+        card = self._card_step(view, now)
+        if card is not None:
+            return card
 
         shop = vision.shop_exit_action(view)
         if shop is not None:
@@ -556,10 +583,6 @@ class HotelEngine:
                 return settlement
             self._known_wait = True
             return None
-
-        card = self._card_step(view, now)
-        if card is not None:
-            return card
 
         # A later room can begin its encounter without the original
         # "与目标交互后开启战斗" hint (the HUD prompt is shorter) and, if that

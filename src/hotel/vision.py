@@ -824,7 +824,7 @@ def battle_result(view: FrameView) -> str | None:
 
 
 def card_confirm_active(frame) -> bool:
-    """Whether the post-battle confirm button is gold (a card was selected).
+    """Whether the card confirm button is gold (a card was selected).
 
     The grey confirm button has a dark red channel; selecting a card turns the
     whole button gold.  OCR often misses the small ``F`` keycap, so the button
