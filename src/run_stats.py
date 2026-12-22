@@ -66,7 +66,11 @@ def stats_dir(directory=None) -> Path:
 
 
 def _iso(ts: float) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts))
+    """Format one timestamp with the local UTC offset so CSV rows stay readable."""
+
+    local = time.localtime(ts)
+    offset = time.strftime("%z", local) or "+0000"
+    return f"{time.strftime('%Y-%m-%dT%H:%M:%S', local)}{offset[:3]}:{offset[3:]}"
 
 
 def _clean_name(value, limit: int = 96) -> str:
@@ -199,14 +203,25 @@ class RunStatsStore:
         self.directory = stats_dir(directory)
         self.path = self.directory / filename
         self.max_records = max(1, int(max_records))
+        self.read_blocked = False
 
     def _empty(self) -> dict:
         return {"version": STATS_VERSION, "runs": []}
 
     def read(self) -> dict:
+        # ``utf-8-sig`` accepts a BOM that the editor may have added while a
+        # genuinely undecodable file is quarantined instead of overwritten.
+        self.read_blocked = False
         try:
-            text = self.path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            text = self.path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            return self._empty()
+        except UnicodeDecodeError:
+            self._quarantine()
+            return self._empty()
+        except OSError:
+            # An unreadable file must not be replaced by a write later on.
+            self.read_blocked = True
             return self._empty()
         try:
             payload = json.loads(text)
@@ -237,6 +252,8 @@ class RunStatsStore:
             return False
         try:
             runs = self.read()["runs"]
+            if self.read_blocked:
+                return False
             runs.append(record)
             if len(runs) > self.max_records:
                 runs = runs[-self.max_records:]
@@ -335,6 +352,15 @@ def _cell(value) -> str:
     return str(value)
 
 
+def _csv_cell(value) -> str:
+    """Keep spreadsheets from evaluating a cell that starts like a formula."""
+
+    text = _cell(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
 def csv_text(records) -> str:
     """Return the export as CSV text; it carries no account, uid or file paths."""
 
@@ -345,18 +371,18 @@ def csv_text(records) -> str:
         if not isinstance(record, dict):
             continue
         writer.writerow([
-            _cell(record.get("run_id")),
-            _cell(record.get("task")),
-            _cell(record.get("scope")),
-            _cell(record.get("mode")),
-            _cell(record.get("result")),
-            _cell(record.get("started_at")),
-            _cell(record.get("ended_at")),
-            _cell(record.get("duration_s")),
-            _cell(record.get("settled")),
-            _cell(record.get("consumption")),
-            _cell(record.get("income")),
-            _cell(record.get("unknown")),
+            _csv_cell(record.get("run_id")),
+            _csv_cell(record.get("task")),
+            _csv_cell(record.get("scope")),
+            _csv_cell(record.get("mode")),
+            _csv_cell(record.get("result")),
+            _csv_cell(record.get("started_at")),
+            _csv_cell(record.get("ended_at")),
+            _csv_cell(record.get("duration_s")),
+            _csv_cell(record.get("settled")),
+            _csv_cell(record.get("consumption")),
+            _csv_cell(record.get("income")),
+            _csv_cell(record.get("unknown")),
         ])
     return buffer.getvalue()
 
@@ -367,7 +393,7 @@ def export_csv(records, path) -> Path | None:
     try:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(csv_text(records), encoding="utf-8", newline="")
+        target.write_text(csv_text(records), encoding="utf-8-sig", newline="")
         return target
     except (OSError, UnicodeEncodeError, TypeError, ValueError):
         return None
@@ -425,6 +451,12 @@ def _wrap_run(original):
     @functools.wraps(original)
     def wrapped(self, *args, **kwargs):
         if isinstance(self, TriggerTask):
+            return original(self, *args, **kwargs)
+        # ``AutoDailyTask.run`` calls ``super().run()`` on ``AutoEstateTask``,
+        # which the mixin wraps as well.  An already active record means this
+        # run belongs to the outer one: pass through instead of writing a
+        # second row (and clearing the outer record on the way out).
+        if getattr(self, "run_stats", None) is not None:
             return original(self, *args, **kwargs)
         record = _begin(self)
         try:

@@ -129,6 +129,9 @@ class AutoTrainingTask(AutoDailyTask):
         confirmed = getattr(report, "confirmed_runs", None)
         if isinstance(confirmed, int) and confirmed > 0:
             self.record_settled(confirmed, "training_reward")
+        points = getattr(report, "confirmed_points", None)
+        if isinstance(points, int) and points > 0:
+            self.record_consumption("energy", points)
         finished_at = datetime.now().astimezone()
         payload = build_report(
             run_id=uuid.uuid4().hex[:8], started_at=started_at, finished_at=finished_at,

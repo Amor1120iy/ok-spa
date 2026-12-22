@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -194,6 +195,32 @@ class _DemoTask(run_stats.RunStatsMixin):
         return True
 
 
+class _EstateBase(run_stats.RunStatsMixin):
+    """Stand-in for ``AutoEstateTask``: records income of its own step."""
+
+    name = "Estate Step"
+
+    def __init__(self, store):
+        self.run_stats_store = store
+
+    def run_scope(self):
+        return "estate/scope"
+
+    def run(self):
+        self.record_income("estate", 3)
+        return True
+
+
+class _DailyChild(_EstateBase):
+    """Stand-in for ``AutoDailyTask``: calls ``super().run()`` on purpose."""
+
+    name = "Daily Plan"
+
+    def run(self):
+        self.record_settled(1, "training_reward")
+        return super().run()
+
+
 class _TriggerBase:
     """Stand-in for ok's TriggerTask so isinstance() can be exercised."""
 
@@ -260,6 +287,75 @@ class MixinTest(unittest.TestCase):
         self.assertEqual(rows[0][6], UNKNOWN)
         self.assertIn("stamina: —", rows[0][8])
         self.assertEqual(rows[0][10], "consumption.stamina")
+
+    def test_nested_super_run_writes_exactly_one_row(self):
+        task = _DailyChild(self.store)
+        self.assertTrue(task.run())
+        records = self.store.records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["task"], "Daily Plan")
+        # The outer record keeps the settlement and the inner income.
+        self.assertEqual(records[0]["settled"], 1)
+        self.assertEqual(records[0]["income"], {"estate": 3.0})
+        self.assertEqual(records[0]["result"], "completed")
+        self.assertIsNone(task.run_stats)
+
+    def test_undecodable_file_is_quarantined_before_any_write(self):
+        path = Path(self._temp.name) / "runs.json"
+        raw = "坏".encode("gbk")
+        path.write_bytes(raw)
+        store = run_stats.RunStatsStore(Path(self._temp.name))
+        self.assertEqual(store.records(), [])
+        corrupt = list(Path(self._temp.name).glob("runs.corrupt-*.json"))
+        self.assertEqual(len(corrupt), 1)
+        # The original bytes survive in the quarantine copy, never overwritten.
+        self.assertEqual(corrupt[0].read_bytes(), raw)
+        self.assertTrue(store.append({"task": "T"}))
+        self.assertEqual([row["task"] for row in store.records()], ["T"])
+
+    def test_bom_file_is_read_not_quarantined(self):
+        path = Path(self._temp.name) / "runs.json"
+        path.write_text(json.dumps({"version": 1, "runs": [{"task": "T"}]}), encoding="utf-8-sig")
+        self.assertEqual(len(run_stats.RunStatsStore(Path(self._temp.name)).records()), 1)
+        self.assertEqual(list(Path(self._temp.name).glob("runs.corrupt-*.json")), [])
+
+    def test_csv_escapes_formula_cells_and_keeps_a_bom(self):
+        text = run_stats.csv_text([{"task": "=cmd|' /C calc'!A0", "scope": "+1",
+                                    "result": "completed"}])
+        rows = list(csv.reader(io.StringIO(text)))
+        self.assertEqual(rows[1][1], "'=cmd|' /C calc'!A0")
+        self.assertEqual(rows[1][2], "'+1")
+        target = run_stats.export_csv([{"task": "T"}], Path(self._temp.name) / "x.csv")
+        self.assertTrue(target.read_bytes().startswith(b"\xef\xbb\xbf"))
+
+    def test_page_rows_show_unknown_when_nothing_was_recorded(self):
+        rows = display_rows([{"task": "T", "scope": "", "result": "completed",
+                              "duration_s": 1.0, "settled": 0, "consumption": {},
+                              "income": {}, "unknown": []}])
+        self.assertEqual(rows[0][8], UNKNOWN)
+        self.assertEqual(rows[0][9], UNKNOWN)
+
+    def test_claim_task_records_confirmed_claims_before_a_failure(self):
+        from src.tasks import AutoCoffeeTask as module
+
+        task = module.AutoCoffeeTask(mock.Mock(), None)
+        task.config = {**task.default_config, "Reward Claim Limit": 2}
+        task.run_stats_store = self.store
+        task.info_set = mock.Mock()
+        task.log_warning = mock.Mock()
+        task.capture_failure = mock.Mock()
+        task.log_info = mock.Mock()
+        with mock.patch.object(module, "record_diagnostic"), \
+                mock.patch.object(module, "ClaimBudget") as budget, \
+                mock.patch.object(module, "ensure_ready",
+                                  side_effect=module.NavigationError("nope")):
+            budget.return_value.confirmed = 2
+            budget.return_value.limit = 2
+            budget.return_value.with_pending.side_effect = lambda message: message
+            self.assertFalse(task.run())
+        record = self.store.records()[0]
+        self.assertEqual(record["result"], "failed")
+        self.assertEqual(record["settled"], 2)
 
 
 class TaskIntegrationTest(unittest.TestCase):

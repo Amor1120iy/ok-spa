@@ -120,6 +120,12 @@ class AutoCardGameTask(ForegroundGuard, MyBaseTask):
                 message, code="unexpected_error", error=f"{type(exc).__name__}: {exc}"
             )
             return False
+        finally:
+            # Claims confirmed before a failure or a stop still count, so the
+            # statistics row keeps what the run really spent.
+            if budget is not None:
+                self.record_settled(budget.confirmed, "activity_reward")
+                self.record_consumption("travel_pass", 5 * budget.confirmed)
         if status == "all_cleared":
             message = "Card Game campaign finished: all characters are cleared."
         else:

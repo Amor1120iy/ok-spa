@@ -118,6 +118,9 @@ class AutoCoffeeTask(ForegroundGuard, MyBaseTask):
             close_session = getattr(session, "close", None)
             if callable(close_session):
                 close_session()
+            # Claims confirmed before a failure or a stop still count.
+            if budget is not None:
+                self.record_settled(budget.confirmed, "activity_reward")
         message = "Coffee Workshop run finished."
         if budget.limit:
             message += f"  Verified claims: {budget.confirmed}/{budget.limit}."
