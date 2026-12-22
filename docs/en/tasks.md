@@ -22,6 +22,10 @@ One-time tasks never start just because the app is open. Daily steps are started
 | [Auto Redeem Codes](redeem.md) | Any game screen; start it manually | Presses Esc back to a recognized screen, then follows Settings > Account and clicks 前往 (Go) on the Redemption Code row. Enters and submits each active online code, four built-in codes, and any custom codes, verifying the field text before confirming. See [Auto Redeem Codes details](redeem.md) |
 Coffee and Redvine each have a `Reward Claim Limit` of zero by default. Redvine also requires `Claim Rewards`.
 
+**Daily Assistance** is experimental and off by default. Open the monthly card or estate dispatch page manually, or start the activity check from the world.
+
+Choose one action per run. Monthly claims require an explicit free or daily button. Dispatch requires capacity and a quick or free action. Ambiguous text, purchase prompts or missing receipts stop the run for manual review. Activity checks collect available roam rewards without farming points. Only simulated inputs have been tested.
+
 
 ## Combat Assistance {#combat-assistance}
 
