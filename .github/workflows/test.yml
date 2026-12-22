@@ -15,20 +15,11 @@ on:
       - "pyproject.toml"
       - "run_tests.py"
       - "main.py"
+  # No `paths` filter here on purpose: the repository rule set requires the
+  # `test` status check on every pull request, and a path-filtered workflow
+  # never runs on PRs that only touch unmatched files, leaving `test` stuck
+  # at "Expected" and the PR unmergeable. `push` keeps its filter above.
   pull_request:
-    paths:
-      - ".github/workflows/test.yml"
-      - "src/**"
-      - "tests/**"
-      - "tools/**"
-      - "assets/**"
-      - "i18n/**"
-      - "docs/**"
-      - "mkdocs.yml"
-      - "requirements*.txt"
-      - "pyproject.toml"
-      - "run_tests.py"
-      - "main.py"
   workflow_dispatch:
 
 permissions:
