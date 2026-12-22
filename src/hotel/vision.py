@@ -582,7 +582,12 @@ def _door_groups(
             if not _door_label_allows(x, y, search_words):
                 continue
             battle.append((x, y))
-    battle.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
+    # Several battle doors can be visible at once (for example a normal and a
+    # hard battle side by side).  Always take the leftmost one instead of
+    # re-ranking by distance on every frame; as the camera turns, the nearest
+    # door can change and make the player alternate left and right without
+    # entering either doorway.
+    battle.sort(key=lambda point: (point[0], point[1]))
     supply.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
     return battle, supply, labeled
 
@@ -590,7 +595,7 @@ def _door_groups(
 def door_choices(
     view: FrameView,
 ) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
-    """Return the nearest battle and supply targets separately.
+    """Return the leftmost battle and nearest supply targets separately.
 
     The engine uses the supply target to decide whether to scan the room
     before taking the shop fallback.  Battle doors always take precedence.
@@ -625,19 +630,19 @@ def _door_targets(
     """Find a battle door, optionally falling back to a supply shop."""
     battle, supply, _labeled = _door_groups(view)
     found = battle if battle else (supply if allow_supply else [])
-    found.sort(key=lambda point: (abs(point[0] - DOOR_AIM_X), point[0]))
-    return found
+    return list(found)
 
 
 def door_target(
     view: FrameView, *, allow_supply: bool = True,
 ) -> tuple[int, int] | None:
-    """Return the nearest recognized battle door centre, or ``None``.
+    """Return the leftmost recognized battle door centre, or ``None``.
 
-    When several battle doors are visible the closest one to the aim point is
-    chosen; an equal-distance tie deterministically prefers the leftmost door.
-    If no battle door is visible, the nearest clearly labelled supply shop is
-    used as a fallback so a room cannot dead-end on a missing battle label.
+    When several battle doors are visible the leftmost one is chosen
+    deterministically, so camera movement cannot change the target between
+    frames.  If no battle door is visible, the nearest clearly labelled supply
+    shop is used as a fallback so a room cannot dead-end on a missing battle
+    label.
     Callers that are already walking through a chosen battle doorway pass
     ``allow_supply=False`` so a nearby shop sign cannot pull the walk back.
     """
@@ -698,7 +703,10 @@ def _choose_tier(
 
 
 def room_evidence(
-    view: FrameView, expected: str | None = None,
+    view: FrameView,
+    expected: str | None = None,
+    *,
+    include_tier: bool = True,
 ) -> tuple[tuple[int, int] | None, str | None]:
     """Read ``(current/total, difficulty)`` from the in-room HUD.
 
@@ -712,6 +720,11 @@ def room_evidence(
     progress = parse_progress(words)
     if progress is None:
         return None, None
+    if not include_tier:
+        # Once the difficulty for this run is known, callers only need the
+        # room counter.  Skipping the tiny tier OCR avoids false mismatches
+        # when a door label or camera turn obscures the HUD.
+        return progress, None
 
     votes: dict[str, int] = {}
     non_hud: set[str] = set()

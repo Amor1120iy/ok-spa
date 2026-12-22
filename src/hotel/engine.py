@@ -196,6 +196,12 @@ class HotelEngine:
         self._tier_mismatch = None
         self._tier_mismatch_frames = 0
         self._tier_mismatch_room = None
+        # Once the difficulty has been chosen at registration or confirmed
+        # from the in-room HUD at takeover, later room frames must not keep
+        # OCRing the tiny tier glyph.  It is frequently covered by a door
+        # label or misread while the camera turns, and is no longer needed to
+        # play the run.
+        self._tier_verified = False
         self._door_x = None
         self._door_seen_at = None
         self._approach_started_at = None
@@ -378,7 +384,7 @@ class HotelEngine:
                 if stop:
                     self._walk_stop_frame = frame
                     return ("stop", stop)
-                room, _tier = room_evidence(view, expected=self.expected_tier)
+                room, _tier = room_evidence(view, include_tier=False)
                 if room is None:
                     return ("lost", None)
                 if self.last_progress and room != self.last_progress:
@@ -394,7 +400,9 @@ class HotelEngine:
                     # the next action can pick a door without overshooting.
                     if room_prompt(view, room):
                         return ("lost", None)
-                elif not final:
+                elif not final and (
+                    self._approach_started_at is None or self._approach_supply
+                ):
                     target = door_target(
                         view, allow_supply=self._approach_supply,
                     )
@@ -695,7 +703,16 @@ class HotelEngine:
         ):
             return HotelAction("combat", "接管当前对局中已开始的简化战斗")
 
-        room, tier = room_evidence(view, expected=self.expected_tier)
+        # Only verify the difficulty while it is still unknown: either at the
+        # very start of an already-running room, or while adopting a resumed
+        # run.  A new run has already chosen its tier on the registration page.
+        needs_tier = (
+            (self.resume and not self.resumed)
+            or (not self.register_sent and not self._tier_verified)
+        )
+        room, tier = room_evidence(
+            view, expected=self.expected_tier, include_tier=needs_tier,
+        )
         if room is not None:
             # After clicking Exit the settlement animation can still expose a
             # stale room HUD for a frame.  It must not be mistaken for a new
@@ -726,6 +743,7 @@ class HotelEngine:
                 self.level = observed_level
                 self.register_sent = True
                 self.resumed = True
+                self._tier_verified = True
                 self._register_clicked_at = None
                 self._register_clicks = 0
                 self._resume_since = None
@@ -735,49 +753,52 @@ class HotelEngine:
                 )
                 self._info("旅馆中途继续", message)
                 self._log(message)
-            if self.expected_tier is None:
+            if needs_tier and self.expected_tier is None:
                 return HotelAction(
                     "stop",
                     "当前在房间内，无法核实最高已解锁难度；请从旅馆大厅或登记页启动。",
                 )
-            if self._tier_mismatch_room != room:
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
-                self._tier_mismatch_room = room
-            if tier is None:
-                # The room counter is still positive evidence that we are in
-                # the same confirmed room.  Difficulty OCR can drop out while
-                # the camera turns; do not turn that into an unknown frame
-                # that blocks the hourglass approach.  Stop only after the
-                # bounded grace period if the tier remains unreadable.
-                if self._tier_missing_since is None:
-                    self._tier_missing_since = now
-                if now - self._tier_missing_since >= TIER_OCR_GRACE_SECONDS:
-                    return HotelAction(
-                        "stop",
-                        "当前房间进度已确认，但连续多帧无法从左上角确认难度"
-                        f"（目标难度 {self.expected_tier}），已停止并保留当前画面。",
-                    )
-                self._known_wait = True
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
-            else:
-                self._tier_missing_since = None
-                if tier != self.expected_tier:
-                    if tier == self._tier_mismatch:
-                        self._tier_mismatch_frames += 1
-                    else:
-                        self._tier_mismatch = tier
-                        self._tier_mismatch_frames = 1
-                    if self._tier_mismatch_frames < TIER_MISMATCH_FRAMES:
-                        self._known_wait = True
-                        return None
-                    return HotelAction(
-                        "stop",
-                        f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
-                    )
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
+            if needs_tier and not self._tier_verified:
+                if self._tier_mismatch_room != room:
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                    self._tier_mismatch_room = room
+                if tier is None:
+                    # The room counter is still positive evidence that we are
+                    # in the same confirmed room.  Difficulty OCR can drop out
+                    # while the camera turns; do not turn that into an unknown
+                    # frame that blocks the hourglass approach.  Stop only
+                    # after the bounded grace period if the tier remains
+                    # unreadable during this initial check.
+                    if self._tier_missing_since is None:
+                        self._tier_missing_since = now
+                    if now - self._tier_missing_since >= TIER_OCR_GRACE_SECONDS:
+                        return HotelAction(
+                            "stop",
+                            "当前房间进度已确认，但连续多帧无法从左上角确认难度"
+                            f"（目标难度 {self.expected_tier}），已停止并保留当前画面。",
+                        )
+                    self._known_wait = True
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                else:
+                    self._tier_missing_since = None
+                    if tier != self.expected_tier:
+                        if tier == self._tier_mismatch:
+                            self._tier_mismatch_frames += 1
+                        else:
+                            self._tier_mismatch = tier
+                            self._tier_mismatch_frames = 1
+                        if self._tier_mismatch_frames < TIER_MISMATCH_FRAMES:
+                            self._known_wait = True
+                            return None
+                        return HotelAction(
+                            "stop",
+                            f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
+                        )
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                    self._tier_verified = True
             if self._room_start(view):
                 return HotelAction("battle", "开始旅馆简化战斗", key="f")
             if room[0] == room[1]:
@@ -828,6 +849,13 @@ class HotelEngine:
                 )
             if not approaching and not room_prompt(view, room):
                 return None
+            if approaching and not self._approach_supply:
+                # A battle door has been chosen and approached.  Do not let a
+                # second battle door that happens to be nearer the aim point
+                # (or the chosen label fading out) make the camera alternate
+                # between doors.  Keep walking straight through the chosen
+                # doorway until the start prompt, room change or timeout.
+                return HotelAction("walk", "继续靠近战斗门", key="w")
             battle_target, supply_target, battle_labeled = (
                 vision.door_choice_details(view)
             )
@@ -859,10 +887,6 @@ class HotelEngine:
                     "stop",
                     "离开补给商店后仍未找到战斗门，已停止并保留当前画面。",
                 )
-            elif approaching and not self._approach_supply:
-                # A supply shop beside the doorway must not pull the player
-                # back after a battle door has already been chosen.
-                target = None
             elif self._approach_supply:
                 # The room scan already finished and the shop was chosen.
                 # Keep walking toward it until its page opens or a battle
@@ -1095,10 +1119,12 @@ class HotelEngine:
             if action.label.startswith("登记入住"):
                 self.expected_tier = action.tier
                 self._tier_missing_since = None
+                self._tier_verified = True
                 self.register_sent = True
             elif action.label.startswith("选择难度"):
                 self.expected_tier = action.tier
                 self._tier_missing_since = None
+                self._tier_verified = False
             elif action.label == "返回旅馆大厅":
                 self._level_back_at = self.clock()
             if action.kind != "turn" and self.actions >= MAX_ACTIONS:
