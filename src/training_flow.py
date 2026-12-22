@@ -34,6 +34,8 @@ from src.compat.ok_script.navigation import (
 from src.daily_rewards import RewardsError
 from src.foreground_click import click_training_point
 from src.frame_geometry import (
+    attach_geometry,
+    geometry_of,
     FrameGeometryError,
     client_area,
     resize_reference,
@@ -186,10 +188,11 @@ def normalize_frame(frame):
                 "请将游戏客户区设为 16:9（历练按 1920×1080 标定），已停止"
             ) from None
         raise RuntimeError("未捕获到游戏画面，已停止") from None
+    geometry = geometry_of(client)
     frame = resize_reference(client, interpolation=cv2.INTER_LINEAR)
     if frame.ndim == 2:
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-    return np.ascontiguousarray(frame[:, :, :3])
+    return attach_geometry(np.ascontiguousarray(frame[:, :, :3]), geometry)
 
 
 def _ratio(text):
@@ -894,6 +897,10 @@ class TrainingFlow:
             raise RuntimeError("未捕获到游戏画面，已停止")
         self._raw_shape = getattr(raw, "shape", None)
         frame = normalize_frame(raw)
+        self._frame_geometry = geometry_of(frame)
+        setter = getattr(self.session, "set_frame_geometry", None)
+        if callable(setter):
+            setter(self._frame_geometry)
         self.last_frame = frame
         return frame
 
@@ -907,7 +914,11 @@ class TrainingFlow:
             # game; a plain PostMessage backend still cannot switch training
             # category tabs and is refused instead of bypassing the framework.
             self.guard()
-            click_training_point(self.task, point, self._raw_shape)
+            geometry = getattr(self, "_frame_geometry", None)
+            if geometry is None:
+                click_training_point(self.task, point, self._raw_shape)
+            else:
+                click_training_point(self.task, point, self._raw_shape, geometry=geometry)
             return
         # TaskRewardsSession.click uses the old 1280x720 calibration and scales
         # by relative coordinates, so convert from the 1920x1080 reference.
