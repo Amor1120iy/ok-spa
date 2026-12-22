@@ -1918,7 +1918,6 @@ msgstr "Estate Dispatch"
 msgid "Activity Rewards"
 msgstr "Activity Rewards"
 
-
 msgid "Off"
 msgstr "Off"
 
@@ -2020,7 +2019,6 @@ msgstr "Unknown assistance mode."
 
 msgid "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
 msgstr "Experimental. Open the monthly card or dispatch page first, or check activity from the world."
-
 
 msgid "Partner Gift Plan"
 msgstr "Partner Gift Plan"
@@ -2206,3 +2204,77 @@ msgstr "Action result was not confirmed; verify it manually and do not click aga
 msgid "Select a daily assistance mode."
 msgstr "Select a daily assistance mode."
 
+msgid "Profile Repeat"
+msgstr "Profile Repeat"
+
+msgid "Profile Interval (s)"
+msgstr "Profile Interval (s)"
+
+msgid "Profile Cooldown (s)"
+msgstr "Profile Cooldown (s)"
+
+msgid "Profile Weekdays"
+msgstr "Profile Weekdays"
+
+msgid "How many times to run the whole plan (1–99)."
+msgstr "How many times to run the whole plan (1–99)."
+
+msgid "Seconds to wait between completed plan cycles (0–86400)."
+msgstr "Seconds to wait between completed plan cycles (0–86400)."
+
+msgid "Seconds to wait between steps inside a cycle (0–86400)."
+msgstr "Seconds to wait between steps inside a cycle (0–86400)."
+
+msgid "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+msgstr "Optional comma-separated weekdays 1–7 (Monday–Sunday); empty runs every day."
+
+msgid "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
+msgstr "Weekdays must be 1-7 (Monday-Sunday), separated by commas."
+
+msgid "Today is not one of the plan weekdays; nothing was run."
+msgstr "Today is not one of the plan weekdays; nothing was run."
+
+msgid "The profile resource ledger cannot be read or is corrupt; check it by hand."
+msgstr "The profile resource ledger cannot be read or is corrupt; check it by hand."
+
+msgid "The profile resource ledger has an unresolved entry; check it first."
+msgstr "The profile resource ledger has an unresolved entry; check it first."
+
+msgid "Archived the resource record that needed a check; nothing new was run."
+msgstr "Archived the resource record that needed a check; nothing new was run."
+
+msgid "The profile file is not valid JSON."
+msgstr "The profile file is not valid JSON."
+
+msgid "The profile file has an invalid shape."
+msgstr "The profile file has an invalid shape."
+
+msgid "The profile file version or format is unsupported."
+msgstr "The profile file version or format is unsupported."
+
+msgid "The profile file is missing Plan A / Plan B."
+msgstr "The profile file is missing Plan A / Plan B."
+
+msgid "A plan order must be text."
+msgstr "A plan order must be text."
+
+msgid "The selected profile is invalid."
+msgstr "The selected profile is invalid."
+
+msgid "The task settings have an invalid shape."
+msgstr "The task settings have an invalid shape."
+
+msgid "The previous step resource result is not checked yet; the plan cannot continue."
+msgstr "The previous step resource result is not checked yet; the plan cannot continue."
+
+msgid "There is no pending resource record to resolve."
+msgstr "There is no pending resource record to resolve."
+
+msgid "The profile resource ledger has an invalid shape."
+msgstr "The profile resource ledger has an invalid shape."
+
+msgid "The profile resource ledger cannot be written."
+msgstr "The profile resource ledger cannot be written."
+
+msgid "These imported settings were refused by the task."
+msgstr "These imported settings were refused by the task."
