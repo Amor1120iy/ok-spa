@@ -124,6 +124,7 @@ config = {
     # 独立日常任务页：全部步骤一屏开关、拖动/方向键排序后直接运行。
     'custom_tabs': [
         ['src.daily_tasks_page', 'DailyTasksPage'],
+        ['src.accounts_page', 'AccountsPage'],
         ['src.keybindings_page', 'KeybindingsPage'],
     ],
     'onetime_tasks': [
@@ -135,6 +136,7 @@ config = {
         ['src.tasks.AutoCoffeeTask', 'AutoCoffeeTask'],
         ['src.tasks.AutoHotelTask', 'AutoHotelTask'],
         ['src.tasks.TaskProfileTask', 'TaskProfileTask'],
+        ['src.tasks.DailyAssistanceTask', 'DailyAssistanceTask'],
     ],
     'trigger_tasks': [
         ['src.tasks.AutoLoginTask', 'AutoLoginTask'],  # 触发任务：识别到登录界面时点击屏幕进入游戏

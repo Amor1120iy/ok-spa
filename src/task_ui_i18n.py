@@ -469,6 +469,46 @@ _rule(
 )
 _rule(r"(?P<profile>[AB]) · (?P<step>[a-z]+)", _profile_result_zh)
 
+# Daily Assistance keeps English sources so a saved report or a log file stays
+# readable.  Every result sentence is fixed text without runtime values, so the
+# patterns stay literal; the catalog carries the same entries for Qt views.
+_rule(
+    r"Start the activity claim from the world\.",
+    _format("请从大世界启动活跃度补领。"),
+)
+_rule(
+    r"Activity claim result was not confirmed\.",
+    _format("未确认活跃度补领结果。"),
+)
+_rule(
+    r"Activity check completed\.",
+    _format("活跃度检查完成。"),
+)
+_rule(
+    r"No free action was confirmed; skipped\.",
+    _format("未确认可用的免费操作，已跳过。"),
+)
+_rule(
+    r"The page changed; skipped\.",
+    _format("页面发生变化，已跳过。"),
+)
+_rule(
+    r"Monthly card receipt confirmed\.",
+    _format("已确认月卡奖励回执。"),
+)
+_rule(
+    r"Dispatch success confirmed\.",
+    _format("已确认派遣成功。"),
+)
+_rule(
+    r"Action result was not confirmed; verify it manually and do not click again\.",
+    _format("操作结果未确认，请人工核对，不重复点击。"),
+)
+_rule(
+    r"Select a daily assistance mode\.",
+    _format("请选择日常补领模式。"),
+)
+
 # Keep task output locale-independent. Also handle mixed-language results
 # emitted by earlier builds. Localize the base through its own catalog/rule.
 _rule(
