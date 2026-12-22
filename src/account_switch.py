@@ -30,6 +30,16 @@ CLICK_ACCOUNT = "click_account"
 CONFIRM_SWITCH = "confirm"
 DONE = "done"
 STOP = "stop"
+#: A frame that needs no input; the switch is still waiting for the next screen.
+WAIT = "wait"
+
+# What one rotation frame means for the caller.
+#: ``ACTIVE`` — a step was taken; the next frame continues the switch.
+ROTATION_ACTIVE = "active"
+#: ``IDLE`` — no rotation is running; normal login handling may proceed.
+ROTATION_IDLE = "idle"
+#: ``HALT`` — the rotation stopped; no further input may be sent this frame.
+ROTATION_HALT = "halt"
 
 PHASE_IDLE = "idle"
 PHASE_CLICKED = "clicked"
@@ -69,6 +79,17 @@ def _stop(reason: str, entry: AccountEntry | None = None) -> Decision:
     return Decision(STOP, reason, entry)
 
 
+class UnavailableLedger:
+    """A ledger stand-in used when the real pending-charge book cannot be opened.
+
+    Rotation must fail closed in that case, so a snapshot always raises and the
+    session stops with the usual unreadable-ledger message.
+    """
+
+    def snapshot(self):
+        raise RuntimeError("pending charge ledger unavailable")
+
+
 class RotationSession:
     """Walk the rotation order once per observed screen.
 
@@ -84,6 +105,8 @@ class RotationSession:
         self.index = 0
         self.phase = PHASE_IDLE
         self.current: AccountEntry | None = None
+        #: Set once a frame showed the uID of the account the switch targets.
+        self.uid_verified = False
 
     @property
     def target(self) -> AccountEntry | None:
@@ -132,6 +155,18 @@ class RotationSession:
             pair = (target.phone_prefix, target.phone_suffix)
             if pair not in visible:
                 return _stop(f"登录列表中没有 {target.phone} 对应的账号", target)
+            if sum(1 for seen in observation.accounts if seen == pair) > 1:
+                return _stop(
+                    f"登录列表里有多行显示 {target.phone}，无法确定点击哪一行，已停止", target,
+                )
+            if self.phase == PHASE_CONFIRMED:
+                return _stop("切换后登录列表再次出现，说明切换没有生效，已停止", target)
+            if self.phase == PHASE_CLICKED and self.current is target:
+                # The click was already sent; wait for the confirmation dialog
+                # instead of clicking the same row again.
+                return Decision(
+                    WAIT, f"已点击 {target.phone}，等待切换确认弹窗", target,
+                )
             self.phase = PHASE_CLICKED
             self.current = target
             return Decision(
@@ -158,13 +193,14 @@ class RotationSession:
                 return _stop(
                     f"当前 UID 与账号 {target.label} 记录的不一致，已停止轮换", target,
                 )
+            self.uid_verified = True
             return Decision(DONE, f"已切换到 {target.label}", target)
 
         return _stop(f"无法识别的登录界面状态：{kind}", target)
 
     def apply(self, config) -> Decision:
         """Load the verified account's metadata into ``config`` after ``DONE``."""
-        if self.phase != PHASE_CONFIRMED or self.current is None:
+        if self.phase != PHASE_CONFIRMED or self.current is None or not self.uid_verified:
             return _stop("尚未完成 UID 核对，不能加载账号配置")
         try:
             written = apply_account(config, self.current)
@@ -181,6 +217,7 @@ class RotationSession:
         self.index += 1
         self.phase = PHASE_IDLE
         self.current = None
+        self.uid_verified = False
         return self.target
 
 
@@ -220,6 +257,7 @@ class RotationDriver:
         self.click_account = click_account
         self.confirm = confirm
         self.max_steps = max(1, int(max_steps))
+        self.steps = 0
         self.decisions: list[Decision] = []
         self.last_error: Exception | None = None
         self.error = ""
@@ -227,12 +265,11 @@ class RotationDriver:
     def run(self) -> Decision:
         """Run until a decision is terminal, recording every step taken."""
         last = _stop("没有观察到任何登录界面")
-        for _ in range(self.max_steps):
+        while True:
             decision = self.advance()
             last = decision
             if decision.stopped or decision.action == DONE:
                 return decision
-        return self._finish(_stop("轮换步数超过上限，已停止", last.entry))
 
     def advance(self) -> Decision:
         """Take exactly one step: observe once, act once, report the decision.
@@ -242,6 +279,11 @@ class RotationDriver:
         terminal stop, so a caller can never continue on a half-switched
         account.
         """
+        self.steps += 1
+        if self.steps > self.max_steps:
+            # The cap must bite on the per-frame path too: a caller that only
+            # ever calls ``advance()`` would otherwise loop forever.
+            return self._finish(_stop("轮换步数超过上限，已停止"))
         try:
             observation = self.observe()
         except Exception as error:  # noqa: BLE001 - a failed read stops the run

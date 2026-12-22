@@ -85,6 +85,24 @@ class AccountsBookTests(unittest.TestCase):
         self.path.write_text(json.dumps({"version": 99, "accounts": []}), encoding="utf-8")
         self.assertEqual(AccountBook(self.path).load().warning, "invalid")
 
+    def test_a_string_false_is_not_an_enabled_rotation(self):
+        self.path.write_text(json.dumps({
+            "version": 1, "enabled": "false", "entries": [], "rotation": [],
+        }), encoding="utf-8")
+        self.assertFalse(AccountBook(self.path).load().enabled)
+        self.path.write_text(json.dumps({
+            "version": 1, "enabled": "true", "entries": [], "rotation": [],
+        }), encoding="utf-8")
+        self.assertTrue(AccountBook(self.path).load().enabled)
+
+    def test_non_list_entries_are_invalid_not_an_exception(self):
+        for payload in ({"entries": {"label": "主号"}}, {"entries": "abc"}, {"entries": 5}):
+            self.path.write_text(json.dumps({"version": 1, **payload}), encoding="utf-8")
+            state = AccountBook(self.path).load()
+            self.assertEqual(state.entries, ())
+            self.assertEqual(state.warning, "invalid")
+            self.assertFalse(state.enabled)
+
     def test_save_rejects_duplicates(self):
         book = AccountBook(self.path)
         with self.assertRaises(AccountError):

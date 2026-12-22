@@ -51,6 +51,8 @@ GOALS_KEY = "Training Goals"
 INVENTORY_KEY = "Training Inventory Snapshot"
 
 _UID_MASKED = re.compile(r"^\d{2}\*{3}\d{2}$")
+#: Strings a hand-edited file might carry for a boolean; everything else is false.
+_TRUE_WORDS = {"true", "1", "yes", "on"}
 _UID_PREFIX = re.compile(r"(?i)^\s*uid\s*[:：]?\s*")
 
 
@@ -82,6 +84,17 @@ def mask_uid(value) -> str:
             f"UID 需要 {UID_MIN_DIGITS}–{UID_MAX_DIGITS} 位数字，或已脱敏的 12***89 形式"
         )
     return f"{digits[:2]}***{digits[-2:]}"
+
+
+def as_bool(value) -> bool:
+    """Read a JSON boolean strictly; ``"false"`` must not count as enabled."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in _TRUE_WORDS
+    return False
 
 
 def mask_phone(prefix, suffix) -> str:
@@ -234,15 +247,21 @@ class AccountBook:
         if not isinstance(raw, dict) or raw.get("version", VERSION) != VERSION:
             logger.warning("invalid accounts structure in %s; ignoring it", self.path)
             return AccountState(warning="invalid")
+        raw_entries = raw.get("entries")
+        if raw_entries is None:
+            raw_entries = []
+        if not isinstance(raw_entries, list):
+            logger.warning("invalid entries list in %s; ignoring it", self.path)
+            return AccountState(warning="invalid")
         try:
-            entries = validate_entries(raw.get("entries") or ())
-        except AccountError as error:
+            entries = validate_entries(raw_entries)
+        except (AccountError, TypeError, ValueError) as error:
             logger.warning("invalid accounts in %s (%s); ignoring them", self.path, error)
             return AccountState(warning="invalid")
         rotation = raw.get("rotation")
         if not isinstance(rotation, list):
             rotation = ()
-        enabled = bool(raw.get("enabled"))
+        enabled = as_bool(raw.get("enabled"))
         return AccountState(
             entries=entries, enabled=enabled,
             rotation=tuple(str(label) for label in rotation if isinstance(label, str)),
@@ -276,6 +295,10 @@ def apply_account(config, entry: AccountEntry) -> tuple[str, ...]:
     before the plan and goal features land and never adds an unknown setting.
     Every owned key is written on every switch — an account with no goals
     clears the goal fields instead of inheriting the previous account's.
+
+    ``Selected Profile`` is currently a stored placeholder: no task on ``main``
+    declares it yet, so it is written only once the task-profile feature adds
+    the key.  The UI and :mod:`docs` say so instead of promising a switch.
     """
     if not isinstance(config, dict):
         raise AccountError("任务配置不可用")

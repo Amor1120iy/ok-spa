@@ -8,6 +8,8 @@ UIDs.
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QSizePolicy,
@@ -19,6 +21,8 @@ from ok.ui.qt.widget.CustomTab import CustomTab
 
 from src import accounts
 from src.ui_text import tr as _tr
+
+logger = logging.getLogger(__name__)
 
 _COLUMNS = (
     ("label", "账号", "Account"),
@@ -139,7 +143,18 @@ class AccountsPage(CustomTab):
 
     # -- state ---------------------------------------------------------------
     def _load(self) -> None:
-        state = self.book.load()
+        try:
+            state = self.book.load()
+        except Exception as error:  # noqa: BLE001 - a broken book must not crash the page
+            logger.warning(f"accounts page: could not load the book: {error}")
+            self._entries = []
+            self._enabled = False
+            self._set_status(_tr(
+                "无法读取账号文件，当前没有可用账号。",
+                "The accounts file could not be read; no account is in use.",
+            ))
+            self._fill_table()
+            return
         self._entries = list(state.entries)
         self._enabled = state.enabled
         self.enable_box.blockSignals(True)

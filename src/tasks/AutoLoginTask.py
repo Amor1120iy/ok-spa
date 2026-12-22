@@ -1,6 +1,7 @@
 import time
 
 from ok import Logger
+from src.account_rotation import ROTATION_HALT, ROTATION_IDLE
 from src.diagnostic_log import record_diagnostic
 from src.task_diagnostics import describe_box, record_poll
 from src.tasks.GameTriggerTask import GameTriggerTask
@@ -33,6 +34,7 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
         # 多账号轮换（默认关闭，configs/accounts.json 里 enabled 才启用）。
         self._rotation = None
         self._rotation_checked = False
+        self._rotation_stamp = None
         self._rotation_notified = False
         self.default_config.update({
             "_enabled": True,
@@ -83,6 +85,12 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
             record_poll(self, "not_foreground")
             return False
 
+        # 轮换进行期间不能用登录标题门控：切换成功后是「大世界」画面，
+        # 那里没有登录模板，门控会让 UID 核对永远不可达。停止后也不得继续
+        # 发送登录点击，所以只有 IDLE 才走正常登录流程。
+        if self._advance_rotation() != ROTATION_IDLE:
+            return False
+
         threshold = float(self.config.get("Match Threshold", 0.8))
         try:
             box = self.find_one(LOGIN_TEMPLATE, threshold=threshold)
@@ -106,9 +114,6 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
         if not self._is_foreground():  # 匹配期间切到其他窗口则丢弃结果。
             record_poll(self, "focus_lost_after_match", box=describe_box(box))
             return False  # 不计入冷却。
-        if self._advance_rotation():
-            # 轮换还没走完，或刚刚停止：这一帧不点「CLICK TO START」。
-            return False
         # 用户提供的登录界面截图：点一下底部的「CLICK TO START」即可进入游戏。
         self.click_relative(*LOGIN_CLICK_POINT, after_sleep=0.1)
         clicked_at = time.monotonic()
@@ -127,43 +132,51 @@ class AutoLoginTask(ForegroundGuard, GameTriggerTask):
         return True
 
     def _advance_rotation(self):
-        """Advance the optional account rotation; True while it owns this frame.
+        """Advance the optional account rotation; report what the frame may do.
 
         The rotation is opt-in and off unless ``configs/accounts.json`` says
-        otherwise.  Each login frame advances it by one step, so a switch that
-        spans the list, the dialog and the open world fits the normal trigger
-        cadence.  A stop is logged once and then the normal login click resumes
-        so the user is never locked out of the game.
+        otherwise.  Every foreground frame advances it by one step, so a switch
+        that spans the list, the dialog and the open world fits the normal
+        trigger cadence.  A stop is logged once and then *no* input is sent —
+        the run is left to the user instead of clicking blindly.
         """
-        if not self._rotation_checked:
-            self._rotation_checked = True
-            try:
-                from src.account_rotation import LoginRotation
-
-                self._rotation = LoginRotation.from_disk()
-            except Exception as error:  # noqa: BLE001 - a broken book must not stop login
-                logger.warning(f"account rotation unavailable: {error}")
-                self._rotation = None
+        self._refresh_rotation()
         rotation = self._rotation
         if rotation is None or rotation.done:
-            return False
+            return ROTATION_IDLE
         if rotation.last_stop:
             if not self._rotation_notified:
                 self._rotation_notified = True
                 self.log_info(f"多账号轮换已停止：{rotation.last_stop}", notify=True)
-            return False
-        try:
-            decision = rotation.advance(self)
-        except Exception as error:  # noqa: BLE001 - never trap the user on the login screen
-            logger.error(f"account rotation failed: {error}")
-            self._rotation = None
-            return False
-        if decision is not None and decision.stopped:
-            return False
-        if rotation.done:
+            return ROTATION_HALT
+        state = rotation.advance(self)
+        if state == ROTATION_IDLE and rotation.done:
+            decision = getattr(rotation, "decision", None)
             entry = getattr(decision, "entry", None)
             label = getattr(entry, "label", "")
-            self.log_info(f"已切换到账号 {label}，正在进入游戏", notify=True)
-            return False
-        # A step was taken; let the next frame observe the new screen.
-        return True
+            if not self._rotation_notified:
+                self._rotation_notified = True
+                self.log_info(f"已切换到账号 {label}，正在进入游戏", notify=True)
+        return state
+
+    def _refresh_rotation(self):
+        """(Re)load the account book when ``accounts.json`` changed on disk."""
+        try:
+            from src.accounts import default_book_path
+
+            path = default_book_path()
+            stamp = path.stat().st_mtime_ns if path.exists() else 0
+        except Exception:  # noqa: BLE001 - an unknown path just keeps the current book
+            stamp = None
+        if self._rotation_checked and stamp == self._rotation_stamp:
+            return
+        self._rotation_checked = True
+        self._rotation_stamp = stamp
+        self._rotation_notified = False
+        try:
+            from src.account_rotation import LoginRotation
+
+            self._rotation = LoginRotation.from_disk()
+        except Exception as error:  # noqa: BLE001 - a broken book must not stop login
+            logger.warning(f"account rotation unavailable: {error}")
+            self._rotation = None

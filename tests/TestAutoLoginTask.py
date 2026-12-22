@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import cv2
 from ok.core.translation import get_translations
@@ -132,6 +132,86 @@ class TestAutoLoginTask(unittest.TestCase):
         warning.assert_called_once()
         task.click_relative.assert_not_called()
         self.assertEqual(task._last_click_at, 0.0)
+
+    class _Box:
+        def __init__(self, name, x=600, y=500, width=320, height=44):
+            self.name = name
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+
+    def make_rotation_task(self, script, *, ocr=None):
+        """A login task whose frames come from a scripted rotation observer."""
+        from src import account_rotation, accounts
+
+        task = self.make_task()
+        task.find_one = Mock(return_value=None)  # the open world has no title
+        task.ocr = Mock(side_effect=ocr or (lambda **kwargs: []))
+        state = accounts.AccountState(
+            (accounts.normalize_entry({
+                "label": "主号", "phone_prefix": "138", "phone_suffix": "5678",
+                "uid": "123456789",
+            }),),
+            True,
+            ("主号",),
+        )
+        session = account_rotation.LoginRotation(state)
+        frames = list(script)
+        session.driver = account_rotation.make_driver(
+            task, session.session, observe_fn=lambda _task: frames.pop(0),
+        )
+        task._rotation = session
+        task._rotation_checked = True
+        task._rotation_stamp = 0
+        task._executor = Mock()
+        task._executor.get_all_tasks = Mock(return_value=[])
+        return task, session
+
+    def _screen(self, full=(), confirm=()):
+        from src import account_rotation
+
+        def ocr(x=0, y=0, to_x=1, to_y=1, **kwargs):
+            if (round(x, 3), round(y, 3), round(to_x, 3), round(to_y, 3)) == account_rotation.CONFIRM_REGION:
+                return list(confirm)
+            return list(full)
+
+        return ocr
+
+    def test_rotation_finishes_in_the_open_world_without_a_login_template(self):
+        from src import account_rotation
+
+        saved = account_rotation.ScreenObservation(
+            account_rotation.SAVED_LIST, (("138", "5678"),)
+        )
+        confirm = account_rotation.ScreenObservation(account_rotation.CONFIRM_DIALOG)
+        world = account_rotation.ScreenObservation(account_rotation.WORLD, uid="12***89")
+        task, session = self.make_rotation_task(
+            [saved, confirm, world],
+            ocr=self._screen(
+                full=[self._Box("138****5678")], confirm=[self._Box("确认")]
+            ),
+        )
+        with patch.object(AutoLoginTask, "width", new_callable=PropertyMock, return_value=1920),                 patch.object(AutoLoginTask, "height", new_callable=PropertyMock, return_value=1080):
+            for _ in range(3):
+                with patch("src.tasks.AutoLoginTask.time.monotonic", return_value=100.0):
+                    self.assertFalse(task.run())
+        self.assertTrue(session.done)
+        self.assertEqual(task.click_relative.call_count, 2)
+        task._executor.get_all_tasks.assert_called_once()
+
+    def test_a_stopped_rotation_never_clicks_click_to_start(self):
+        from src import account_rotation
+
+        captcha = account_rotation.ScreenObservation(account_rotation.CAPTCHA)
+        task, session = self.make_rotation_task([captcha, captcha])
+        task.find_one = Mock(return_value=Mock(confidence=0.99))
+        with patch("src.tasks.AutoLoginTask.time.monotonic", return_value=100.0):
+            for _ in range(3):
+                self.assertFalse(task.run())
+        self.assertIn("验证码", session.last_stop)
+        task.click_relative.assert_not_called()
+        task.find_one.assert_not_called()
 
     def test_exported_template_matches_new_and_existing_login_screenshots(self):
         root = Path(__file__).resolve().parents[1]

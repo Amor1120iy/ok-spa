@@ -16,6 +16,7 @@ from src.account_switch import (
     CONFIRM_SWITCH,
     DONE,
     SAVED_LIST,
+    STOP,
     UNKNOWN,
     WORLD,
     RotationSession,
@@ -208,20 +209,71 @@ class LoginRotationTests(unittest.TestCase):
     def state(self, enabled=True):
         return AccountState((item(),), enabled, ("主号",))
 
-    def test_advance_returns_none_while_in_progress(self):
+    def test_advance_reports_active_while_in_progress(self):
         task = FakeTask(full=[phone_box()])
         session = rotation.LoginRotation(self.state())
         session.driver = rotation.make_driver(task, session.session)
-        self.assertIsNone(session.advance(task))
+        self.assertEqual(session.advance(task), rotation.ROTATION_ACTIVE)
         self.assertEqual(len(task.clicks), 1)
         self.assertFalse(session.done)
 
     def test_advance_reports_a_stop_and_remembers_it(self):
         task = FakeTask(full=[FakeBox("请输入验证码", 800, 600)])
         session = rotation.LoginRotation(self.state())
-        decision = session.advance(task)
-        self.assertTrue(decision.stopped)
+        self.assertEqual(session.advance(task), rotation.ROTATION_HALT)
         self.assertIn("验证码", session.last_stop)
+
+    def test_a_stopped_rotation_stays_halted_and_sends_no_input(self):
+        # The review reproduced a real click on the very frame that recorded the
+        # stop; from then on the caller must get HALT with no further clicks.
+        task = FakeTask(full=[FakeBox("请输入验证码", 800, 600)])
+        session = rotation.LoginRotation(self.state())
+        session.advance(task)
+        clicks = len(task.clicks)
+        for _ in range(3):
+            self.assertEqual(session.advance(task), rotation.ROTATION_HALT)
+        self.assertEqual(len(task.clicks), clicks)
+        self.assertEqual(clicks, 0)
+
+    def test_unreadable_ledger_blocks_the_switch(self):
+        original = rotation.default_ledger
+
+        def boom():
+            raise OSError("no config folder")
+
+        rotation.default_ledger = boom
+        try:
+            session = rotation.LoginRotation.from_disk(book=self._book())
+        finally:
+            rotation.default_ledger = original
+        task = FakeTask(full=[phone_box()])
+        self.assertEqual(session.advance(task), rotation.ROTATION_HALT)
+        self.assertIn("扣费", session.last_stop)
+        self.assertEqual(task.clicks, [])
+
+    def _book(self):
+        class Book:
+            def load(self):
+                return AccountState((item(),), True, ("主号",))
+
+        return Book()
+
+    def test_step_cap_bites_on_the_per_frame_path(self):
+        # Only ``advance()`` is used in production; forty identical list frames
+        # must not mean forty clicks.
+        task = FakeTask(full=[phone_box()])
+        session = rotation.LoginRotation(self.state())
+        states = [session.advance(task) for _ in range(40)]
+        self.assertIn(rotation.ROTATION_HALT, states)
+        self.assertIn("上限", session.last_stop)
+        self.assertEqual(len(task.clicks), 1)
+
+    def test_a_repeated_list_does_not_click_the_same_row_twice(self):
+        task = FakeTask(full=[phone_box()])
+        session = rotation.LoginRotation(self.state())
+        session.advance(task)
+        self.assertEqual(session.advance(task), rotation.ROTATION_ACTIVE)
+        self.assertEqual(len(task.clicks), 1)
 
     def test_missing_ledger_does_not_block_a_clean_state(self):
         original = rotation.default_ledger
@@ -233,7 +285,7 @@ class LoginRotationTests(unittest.TestCase):
         try:
             session = rotation.LoginRotation(self.state(), ledger=None)
             task = FakeTask(full=[phone_box()])
-            self.assertIsNone(session.advance(task))
+            self.assertEqual(session.advance(task), rotation.ROTATION_ACTIVE)
         finally:
             rotation.default_ledger = original
 
@@ -263,10 +315,62 @@ class LoginRotationTests(unittest.TestCase):
             "Decision", (), {"action": DONE, "stopped": False, "entry": item()}
         )})()
         task = FakeTask(executor=executor)
-        decision = session.advance(task)
-        self.assertEqual(decision.action, DONE)
+        self.assertEqual(session.advance(task), rotation.ROTATION_IDLE)
         self.assertTrue(session.done)
         self.assertEqual(config[accounts.PROFILE_KEY], "A")
+
+
+class ApplyGuardTests(unittest.TestCase):
+    def state(self):
+        return AccountState((item(),), True, ("主号",))
+
+    def test_apply_rejects_a_switch_without_the_uid_check(self):
+        from src import accounts
+
+        session = rotation.LoginRotation(self.state())
+        session.session.phase = "confirmed"
+        session.session.current = item()
+        config = {accounts.GOAL_MODE_KEY: False}
+        self.assertEqual(session.session.apply(config).action, STOP)
+        self.assertIn("UID", session.session.apply(config).reason)
+
+    def test_apply_accepts_a_verified_uid(self):
+        from src import accounts
+
+        session = rotation.LoginRotation(self.state())
+        session.session.phase = "confirmed"
+        session.session.current = item()
+        session.session.uid_verified = True
+        config = {accounts.GOAL_MODE_KEY: True, accounts.GOALS_KEY: "x"}
+        decision = session.session.apply(config)
+        self.assertEqual(decision.action, DONE)
+        # The entry has no goals, so the switch clears the previous owner's.
+        self.assertEqual(config[accounts.GOAL_MODE_KEY], False)
+        self.assertEqual(config[accounts.GOALS_KEY], "")
+
+    def test_a_failed_config_write_halts_the_rotation(self):
+        class Exploding:
+            name = "Exploding"
+
+            @property
+            def config(self):
+                raise RuntimeError("disk full")
+
+        class Executor:
+            def get_all_tasks(self):
+                return [Exploding()]
+
+        session = rotation.LoginRotation(self.state())
+        session.session.phase = "confirmed"
+        session.session.current = item()
+        session.session.uid_verified = True
+        session.driver = type("Driver", (), {"advance": lambda self: type(
+            "Decision", (), {"action": DONE, "stopped": False, "entry": item()}
+        )})()
+        task = FakeTask(executor=Executor())
+        self.assertEqual(session.advance(task), rotation.ROTATION_HALT)
+        self.assertIn("写入失败", session.last_stop)
+        self.assertFalse(session.done)
 
 
 if __name__ == "__main__":

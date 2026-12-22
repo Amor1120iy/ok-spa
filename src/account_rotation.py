@@ -28,12 +28,16 @@ from src.account_switch import (
     CONFIRM_DIALOG,
     CONFIRM_SWITCH,
     DONE,
+    ROTATION_ACTIVE,
+    ROTATION_HALT,
+    ROTATION_IDLE,
     SAVED_LIST,
     UNKNOWN,
     WORLD,
     RotationDriver,
     RotationSession,
     ScreenObservation,
+    UnavailableLedger,
 )
 from src.accounts import AccountBook, AccountEntry, AccountState, apply_account
 from src.pending_charges import default_ledger
@@ -140,8 +144,16 @@ def observe(task) -> ScreenObservation:
     if any(word in lowered for word in AGREEMENT_WORDS):
         return ScreenObservation(AGREEMENT)
 
-    confirm_box = find_confirm_box(_texts(task, CONFIRM_REGION))
-    if confirm_box is not None:
+    confirm_boxes = [
+        box
+        for text, box in _texts(task, CONFIRM_REGION)
+        if any(word in text.lower() for word in CONFIRM_WORDS)
+    ]
+    if len(confirm_boxes) > 1:
+        # Two buttons read like a confirmation; guessing would click the wrong
+        # one, so the frame stays unknown and the rotation stops.
+        return ScreenObservation(UNKNOWN, note="multiple confirm candidates")
+    if confirm_boxes:
         return ScreenObservation(CONFIRM_DIALOG)
 
     phones = tuple(pair for pair in (_phone_pair(text) for text, _ in screen) if pair)
@@ -169,10 +181,17 @@ def make_driver(task, session, *, observe_fn=observe):
     """Build a :class:`RotationDriver` bound to one live task."""
 
     def click_account(entry):
-        box = find_account_box(_texts(task, (0.0, 0.0, 1.0, 1.0)), entry)
-        if box is None:
+        texts = _texts(task, (0.0, 0.0, 1.0, 1.0))
+        matches = [
+            box for text, box in texts if _phone_pair(text) == (entry.phone_prefix, entry.phone_suffix)
+        ]
+        if len(matches) != 1:
+            if len(matches) > 1:
+                logger.warning(
+                    f"account rotation: {entry.phone} appears on {len(matches)} rows; not clicking"
+                )
             return False
-        return _click_box(task, box, what=f"登录列表里的 {entry.phone}")
+        return _click_box(task, matches[0], what=f"登录列表里的 {entry.phone}")
 
     def confirm(entry):
         box = find_confirm_box(_texts(task, CONFIRM_REGION))
@@ -203,7 +222,10 @@ def apply_to_tasks(executor, entry: AccountEntry):
         config = getattr(task, "config", None)
         if not isinstance(config, dict):
             continue
-        keys = apply_account(config, entry)
+        try:
+            keys = apply_account(config, entry)
+        except Exception as error:  # noqa: BLE001 - reported to the caller
+            raise AccountError(f"写入任务 {getattr(task, 'name', task)} 的账号配置失败：{error}") from error
         if not keys:
             continue
         written.append(task)
@@ -240,26 +262,42 @@ class LoginRotation:
             return None
         try:
             ledger = default_ledger()
-        except Exception as error:  # noqa: BLE001 - an unreadable ledger blocks later
+        except Exception as error:  # noqa: BLE001 - an unreadable ledger blocks every switch
             logger.warning(f"account rotation: ledger unavailable: {error}")
-            ledger = None
+            ledger = UnavailableLedger()
         return cls(state, ledger=ledger, book=book)
 
-    def advance(self, task):
-        """Advance one frame; ``None`` while the switch is still in progress."""
+    def advance(self, task) -> str:
+        """Advance one frame and report what the caller may do with it.
+
+        Returns :data:`ROTATION_ACTIVE` while the switch owns the frame,
+        :data:`ROTATION_IDLE` once it has finished (or when there is nothing to
+        do), and :data:`ROTATION_HALT` after a stop — a halted rotation must not
+        be followed by the normal login click, because the review contract is
+        that a failed switch sends no further input.
+        """
+        if self.last_stop:
+            return ROTATION_HALT
+        if self.done:
+            return ROTATION_IDLE
         if self.driver is None:
             self.driver = make_driver(task, self.session)
         self.decision = self.driver.advance()
         if self.decision.stopped:
             self.last_stop = self.decision.reason
             logger.warning(f"account rotation stopped: {self.decision.reason}")
-            return self.decision
+            return ROTATION_HALT
         if self.decision.action != DONE:
-            return None
+            return ROTATION_ACTIVE
         # Verified switch: write the owner metadata before any task starts.
-        applied = apply_to_tasks(getattr(task, "executor", None), self.decision.entry)
+        try:
+            applied = apply_to_tasks(getattr(task, "executor", None), self.decision.entry)
+        except Exception as error:  # noqa: BLE001 - never continue with stale metadata
+            self.last_stop = f"账号配置写入失败，已停止轮换：{error}"
+            logger.warning(f"account rotation stopped: {self.last_stop}")
+            return ROTATION_HALT
         self.done = True
         logger.info(
             f"account rotation done: {self.decision.entry.label} (applied to {len(applied)})"
         )
-        return self.decision
+        return ROTATION_IDLE
