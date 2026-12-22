@@ -137,6 +137,7 @@ class TestTaskSettingsPanel(unittest.TestCase):
                 'AutoCollectCluesTask', 'AutoDodgeTask', 'AutoEstateTask',
                 'AutoHotelTask', 'AutoLoginTask', 'AutoRedeemCodeTask',
                 'AutoResolveTask', 'AutoSkipStoryTask',
+                'TaskProfileTask',
                 'DailyAssistanceTask',
             }
             for name, schema in TASK_SETTINGS.items():

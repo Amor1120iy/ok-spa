@@ -153,6 +153,25 @@ def _estate_desc(match: re.Match) -> str:
     return f"普通收益 {match['amount']}（{match['rate']}/分钟），余额 {match['balance']}"
 
 
+# Profile steps are keyed by the plan's task ids; their display names live in
+# the catalog, so renaming a task only needs the catalog updated.
+_PROFILE_STEP_EN = {
+    "estate": "City Estate Income",
+    "daily": "Daily Automation",
+    "training": "Auto Training",
+    "redvine": "Redvine Card Game",
+    "coffee": "Coffee Workshop",
+}
+
+
+def _profile_step_zh(step: str) -> str:
+    return _catalog_text(_PROFILE_STEP_EN.get(step, step))
+
+
+def _profile_result_zh(match: re.Match) -> str:
+    return f"方案 {match['profile']} · {_profile_step_zh(match['step'])}"
+
+
 _RULES = []
 
 
@@ -403,6 +422,18 @@ _rule(
 )
 
 
+# A profile step runs as its own task; its progress and refusals name the task
+# by plan key, so both halves of the sentence are rendered here.
+_rule(
+    r"(?P<step>[a-z]+) was not confirmed finished; paused for you to check it\.",
+    lambda m: f"{_profile_step_zh(m['step'])}未确认完成，已暂停，请核对后再操作。",
+)
+_rule(
+    r"(?P<step>[a-z]+) is unavailable or already running\.",
+    lambda m: f"{_profile_step_zh(m['step'])}不可用或正在运行。",
+)
+_rule(r"(?P<profile>[AB]) · (?P<step>[a-z]+)", _profile_result_zh)
+
 # Daily Assistance keeps English sources so a saved report or a log file stays
 # readable.  Every result sentence is fixed text without runtime values, so the
 # patterns stay literal; the catalog carries the same entries for Qt views.
@@ -442,7 +473,6 @@ _rule(
     r"Select a daily assistance mode\.",
     _format("请选择日常补领模式。"),
 )
-
 
 # Keep task output locale-independent. Also handle mixed-language results
 # emitted by earlier builds. Localize the base through its own catalog/rule.
