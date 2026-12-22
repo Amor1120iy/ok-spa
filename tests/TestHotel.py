@@ -1783,9 +1783,16 @@ class TestHotelEngine(unittest.TestCase):
             [("turn", hotel_engine.SEEK_TURN), ("turn", hotel_engine.SEEK_TURN)],
         )
         self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w"), ("down", "w"), ("up", "w")],
+        )
+        first_walk = session.actions.index(("down", "w"))
+        first_turn = session.actions.index(("turn", hotel_engine.SEEK_TURN))
+        self.assertLess(first_walk, first_turn)
+        self.assertEqual(
             [a for a in session.actions if a[0] == "press"], [("press", "f")],
         )
-        self.assertEqual(result.actions, 0)
+        self.assertEqual(result.actions, 2)
         combat.run.assert_called_once()
 
     def test_hourglass_search_times_out_and_saves_frame(self):
@@ -1802,12 +1809,102 @@ class TestHotelEngine(unittest.TestCase):
         ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
             result = engine.run()
         self.assertFalse(result.ok)
-        self.assertIn("未找到沙漏的开启战斗提示", result.message)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
         self.assertEqual(session.saved, ["stop"])
-        turns = [a for a in session.actions if a[0] == "turn"]
-        self.assertTrue(turns)
-        self.assertEqual(set(turns), {("turn", hotel_engine.SEEK_TURN)})
-        self.assertEqual(result.actions, 0)
+        self.assertIn(("down", "w"), session.actions)
+        self.assertIn(("up", "w"), session.actions)
+        self.assertGreaterEqual(result.actions, 1)
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_hourglass_search_alternates_walking_and_turning(self):
+        session = FakeSession()
+        engine = HotelEngine(
+            session,
+            reader=lambda frame: room_view(
+                5, 12, "I", prompt=False, boss_hint=True,
+            ),
+            hit_factory=lambda f: None,
+        )
+        with patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_SEARCH_TIMEOUT_SECONDS", 1.2,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("靠近沙漏后仍未出现开战提示", result.message)
+        walks = [
+            i for i, a in enumerate(session.actions) if a == ("down", "w")
+        ]
+        turns = [
+            i for i, a in enumerate(session.actions) if a[0] == "turn"
+        ]
+        self.assertGreaterEqual(len(walks), 2)
+        self.assertGreaterEqual(len(turns), 2)
+        self.assertLess(walks[0], turns[0])
+        self.assertLess(turns[0], walks[1])
+        self.assertEqual(
+            [a[1] for a in session.actions if a[0] == "turn"],
+            [hotel_engine.SEEK_TURN] * len(turns),
+        )
+        self.assertEqual(result.actions, len(walks))
+        self.assertNotIn(("press", "f"), session.actions)
+
+    def test_hourglass_walk_starts_battle_when_prompt_appears(self):
+        session = FakeSession()
+
+        def reader(frame):
+            if ("down", "w") in session.actions:
+                return room_view(5, 12, "I", prompt=False, start=True)
+            return room_view(5, 12, "I", prompt=False, boss_hint=True)
+
+        combat = Mock()
+        combat.run.return_value = SimpleNamespace(
+            ok=False, message="测试用战斗停止。",
+            frame=np.zeros((1080, 1920, 3), dtype=np.uint8),
+        )
+        engine = HotelEngine(
+            session, reader=reader, hit_factory=lambda f: None,
+            combat_factory=lambda s: combat,
+        )
+        with patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message, "测试用战斗停止。")
+        self.assertEqual(
+            [a for a in session.actions if a[0] in ("down", "up")],
+            [("down", "w"), ("up", "w")],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "turn"], [],
+        )
+        self.assertEqual(
+            [a for a in session.actions if a[0] == "press"], [("press", "f")],
+        )
+        combat.run.assert_called_once()
+
+    def test_missing_tier_keeps_hourglass_search_within_grace_period(self):
+        session = FakeSession()
+        view = room_view(5, 12, "I", prompt=False, boss_hint=True)
+        view.wordmap[vision.ROOM_HUD] = (
+            "进度", "5/12", vision.LAYER + "难度",
+        )
+        view.texts.pop(vision.ROOM_HUD_LINE, None)
+        engine = HotelEngine(
+            session, reader=lambda frame: view, hit_factory=lambda f: None,
+        )
+        engine.expected_tier = "I"
+        engine.register_sent = True
+        with patch.object(
+            hotel_engine, "TIER_OCR_GRACE_SECONDS", 0.5,
+        ), patch.object(
+            hotel_engine, "HOURGLASS_WALK_SECONDS", 0.1,
+        ), patch.object(hotel_engine, "turn_view", side_effect=self.fake_turn):
+            result = engine.run()
+        self.assertFalse(result.ok)
+        self.assertIn("无法从左上角确认难度", result.message)
+        self.assertEqual(session.saved, ["stop"])
+        self.assertIn(("down", "w"), session.actions)
         self.assertNotIn(("press", "f"), session.actions)
 
     def test_approach_keeps_walking_after_first_hold_until_the_start_prompt(self):
