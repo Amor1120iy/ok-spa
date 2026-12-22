@@ -46,6 +46,8 @@ SEEK_TURN = "right"
 CARD_SELECT_RETRY_SECONDS = 1.0
 CARD_SELECT_TIMEOUT_SECONDS = 30.0
 CARD_CONFIRM_TIMEOUT_SECONDS = 6.0
+RESHAPE_CONFIRM_RETRY_SECONDS = 2.0
+MAX_RESHAPE_CONFIRMS = 3
 RETRY_SECONDS = 2.5
 REGISTER_RETRY_SECONDS = 3.0
 REGISTER_TRANSITION_TIMEOUT_SECONDS = 25.0
@@ -80,7 +82,18 @@ SHOP_RETURN_SEARCH_TIMEOUT_SECONDS = 20.0
 # the floating door label and the F prompt can be outside the current view.
 # Keep a bounded window for turn-scanning back onto the prompt.
 APPROACH_TIMEOUT_SECONDS = 30.0
+# A chosen battle door's floating badge fades as the player gets close.  If it
+# stays missing, only continue straight for a few more holds before backing up
+# with S to bring the door back into view.  This avoids running against a wall
+# for the rest of the approach timeout when the doorway was missed.
+APPROACH_BLIND_WALK_LIMIT = 4
+APPROACH_BACK_WALK_SECONDS = 2.0
 HOURGLASS_SEARCH_TIMEOUT_SECONDS = 30.0
+# The next-room prompt is a separate OCR region and can vanish while the
+# camera turns or a shop sign passes over it.  Keep searching for a bounded
+# window instead of counting those frames as unrecognised input and stopping
+# immediately; the room counter is still confirmed during this search.
+ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS = 20.0
 # A room can open with the hourglass hint already visible while the player is
 # still a short walk outside its interaction range.  Move toward it first,
 # then alternate a short turn and another walk so the search can still find
@@ -178,6 +191,8 @@ class HotelEngine:
         self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
+        self._reshape_pressed_at = None
+        self._reshape_presses = 0
         self._settlement_pressed_at = None
         self._bonus_clicked_at = None
         self._bonus_clicks = 0
@@ -196,11 +211,21 @@ class HotelEngine:
         self._tier_mismatch = None
         self._tier_mismatch_frames = 0
         self._tier_mismatch_room = None
+        # Once the difficulty has been chosen at registration or confirmed
+        # from the in-room HUD at takeover, later room frames must not keep
+        # OCRing the tiny tier glyph.  It is frequently covered by a door
+        # label or misread while the camera turns, and is no longer needed to
+        # play the run.
+        self._tier_verified = False
         self._door_x = None
         self._door_seen_at = None
         self._approach_started_at = None
         self._approach_room = None
         self._approach_supply = False
+        self._approach_blind_walks = 0
+        self._approach_backing = False
+        self._approach_walk_blind = False
+        self._supply_turned = False
         self._shop_scan_started_at = None
         self._shop_visited_room = None
         self._shop_visited_at = None
@@ -210,6 +235,7 @@ class HotelEngine:
         self._hourglass_since = None
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
+        self._prompt_missing_since = None
         self._tier_missing_since = None
         self._door_gain = None
         self._door_turn_sample = None
@@ -247,6 +273,9 @@ class HotelEngine:
         kind = action.kind
         if kind == "stop":
             return self._stop(action.label)
+        if action.label != vision.RESHAPE_CONFIRM_LABEL:
+            self._reshape_pressed_at = None
+            self._reshape_presses = 0
         if kind in ("battle", "combat"):
             self._reset_approach()
             if kind == "battle":
@@ -325,6 +354,9 @@ class HotelEngine:
                     if self._card_select_started_at is None:
                         self._card_select_started_at = now
                     self._card_select_at = now
+            elif action.label == vision.RESHAPE_CONFIRM_LABEL:
+                self._reshape_pressed_at = now
+                self._reshape_presses += 1
             elif action.label == "领取本局结算奖励":
                 self._settlement_pressed_at = now
                 self._settlement_presses += 1
@@ -359,10 +391,12 @@ class HotelEngine:
 
     def _hold_walk(
         self, seconds: float, *, final: bool = False, hourglass: bool = False,
+        back: bool = False,
     ):
-        """Hold W while polling frames; return ('lost'|'room'|'stop', value)."""
+        """Hold W (or S when backing up) while polling frames."""
         session = self.session
-        session.key_down("w")
+        key = "s" if back else "w"
+        session.key_down(key)
         try:
             end = self.clock() + float(seconds)
             while True:
@@ -378,7 +412,9 @@ class HotelEngine:
                 if stop:
                     self._walk_stop_frame = frame
                     return ("stop", stop)
-                room, _tier = room_evidence(view, expected=self.expected_tier)
+                if vision.reshape_page(view):
+                    return ("lost", None)
+                room, _tier = room_evidence(view, include_tier=False)
                 if room is None:
                     return ("lost", None)
                 if self.last_progress and room != self.last_progress:
@@ -388,13 +424,22 @@ class HotelEngine:
                 ):
                     self._walk_stop_frame = frame
                     return ("start", None)
-                if hourglass:
+                if back:
+                    # Stop reversing as soon as the chosen battle door's badge
+                    # or icon is back in view; the next action resumes walking.
+                    if self._visible_battle_target(
+                        view, room, self.clock(),
+                    ) is not None:
+                        return ("lost", None)
+                elif hourglass:
                     # Reaching the hourglass returns to the normal door-choice
                     # prompt.  Stop moving as soon as that prompt is back so
                     # the next action can pick a door without overshooting.
                     if room_prompt(view, room):
                         return ("lost", None)
-                elif not final:
+                elif not final and (
+                    self._approach_started_at is None or self._approach_supply
+                ):
                     target = door_target(
                         view, allow_supply=self._approach_supply,
                     )
@@ -406,7 +451,7 @@ class HotelEngine:
                 if self.clock() >= end:
                     return None
         finally:
-            session.key_up("w")
+            session.key_up(key)
 
     @staticmethod
     def _room_start(view: FrameView) -> bool:
@@ -440,18 +485,47 @@ class HotelEngine:
 
     def _perform_walk(
         self, *, final: bool = False, hourglass: bool = False,
+        back: bool = False,
     ) -> HotelResult | None:
         if hourglass:
             return self._perform_hourglass_walk()
+        if back:
+            return self._perform_back_walk()
         if not final and self._approach_started_at is None:
             self._approach_started_at = self.clock()
             self._approach_room = self.last_progress
+        if not final and self._approach_walk_blind:
+            self._approach_blind_walks += 1
+            self._approach_walk_blind = False
         self.actions += 1
         self._pending = None
         self._walk_stop_frame = None
-        self._info("旅馆阶段", "靠近最终目标" if final else "靠近战斗门")
+        self._info(
+            "旅馆阶段",
+            "靠近最终目标" if final
+            else ("靠近补给商店" if self._approach_supply else "靠近战斗门"),
+        )
         self._log("按住前进并监听新帧")
         outcome = self._hold_walk(ROOM_WALK_SECONDS, final=final)
+        if outcome is not None:
+            kind, value = outcome
+            if kind == "stop":
+                return self._stop(value, self._walk_stop_frame)
+            if kind == "start":
+                self.session.sleep(ACTION_POLL_SECONDS)
+                return None
+            if kind == "room":
+                self._observe_room(value)
+        self.session.sleep(ACTION_POLL_SECONDS)
+        return None
+
+    def _perform_back_walk(self) -> HotelResult | None:
+        self.actions += 1
+        self._pending = None
+        self._walk_stop_frame = None
+        self._info("旅馆阶段", "后退寻找战斗门图标")
+        self._log("按住后退寻找战斗门图标")
+        outcome = self._hold_walk(APPROACH_BACK_WALK_SECONDS, back=True)
         if outcome is not None:
             kind, value = outcome
             if kind == "stop":
@@ -471,13 +545,16 @@ class HotelEngine:
         self._approach_started_at = None
         self._approach_room = None
         self._approach_supply = False
+        self._approach_blind_walks = 0
+        self._approach_backing = False
+        self._approach_walk_blind = False
+        self._supply_turned = False
         self._shop_scan_started_at = None
-        self._shop_seen_room = None
-        self._shop_seen_at = None
         self._hourglass_room = None
         self._hourglass_since = None
         self._hourglass_walk_attempts = 0
         self._hourglass_turns_done = 0
+        self._prompt_missing_since = None
         self._tier_missing_since = None
         self._door_turn_sample = None
 
@@ -494,6 +571,11 @@ class HotelEngine:
             self._reset_approach()
             self._shop_visited_room = None
             self._shop_visited_at = None
+            # Remembering that this room had a supply shop must survive
+            # leaving the shop with Esc (otherwise its NPC icon can look like
+            # a battle door again), but not a move to the next room.
+            self._shop_seen_room = None
+            self._shop_seen_at = None
         if previous is None:
             # The first confirmed room proves registration completed.  Keep
             # the pre-room click retry timeout from firing after a fight or
@@ -513,6 +595,20 @@ class HotelEngine:
         self._card_select_started_at = None
         self._card_confirm_at = None
         self._pending_card_title = None
+
+    def _reshape_step(self, view: FrameView, now: float) -> HotelAction | None:
+        action = vision.reshape_action(view)
+        if action is None:
+            return None
+        if (self._reshape_pressed_at is not None
+                and now - self._reshape_pressed_at < RESHAPE_CONFIRM_RETRY_SECONDS):
+            self._known_wait = True
+            return None
+        if self._reshape_presses >= MAX_RESHAPE_CONFIRMS:
+            return HotelAction(
+                "stop", "催化剂重塑：按F确认后页面仍未切换，已停止。",
+            )
+        return action
 
     def _card_step(self, view: FrameView, now: float) -> HotelAction | None:
         action = vision.card_action(view)
@@ -581,19 +677,41 @@ class HotelEngine:
                 + measured * DOOR_GAIN_SMOOTHING
             )
 
-    def _door_action(self, x: int, *, approaching: bool) -> HotelAction:
+    def _door_action(
+        self, x: int, *, approaching: bool, supply: bool = False,
+    ) -> HotelAction:
         key, label, step = vision.door_turn(x, self._door_gain)
         if key == "w":
-            return HotelAction(
-                "walk",
-                "继续靠近战斗门" if approaching else label,
-                key="w",
-            )
+            if supply:
+                label = "继续靠近补给商店"
+            elif approaching:
+                label = "继续靠近战斗门"
+            return HotelAction("walk", label, key="w")
+        if supply:
+            label = "对准补给商店"
         return HotelAction("turn", label, key=key, step=step)
+
+    def _visible_battle_target(
+        self, view: FrameView, room: tuple[int, int], now: float,
+    ) -> tuple[int, int] | None:
+        """Return a battle-door target, ignoring a flickering shop icon."""
+        battle_target, _supply, battle_labeled = (
+            vision.door_choice_details(view)
+        )
+        if (
+            battle_target is not None
+            and not battle_labeled
+            and self._shop_seen_room == room
+            and self._shop_seen_at is not None
+            and now - self._shop_seen_at <= SHOP_LABEL_MEMORY_SECONDS
+        ):
+            return None
+        return battle_target
 
     def _next_action(self, view: FrameView, frame) -> HotelAction | None:
         self._known_wait = False
         self._pending_card_title = None
+        self._approach_walk_blind = False
         now = self.clock()
 
         # Card selection is a standalone page, not a post-battle phase.  A
@@ -603,6 +721,14 @@ class HotelEngine:
         card = self._card_step(view, now)
         if card is not None:
             return card
+
+        reshape = self._reshape_step(view, now)
+        if reshape is not None:
+            return reshape
+        if vision.reshape_page(view):
+            # The reshape title is readable but its confirm button is not.
+            # Keep this modal page from falling through to lobby shortcuts.
+            return None
 
         shop = vision.shop_exit_action(view)
         if shop is not None:
@@ -695,7 +821,16 @@ class HotelEngine:
         ):
             return HotelAction("combat", "接管当前对局中已开始的简化战斗")
 
-        room, tier = room_evidence(view, expected=self.expected_tier)
+        # Only verify the difficulty while it is still unknown: either at the
+        # very start of an already-running room, or while adopting a resumed
+        # run.  A new run has already chosen its tier on the registration page.
+        needs_tier = (
+            (self.resume and not self.resumed)
+            or (not self.register_sent and not self._tier_verified)
+        )
+        room, tier = room_evidence(
+            view, expected=self.expected_tier, include_tier=needs_tier,
+        )
         if room is not None:
             # After clicking Exit the settlement animation can still expose a
             # stale room HUD for a frame.  It must not be mistaken for a new
@@ -726,6 +861,7 @@ class HotelEngine:
                 self.level = observed_level
                 self.register_sent = True
                 self.resumed = True
+                self._tier_verified = True
                 self._register_clicked_at = None
                 self._register_clicks = 0
                 self._resume_since = None
@@ -735,49 +871,52 @@ class HotelEngine:
                 )
                 self._info("旅馆中途继续", message)
                 self._log(message)
-            if self.expected_tier is None:
+            if needs_tier and self.expected_tier is None:
                 return HotelAction(
                     "stop",
                     "当前在房间内，无法核实最高已解锁难度；请从旅馆大厅或登记页启动。",
                 )
-            if self._tier_mismatch_room != room:
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
-                self._tier_mismatch_room = room
-            if tier is None:
-                # The room counter is still positive evidence that we are in
-                # the same confirmed room.  Difficulty OCR can drop out while
-                # the camera turns; do not turn that into an unknown frame
-                # that blocks the hourglass approach.  Stop only after the
-                # bounded grace period if the tier remains unreadable.
-                if self._tier_missing_since is None:
-                    self._tier_missing_since = now
-                if now - self._tier_missing_since >= TIER_OCR_GRACE_SECONDS:
-                    return HotelAction(
-                        "stop",
-                        "当前房间进度已确认，但连续多帧无法从左上角确认难度"
-                        f"（目标难度 {self.expected_tier}），已停止并保留当前画面。",
-                    )
-                self._known_wait = True
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
-            else:
-                self._tier_missing_since = None
-                if tier != self.expected_tier:
-                    if tier == self._tier_mismatch:
-                        self._tier_mismatch_frames += 1
-                    else:
-                        self._tier_mismatch = tier
-                        self._tier_mismatch_frames = 1
-                    if self._tier_mismatch_frames < TIER_MISMATCH_FRAMES:
-                        self._known_wait = True
-                        return None
-                    return HotelAction(
-                        "stop",
-                        f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
-                    )
-                self._tier_mismatch = None
-                self._tier_mismatch_frames = 0
+            if needs_tier and not self._tier_verified:
+                if self._tier_mismatch_room != room:
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                    self._tier_mismatch_room = room
+                if tier is None:
+                    # The room counter is still positive evidence that we are
+                    # in the same confirmed room.  Difficulty OCR can drop out
+                    # while the camera turns; do not turn that into an unknown
+                    # frame that blocks the hourglass approach.  Stop only
+                    # after the bounded grace period if the tier remains
+                    # unreadable during this initial check.
+                    if self._tier_missing_since is None:
+                        self._tier_missing_since = now
+                    if now - self._tier_missing_since >= TIER_OCR_GRACE_SECONDS:
+                        return HotelAction(
+                            "stop",
+                            "当前房间进度已确认，但连续多帧无法从左上角确认难度"
+                            f"（目标难度 {self.expected_tier}），已停止并保留当前画面。",
+                        )
+                    self._known_wait = True
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                else:
+                    self._tier_missing_since = None
+                    if tier != self.expected_tier:
+                        if tier == self._tier_mismatch:
+                            self._tier_mismatch_frames += 1
+                        else:
+                            self._tier_mismatch = tier
+                            self._tier_mismatch_frames = 1
+                        if self._tier_mismatch_frames < TIER_MISMATCH_FRAMES:
+                            self._known_wait = True
+                            return None
+                        return HotelAction(
+                            "stop",
+                            f"当前显示难度 {tier}，与目标难度 {self.expected_tier} 不符，已停止。",
+                        )
+                    self._tier_mismatch = None
+                    self._tier_mismatch_frames = 0
+                    self._tier_verified = True
             if self._room_start(view):
                 return HotelAction("battle", "开始旅馆简化战斗", key="f")
             if room[0] == room[1]:
@@ -795,7 +934,18 @@ class HotelEngine:
             # the F prompt is visible instead of waiting for a door label.
             hint = view.text(vision.ROOM_START_HINT, scale=view.text_scale)
             hourglass_hint = "开启战斗" in hint and "选择一扇门" not in hint
-            if hourglass_hint and not approaching:
+            prompt_visible = room_prompt(view, room)
+            # Once the hourglass prompt has been seen, its OCR can drop for a
+            # frame while the camera turns.  Keep alternating walk/turn until
+            # the next-room prompt comes back, bounded by the same hourglass
+            # timeout.  Without this, a missing prompt used to stop the run
+            # while the player was still outside the interaction range.
+            hourglass_active = hourglass_hint or (
+                self._hourglass_room == room
+                and self._hourglass_since is not None
+                and not prompt_visible
+            )
+            if hourglass_active and not approaching:
                 if self._hourglass_room != room:
                     self._hourglass_room = room
                     self._hourglass_since = now
@@ -804,6 +954,9 @@ class HotelEngine:
                     self._approach_started_at = None
                     self._approach_room = None
                     self._approach_supply = False
+                    self._approach_blind_walks = 0
+                    self._approach_backing = False
+                    self._approach_walk_blind = False
                     self._shop_scan_started_at = None
                     self._door_x = None
                     self._door_seen_at = None
@@ -820,14 +973,73 @@ class HotelEngine:
                         or self._hourglass_turns_done >= self._hourglass_walk_attempts):
                     return HotelAction("walk_hourglass", "靠近沙漏", key="w")
                 return HotelAction("turn", "转向对准沙漏", key=SEEK_TURN)
+            if self._hourglass_room == room and prompt_visible:
+                # Reaching the hourglass brought the door-selection prompt
+                # back; the next action can choose a battle door normally.
+                self._hourglass_room = None
+                self._hourglass_since = None
+                self._hourglass_walk_attempts = 0
+                self._hourglass_turns_done = 0
             if (approaching
                     and now - self._approach_started_at >= APPROACH_TIMEOUT_SECONDS):
+                if self._approach_supply:
+                    return HotelAction(
+                        "stop",
+                        "接近补给商店后仍未打开商店页面，已停止并保留当前画面。",
+                    )
                 return HotelAction(
                     "stop",
                     "接近战斗门后仍未出现开战提示，已停止并保留当前画面。",
                 )
-            if not approaching and not room_prompt(view, room):
-                return None
+            # The room counter is already confirmed on this frame.  The
+            # next-room prompt is a separate OCR region and often disappears
+            # for a few frames while the camera turns, while a shop label is
+            # being swept, or after cards close.  Returning None here made
+            # those frames count as unknown input and stopped the run before
+            # the bounded search below could find the door/shop again.
+            # Keep sweeping from the confirmed room instead; the existing
+            # shop/approach/hourglass timeouts still bound the search.
+            if not approaching and not prompt_visible:
+                if self._prompt_missing_since is None:
+                    self._prompt_missing_since = now
+                elif (
+                    now - self._prompt_missing_since
+                    >= ROOM_PROMPT_SEARCH_TIMEOUT_SECONDS
+                ):
+                    return HotelAction(
+                        "stop",
+                        "房间提示消失后仍未找到下一扇门，已停止并保留当前画面。",
+                    )
+            else:
+                self._prompt_missing_since = None
+            if approaching and not self._approach_supply:
+                # A battle door has been chosen and approached.  Do not turn
+                # after another door while walking: a drifting badge used to
+                # make the camera oscillate.  If this chosen door's badge
+                # disappears, allow only a few blind forward holds; then back
+                # up with S until the icon is visible again.
+                battle_target = self._visible_battle_target(view, room, now)
+                if battle_target is not None:
+                    self._door_x = battle_target[0]
+                    self._door_seen_at = now
+                    self._approach_blind_walks = 0
+                    self._approach_backing = False
+                    return HotelAction("walk", "继续靠近战斗门", key="w")
+                if self._approach_backing:
+                    return HotelAction(
+                        "walk_back", "后退寻找战斗门图标", key="s",
+                    )
+                if self._approach_blind_walks >= APPROACH_BLIND_WALK_LIMIT:
+                    self._approach_backing = True
+                    self._log(
+                        f"门牌消失后已前进 {self._approach_blind_walks} 次，"
+                        "改为后退寻找图标"
+                    )
+                    return HotelAction(
+                        "walk_back", "后退寻找战斗门图标", key="s",
+                    )
+                self._approach_walk_blind = True
+                return HotelAction("walk", "继续靠近战斗门", key="w")
             battle_target, supply_target, battle_labeled = (
                 vision.door_choice_details(view)
             )
@@ -838,11 +1050,12 @@ class HotelEngine:
                 battle_target is not None
                 and not battle_labeled
                 and self._shop_seen_room == room
-                and self._shop_seen_at is not None
-                and now - self._shop_seen_at <= SHOP_LABEL_MEMORY_SECONDS
             ):
-                # The shop label dropped for a frame and the NPC icon matched
-                # the battle template.  Keep scanning instead of chasing it.
+                # Once a supply shop has been seen in this room, its NPC icon
+                # can keep matching the battle template even after the shop
+                # label disappears.  Never let that template-only icon start
+                # a battle-door approach or restart the 4-second shop scan;
+                # only a real battle-door label may override the scan.
                 battle_target = None
             if battle_target is not None:
                 target = battle_target
@@ -859,10 +1072,6 @@ class HotelEngine:
                     "stop",
                     "离开补给商店后仍未找到战斗门，已停止并保留当前画面。",
                 )
-            elif approaching and not self._approach_supply:
-                # A supply shop beside the doorway must not pull the player
-                # back after a battle door has already been chosen.
-                target = None
             elif self._approach_supply:
                 # The room scan already finished and the shop was chosen.
                 # Keep walking toward it until its page opens or a battle
@@ -883,6 +1092,11 @@ class HotelEngine:
                 if now - self._shop_scan_started_at >= SHOP_SCAN_SECONDS:
                     target = supply_target
                     self._approach_supply = True
+                    # Committing to the shop must make it a real approach even
+                    # if the camera turns toward it and the floating label
+                    # disappears before the first W hold.
+                    self._approach_started_at = now
+                    self._approach_room = room
                 else:
                     target = None
             if target is not None:
@@ -890,12 +1104,32 @@ class HotelEngine:
                 self._learn_door_gain(x, now)
                 self._door_x = x
                 self._door_seen_at = now
-                return self._door_action(x, approaching=approaching)
+                action = self._door_action(
+                    x, approaching=approaching, supply=self._approach_supply,
+                )
+                if self._approach_supply:
+                    self._supply_turned = action.kind == "turn"
+                return action
             recent = (
                 self._door_x is not None
                 and self._door_seen_at is not None
                 and now - self._door_seen_at <= DOOR_MEMORY_SECONDS
             )
+            if self._approach_supply:
+                # The shop was already chosen after the 4-second scan.  Its
+                # floating label often vanishes as the camera turns it toward
+                # the aim point.  Never fall back to the rightward battle-door
+                # sweep here: turn toward the last seen position at most once,
+                # then keep walking until the shop page opens or the approach
+                # timeout fires.
+                if not self._supply_turned and recent:
+                    action = self._door_action(
+                        self._door_x, approaching=True, supply=True,
+                    )
+                    if action.kind == "turn":
+                        self._supply_turned = True
+                    return action
+                return HotelAction("walk", "继续靠近补给商店", key="w")
             if recent and self._door_turn_sample is None:
                 return self._door_action(self._door_x, approaching=approaching)
             if recent:
@@ -1065,7 +1299,9 @@ class HotelEngine:
             self._unknown = 0
             if action.kind == "stop":
                 return self._stop(action.label, frame)
-            if action.kind in ("walk", "walk_final", "walk_hourglass"):
+            if action.kind in (
+                "walk", "walk_final", "walk_hourglass", "walk_back",
+            ):
                 if not _same_action(self._pending, action):
                     self._pending = action
                     self._unstable += 1
@@ -1077,6 +1313,7 @@ class HotelEngine:
                 result = self._perform_walk(
                     final=action.kind == "walk_final",
                     hourglass=action.kind == "walk_hourglass",
+                    back=action.kind == "walk_back",
                 )
                 if result is not None:
                     return result
@@ -1095,10 +1332,12 @@ class HotelEngine:
             if action.label.startswith("登记入住"):
                 self.expected_tier = action.tier
                 self._tier_missing_since = None
+                self._tier_verified = True
                 self.register_sent = True
             elif action.label.startswith("选择难度"):
                 self.expected_tier = action.tier
                 self._tier_missing_since = None
+                self._tier_verified = False
             elif action.label == "返回旅馆大厅":
                 self._level_back_at = self.clock()
             if action.kind != "turn" and self.actions >= MAX_ACTIONS:
