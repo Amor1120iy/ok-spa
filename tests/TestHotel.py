@@ -3599,6 +3599,52 @@ class TestHotelEngine(unittest.TestCase):
         self.assertEqual(action.kind, "stop")
         self.assertIn("钩索", action.label)
 
+    def test_grapple_quota_survives_approach_reset_until_room_changes(self):
+        hook = self._grapple_room()
+        session, engine = self._room_engine(lambda frame: hook)
+        engine._grapple_presses = 2
+        engine._grapple_at = 10.0
+        engine._reset_approach()
+        self.assertEqual(engine._grapple_presses, 2)
+        self.assertEqual(engine._grapple_at, 10.0)
+        # Re-observing the same room must not hand out a fresh quota.
+        self.assertTrue(engine._observe_room((1, 3)))
+        self.assertEqual(engine._grapple_presses, 2)
+        # Confirming the next room clears the previous room's latch.
+        self.assertTrue(engine._observe_room((2, 3)))
+        self.assertEqual(engine._grapple_presses, 0)
+        self.assertIsNone(engine._grapple_at)
+
+    def test_grapple_waits_full_response_window_before_stopping(self):
+        hook = self._grapple_room()
+        session, engine = self._room_engine(lambda frame: hook)
+        engine._grapple_presses = hotel_engine.MAX_GRAPPLE_PRESSES
+        engine._grapple_at = 10.0
+        # The third press was just sent: wait for the prompt to clear instead
+        # of stopping on the very next frame.
+        session.time = 11.0
+        action = engine._next_action(hook, hook.frame)
+        self.assertIsNone(action)
+        self.assertTrue(engine._known_wait)
+        # Only after the full response window may it stop.
+        session.time = 10.0 + hotel_engine.RETRY_SECONDS
+        action = engine._next_action(hook, hook.frame)
+        self.assertEqual(action.kind, "stop")
+        self.assertIn("钩索", action.label)
+
+    def test_supply_commit_clears_stale_event_approach(self):
+        session, engine = self._shop_scan_engine()
+        view = self._supply_room()
+        # An event door was selected on an earlier sweep but its label has
+        # since disappeared; the room has not started an approach yet.
+        engine._approach_event = True
+        engine._shop_scan_started_at = 0.0
+        session.time = hotel_engine.SHOP_SCAN_SECONDS
+        action = engine._next_action(view, view.frame)
+        self.assertEqual((action.kind, action.key), ("walk", "w"))
+        self.assertTrue(engine._approach_supply)
+        self.assertFalse(engine._approach_event)
+
     def test_event_door_outranks_battle_door(self):
         event = OcrWord("随机事件", x=1000, y=300, width=120, height=30)
         battle = OcrWord("战斗", x=700, y=300, width=80, height=30)

@@ -721,8 +721,10 @@ class HotelEngine:
         self._approach_room = None
         self._approach_supply = False
         self._approach_event = False
-        self._grapple_at = None
-        self._grapple_presses = 0
+        # The grapple quota belongs to the room, not to the approach: opening
+        # a battle (which resets the approach) must not hand out a fresh set
+        # of F presses for the same "F 钩索" prompt.  _observe_room() clears
+        # it only once a new room is confirmed.
         self._approach_blind_walks = 0
         self._approach_backing = False
         self._approach_back_side = APPROACH_BACK_SIDES[0]
@@ -751,6 +753,8 @@ class HotelEngine:
                 return True
         if previous is not None and room[0] != previous[0]:
             self._reset_approach()
+            self._grapple_at = None
+            self._grapple_presses = 0
             self._shop_visited_room = None
             self._shop_visited_at = None
             # Remembering that this room had a supply shop must survive
@@ -898,14 +902,16 @@ class HotelEngine:
 
     def _grapple_step(self, now: float) -> HotelAction | None:
         """Press F on a visible "F 钩索" prompt with a bounded latch."""
+        if self._grapple_at is not None and now - self._grapple_at < RETRY_SECONDS:
+            # Give the last press its full response window before deciding
+            # that the prompt is stuck.
+            self._known_wait = True
+            return None
         if self._grapple_presses >= MAX_GRAPPLE_PRESSES:
             return HotelAction(
                 "stop", "钩索提示连续按F后仍未进入下一房间，已停止并保留当前画面。",
             )
-        if self._grapple_at is None or now - self._grapple_at >= RETRY_SECONDS:
-            return HotelAction("press", "使用钩索前往随机事件门", key="f")
-        self._known_wait = True
-        return None
+        return HotelAction("press", "使用钩索前往随机事件门", key="f")
 
     @staticmethod
     def _final_target_name(stage: str) -> str:
@@ -1431,6 +1437,9 @@ class HotelEngine:
                 if now - self._shop_scan_started_at >= SHOP_SCAN_SECONDS:
                     target = supply_target
                     self._approach_supply = True
+                    # The two approach modes are exclusive; an event-door
+                    # fallback that lost its label must not hijack the walk.
+                    self._approach_event = False
                     # Committing to the shop must make it a real approach even
                     # if the camera turns toward it and the floating label
                     # disappears before the first W hold.
