@@ -27,7 +27,7 @@ PR 描述或审查意见里要区分：代码已实现、合成/离线单测、�
 ```
 
 - 功能改动要同时更新 `README.md`、`README_en.md`、`docs/*.md`、`docs/en/*.md`，必要时
-  `docs/mkdocs.yml`；站点构建必须 `--strict` 通过。
+  根目录的 `mkdocs.yml`；站点构建必须 `--strict` 通过。
 - 改了用户可见文案、任务名称、配置项或任务配置帮助时，同步 `i18n/zh_CN/LC_MESSAGES/ok.po` 与
   `i18n/en_US/LC_MESSAGES/ok.po`，用 polib 重新生成 `ok.mo`，不能只手改 `.mo`。
 - 新增任务在 `src/config.py` 的 `onetime_tasks` 注册；触发任务在 `trigger_tasks` 注册，

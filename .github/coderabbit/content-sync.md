@@ -5,7 +5,7 @@
 ## 文档同步
 
 - 改功能要同时更新 `README.md`、`README_en.md`、`docs/*.md` 与 `docs/en/*.md`；新增页面时同步
-  `docs/mkdocs.yml` 导航与中英文两份；站点构建必须 `python -m mkdocs build --strict` 通过。
+  根目录的 `mkdocs.yml` 导航与中英文两份；站点构建必须 `python -m mkdocs build --strict` 通过。
 - 中英文文档要保持同一含义；发现一种语言写了行为变化而另一种没写、或描述与代码不一致时指出。
 - 文档里的版本号、命令、路径、配置键必须与仓库实际一致，不要伪造版本号或发布 tag。
 - 用户可见的界面变化若 PR 说已附截图，确认截图来源与是否脱敏；不要要求上传未脱敏的整帧截图。
